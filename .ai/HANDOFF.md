@@ -1,3 +1,21 @@
+# Handoff de 29/11/2026: melhorias da central do fornecedor (branch `central-melhorias`)
+
+- Entrada com código: `backend/central_dois_fatores.py`. Só liga com `PDV_CENTRAL_EMAIL` no Render. Credencial certa
+  num aparelho novo → código de 6 dígitos por e-mail (10 min, 5 tentativas) → `/v1/fornecedor/login/codigo` abre a
+  sessão e grava `will_central_aparelho` (30 dias). E-mail fora do ar devolve 503 dizendo para apagar a variável.
+- Alertas: `backend/alertas_fornecedor.py`, disparado no middleware de `main.py` (no máximo a cada 10 min). Caixa
+  calado há 60 min com turno aberto (`dados.caixa` do retrato) e erro novo nível "error". Cada acontecimento sai uma vez
+  (`fornecedor_alertas`). Destino: PDV_CENTRAL_EMAIL ou o do resumo de vencimentos.
+- Pedido de ajuda do dono: `POST /v1/painel/ajuda` (`backend/recados.py`) vira `ChamadoFornecedor` com título
+  "[Dono] ..." e manda e-mail na hora. Máximo 3 por hora por loja. O dono vê as respostas no painel (aba Hoje).
+- Financeiro: `GET /v1/fornecedor/financeiro?mes=AAAA-MM` (`backend/financeiro_fornecedor.py`), vista nova na central.
+- Recado às lojas: `backend/recados.py` (central publica/encerra). O caixa manda `recado_id` no envio; a nuvem só
+  devolve `recado` quando muda. Caixa: `src/sync/recado_nuvem.py` + faixa na visão geral. **A parte do caixa precisa
+  de versão nova**; o painel já mostra sem atualizar.
+- Janela da loja na central em 4 abas (Licença, Acesso do dono, Recursos, Suporte) e botão "Conectar pelo RustDesk"
+  (`rustdesk://connection/new/ID`, ainda não testado num PC real) + "Copiar ID".
+- Testes: `tests/test_central_dois_fatores.py`, `tests/test_central_melhorias.py`, `tests/test_qt_recado_fornecedor.py`.
+
 # Handoff de 28/11/2026: importar planilha na retaguarda (branch `cursor/importar-planilha-retaguarda-d0b9`)
 
 - Defeito: em "Importar planilha de produtos" (`backend/retaguarda_web/app.js`), escolher qualquer arquivo

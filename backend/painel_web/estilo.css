@@ -1125,3 +1125,11 @@ a.botao-arquivo { text-decoration: none; }
 .valor-bandeira2 { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; margin-top: .5rem; }
 .valor-bandeira2 input { width: 6rem; font: inherit; padding: .5rem .6rem; border-radius: 10px;
   border: 1px solid var(--borda, #c9d3d0); background: var(--superficie); color: var(--texto); }
+
+/* Recado do suporte para todas as lojas */
+.recado-fornecedor { margin: 0 0 12px; padding: 10px 14px; border-radius: 12px; background: rgba(59, 130, 246, .12);
+  border: 1px solid rgba(59, 130, 246, .35); font-weight: 600; }
+.recado-fornecedor.importante { background: rgba(245, 158, 11, .15); border-color: rgba(245, 158, 11, .5); }
+#bloco-ajuda summary { cursor: pointer; list-style: none; }
+#bloco-ajuda summary h2 { display: inline; }
+#form-ajuda { display: grid; gap: 8px; }

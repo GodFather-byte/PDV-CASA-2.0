@@ -197,6 +197,7 @@
       <!-- Aba Hoje -->
       <section id="aba-hoje" class="aba" role="tabpanel" aria-labelledby="tab-hoje">
         <h1 class="titulo-aba">Resumo da loja</h1>
+        <p id="recado-fornecedor" class="recado-fornecedor" role="status" hidden></p>
         <section class="bloco" id="bloco-lojas" hidden>
           <h2>Minhas lojas</h2>
           <p id="lojas-total" class="legenda"></p>
@@ -411,6 +412,21 @@
             <button type="submit" class="botao-principal" id="botao-adicionar-loja">Adicionar ao painel</button>
           </form>
           <p id="aviso-adicionar-loja" class="aviso" role="status" hidden></p>
+        </details>
+
+        <details class="bloco" id="bloco-ajuda">
+          <summary><h2>Precisa de ajuda com o sistema?</h2></summary>
+          <p class="legenda">Conte o que aconteceu. O suporte recebe na hora e responde por aqui ou pelo WhatsApp.</p>
+          <form id="form-ajuda">
+            <label for="ajuda-titulo">Em poucas palavras</label>
+            <input id="ajuda-titulo" maxlength="160" required placeholder="Ex.: impressora não imprime o cupom">
+            <label for="ajuda-descricao">O que aconteceu</label>
+            <textarea id="ajuda-descricao" maxlength="4000" rows="4" required
+                      placeholder="Desde quando, em qual caixa, o que aparece na tela…"></textarea>
+            <button type="submit" class="botao-principal" id="ajuda-enviar">Pedir ajuda</button>
+          </form>
+          <p id="ajuda-status" class="legenda" aria-live="polite"></p>
+          <ul id="ajuda-pedidos" class="lista"></ul>
         </details>
       </section>
 

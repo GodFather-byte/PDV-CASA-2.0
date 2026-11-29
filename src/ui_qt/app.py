@@ -370,6 +370,10 @@ class JanelaPrincipal(QMainWindow):
         self.data_painel = tema.texto("", "suave", quebra=False)
         cabecalho.addWidget(self.data_painel)
         conteudo.addLayout(cabecalho)
+        self.recado_nuvem = tema.texto("", "aviso")      # recado do fornecedor (manutenção, aviso): some ao vencer
+        self.recado_nuvem.setObjectName("recado_nuvem")
+        self.recado_nuvem.setVisible(False)
+        conteudo.addWidget(self.recado_nuvem)
         capa = tema.CapaBalcao()
         capa.setMinimumHeight(138)
         faixa = QHBoxLayout(capa)
@@ -586,6 +590,14 @@ class JanelaPrincipal(QMainWindow):
             valor.style().unpolish(valor)
             valor.style().polish(valor)
 
+    def mostrar_recado(self):
+        from src.sync import recado_nuvem
+        recado = recado_nuvem.vigente(self.ctx.banco)
+        self.recado_nuvem.setVisible(recado is not None)
+        if recado is not None:
+            self.recado_nuvem.setText(("IMPORTANTE · " if recado["nivel"] == "alerta" else "") + "Recado do suporte: "
+                                      + recado["texto"])
+
     def atualizar(self):
         if self.ctx.operador is None:
             return
@@ -599,6 +611,7 @@ class JanelaPrincipal(QMainWindow):
         self.sessao.setText(f"{operador.nome}   ·   Nível {operador.nivel}")
         self.loja.setText(self.ctx.config.nome_loja())
         self.terminal.setText(f"Terminal  {self.ctx.banco.cfg_int('terminal', 1):02d}")
+        self.mostrar_recado()
         self.data_painel.setText(QLocale("pt_BR").toString(QDate.currentDate(), "d 'de' MMMM 'de' yyyy"))
         desligados = modulos_desligados(self.ctx.banco)
         for chave in ("produtos", "operadores"):
