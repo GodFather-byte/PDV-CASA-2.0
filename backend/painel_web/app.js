@@ -1384,6 +1384,58 @@
     }
   }
 
+  /** Recado do fornecedor para todas as lojas (manutenção, aviso). Some quando vence ou é encerrado. */
+  async function carregarRecado() {
+    const el = $("recado-fornecedor");
+    try {
+      const r = (await chamarApi("/recado")).recado || {};
+      el.hidden = !r.texto;
+      el.textContent = r.texto ? "Recado do suporte: " + r.texto : "";
+      el.classList.toggle("importante", r.nivel === "alerta");
+    } catch (e) { el.hidden = true; }
+  }
+
+  /** Pedido de ajuda: vira chamado na central do suporte e sai um e-mail na hora. */
+  async function carregarPedidosAjuda() {
+    const bloco = $("bloco-ajuda");
+    if (estado.modo !== "loja") { bloco.hidden = true; return; }
+    bloco.hidden = false;
+    try {
+      const r = await chamarApi("/ajuda");
+      const nomes = { aberto: "Recebido", em_atendimento: "Em atendimento", resolvido: "Resolvido" };
+      $("ajuda-pedidos").replaceChildren(...(r.pedidos || []).map((p) => {
+        const li = document.createElement("li");
+        const t = document.createElement("strong");
+        t.textContent = p.titulo + " · " + (nomes[p.estado] || p.estado);
+        li.append(t);
+        if (p.resposta) {
+          const resp = document.createElement("p");
+          resp.textContent = "Suporte: " + p.resposta;
+          li.append(resp);
+        }
+        return li;
+      }));
+    } catch (e) { /* sem a lista, o formulário continua valendo */ }
+  }
+
+  async function pedirAjuda(evento) {
+    evento.preventDefault();
+    const status = $("ajuda-status");
+    const botao = $("ajuda-enviar");
+    botao.disabled = true;
+    try {
+      const r = await chamarApi("/ajuda", { metodo: "POST", corpo: {
+        titulo: $("ajuda-titulo").value, descricao: $("ajuda-descricao").value } });
+      $("form-ajuda").reset();
+      status.textContent = "Pedido nº " + r.chamado + " enviado. O suporte " + (r.avisado ? "já foi avisado." : "vai ver na central.");
+      carregarPedidosAjuda();
+    } catch (e) {
+      if (e.status !== 401) status.textContent = e.message || "Não consegui enviar. Tente de novo.";
+    } finally {
+      botao.disabled = false;
+    }
+  }
+
   /** Envio ao contador (aba Relatórios): e-mail, liga/desliga e "enviar este mês agora". */
   async function carregarContador() {
     const status = $("contador-status");
@@ -1974,7 +2026,7 @@
     try {
       await carregarResumo();
       sincronizarDatasDoAtalho();
-      const tarefas = [carregarHistorico(), carregarRanking(), carregarBandeira()];
+      const tarefas = [carregarHistorico(), carregarRanking(), carregarBandeira(), carregarRecado(), carregarPedidosAjuda()];
       // Dono de uma loja só consulta "Minhas lojas" uma vez; com duas ou mais, os números acompanham cada atualização.
       if (estado.lojas === null || estado.lojas.length > 1) tarefas.push(carregarLojas());
       if (estado.aba === "vendas") tarefas.push(carregarVendas());
@@ -3419,6 +3471,7 @@
     $("form-relatorio-diario").addEventListener("submit", salvarRelatorioDiario);
     $("relatorio-agora").addEventListener("click", enviarRelatorioAgora);
     $("form-contador").addEventListener("submit", salvarContador);
+    $("form-ajuda").addEventListener("submit", pedirAjuda);
     $("bandeira2-botao").addEventListener("click", () => {
       const ligada = !!(estado.bandeira2 && estado.bandeira2.ativa);
       if (!ligada && !confirm("Ligar a bandeira 2? Os produtos que entram nela passam a sair pelo preço da noite no caixa.")) return;

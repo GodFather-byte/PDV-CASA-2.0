@@ -85,6 +85,9 @@ import backend.erros_caixa as _erros_caixa  # noqa: E402  (registra a tabela ant
 import backend.relatorio_diario as _relatorio_diario  # noqa: E402  (idem: tabela relatorios_diarios)
 import backend.painel_usuarios as _painel_usuarios  # noqa: E402  (idem: login do dono por e-mail)
 import backend.contador as _contador  # noqa: E402  (idem: envio mensal ao contador)
+import backend.alertas_fornecedor as _alertas_fornecedor  # noqa: E402  (idem: alertas ao fornecedor)
+import backend.central_dois_fatores as _central_dois_fatores  # noqa: E402,F401  (idem: código da central)
+import backend.recados as _recados  # noqa: E402  (idem: recado do fornecedor às lojas)
 import backend.bandeira2 as _bandeira2  # noqa: E402  (idem: bandeira 2 pelo painel do dono)
 
 Base.metadata.create_all(bind=engine)
@@ -148,6 +151,7 @@ async def _cache_de_leitura(request, call_next):
     try:
         _relatorio_diario.disparar_em_segundo_plano()     # só memória; depois das 08:00 manda os relatórios do dia
         _contador.disparar_em_segundo_plano()             # só memória; no dia 1º manda o mês anterior ao contador
+        _alertas_fornecedor.disparar_em_segundo_plano()   # só memória; a cada 10 min, caixa caído e erro novo
     except Exception:                                     # noqa: BLE001 - nunca atrapalha a requisição
         log.error("Disparo do relatório diário falhou.")
     return await tratar(request, call_next)
@@ -569,6 +573,7 @@ _painel_lojas.instalar(app, Loja)
 _painel_usuarios.instalar(app, Loja)
 _contador.instalar(app, Loja)
 _bandeira2.instalar(app, Loja)
+_recados.instalar(app, Loja)
 
 # Retaguarda na nuvem: espelho dos cadastros e fila de alterações que o caixa aplica (backend/retaguarda.py).
 from backend import retaguarda as _retaguarda  # noqa: E402

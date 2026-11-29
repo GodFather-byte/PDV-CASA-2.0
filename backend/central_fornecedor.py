@@ -20,6 +20,7 @@ from backend import cobranca_mercadopago as cobranca
 from backend import ponte
 from backend import licencas_fornecedor as emissao
 from backend import avisos_fornecedor as avisos
+from backend import central_dois_fatores as dois_fatores
 from backend.database import Base, engine, get_db
 from src.core.edicao import EDICOES
 
@@ -285,6 +286,21 @@ def instalar(app, Loja):
                     raise HTTPException(429, "Muitas tentativas deste acesso. Aguarde 2 minutos.")
                 fila.append(instante)
                 raise HTTPException(401, "Credencial administrativa inválida.")
+        if dois_fatores.ligada() and not dois_fatores.aparelho_lembrado(db, request.cookies.get(dois_fatores.COOKIE_APARELHO, "")):
+            try:
+                desafio = dois_fatores.mandar_codigo(db, ip)
+            except Exception as erro:  # noqa: BLE001 - e-mail fora do ar: diz o que fazer, sem derrubar a nuvem
+                db.rollback()
+                raise HTTPException(503, "Não consegui mandar o código por e-mail. Tente de novo em instantes. Se o "
+                                         "e-mail continuar fora do ar, apague PDV_CENTRAL_EMAIL no servidor para "
+                                         "entrar só com a credencial.") from erro
+            auditar(db, "login_codigo_enviado", None, "Aparelho novo: código enviado por e-mail")
+            db.commit()
+            return {"precisa_codigo": True, "desafio": desafio, "email": dois_fatores.mascarar(dois_fatores.destino())}
+        return abrir_sessao(request, response, db, local)
+
+    def abrir_sessao(request: Request, response: Response, db, local: bool, lembrar: bool = False) -> dict:
+        segredo = os.environ.get("PDV_API_TOKEN", "")
         token = secrets.token_urlsafe(48)
         db.query(SessaoFornecedor).filter(SessaoFornecedor.expira_em <= agora()).delete()
         anterior = request.cookies.get(COOKIE, "")
@@ -292,15 +308,34 @@ def instalar(app, Loja):
             db.query(SessaoFornecedor).filter_by(token_hash=digest(anterior)).delete()
         db.add(SessaoFornecedor(token_hash=digest(token), credencial_hash=digest(segredo),
                                expira_em=(datetime.now() + timedelta(hours=DURACAO_HORAS)).strftime("%Y-%m-%d %H:%M:%S")))
-        auditar(db, "login", None, "Entrada do fornecedor")
+        seguro = not local or request.url.scheme == "https"
+        if lembrar:
+            aparelho = dois_fatores.lembrar_aparelho(db)
+            response.set_cookie(dois_fatores.COOKIE_APARELHO, aparelho, httponly=True, secure=seguro, samesite="strict",
+                                max_age=dois_fatores.DIAS_APARELHO * 86400, path="/v1/fornecedor")
+        auditar(db, "login", None, "Entrada do fornecedor" + (" (aparelho novo confirmado por código)" if lembrar else ""))
         db.commit()
-        response.set_cookie(COOKIE, token, httponly=True, secure=not local or request.url.scheme == "https",
+        response.set_cookie(COOKIE, token, httponly=True, secure=seguro,
                             samesite="strict", max_age=DURACAO_HORAS * 3600, path="/v1/fornecedor")
-        return {"csrf": csrf(token)}
+        return {"csrf": csrf(token), "dois_fatores": dois_fatores.ligada()}
+
+    @app.post("/v1/fornecedor/login/codigo")
+    def login_codigo(request: Request, response: Response, dados: dict = Body(...), db=Depends(get_db)):
+        if request.headers.get("x-central-login") != "1":
+            raise HTTPException(403, "Abra a página da central para entrar.")
+        local = (request.url.hostname in ("localhost", "127.0.0.1") and request.client is not None
+                 and request.client.host in ("127.0.0.1", "::1"))
+        if request.url.scheme != "https" and not local:
+            raise HTTPException(400, "A central exige HTTPS.")
+        try:
+            dois_fatores.conferir(db, dados.get("desafio"), dados.get("codigo"))
+        except dois_fatores.ErroCodigo as erro:
+            raise HTTPException(401, str(erro)) from erro
+        return abrir_sessao(request, response, db, local, lembrar=True)
 
     @app.get("/v1/fornecedor/sessao")
     def minha_sessao(request: Request, _=Depends(sessao)):
-        return {"csrf": csrf(request.cookies[COOKIE])}
+        return {"csrf": csrf(request.cookies[COOKIE]), "dois_fatores": dois_fatores.ligada()}
 
     @app.post("/v1/fornecedor/sair")
     def sair(response: Response, linha=Depends(sessao), db=Depends(get_db)):
@@ -906,3 +941,6 @@ def instalar(app, Loja):
     insta.instalar_fornecedor(app, sessao, obter, auditar)
     from backend import backup_nuvem
     backup_nuvem.instalar_fornecedor(app, sessao, obter, auditar)
+    from backend import recados, financeiro_fornecedor
+    recados.instalar_fornecedor(app, sessao, obter, auditar)
+    financeiro_fornecedor.instalar_fornecedor(app, sessao, obter, auditar)

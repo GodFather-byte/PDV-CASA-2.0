@@ -117,6 +117,10 @@ PostgreSQL fica na nuvem, sem dependência de internet para vender no caixa.
 | Foto do produto (arquivo ou Open Food Facts pelo código de barras; caixa ao lançar; cardápio) | `controllers/foto_produto_controller.py` (tabela `produto_fotos`, v37), UI `ui_qt/foto_produto.py` (aba Foto do cadastro, `QuadroFoto` no caixa), `sync/cardapio_envio.py`, `backend/cardapio.py` (`_url` aceita miniatura JPEG) |
 | Código de instalação da loja (central gera; caixa cola na tela de entrada e configura nuvem + licença) | `src/core/codigo_instalacao.py`, `src/core/endereco_nuvem.py` (token só em HTTPS, localhost ou rede local), `src/sync/instalacao_nuvem.py`, `ui_qt/login.py` (`instalar_loja`), `backend/central_fornecedor.py` (`novo-token`, `senha-painel`) |
 | Aviso diário de licenças vencendo (e-mail ao fornecedor) | `backend/avisos_fornecedor.py`; alerta e botão em `backend/central_web/` |
+| Código por e-mail na entrada da central (PDV_CENTRAL_EMAIL; aparelho lembrado 30 dias) | `backend/central_dois_fatores.py`, rota `/v1/fornecedor/login/codigo` em `central_fornecedor.py` |
+| Alertas ao fornecedor (caixa caído com turno aberto, erro novo, pedido de ajuda) | `backend/alertas_fornecedor.py` (varredura a cada 10 min pelo middleware de `main.py`) |
+| Financeiro da central (recebido, atrasado, previsão, saídas) | `backend/financeiro_fornecedor.py`; vista "Financeiro" em `backend/central_web/` |
+| Recado às lojas e pedido de ajuda do dono | `backend/recados.py`; caixa `src/sync/recado_nuvem.py` + faixa em `ui_qt/app.py` (`mostrar_recado`); painel `recado-fornecedor` e `form-ajuda` |
 | Alterar quantidade da linha no caixa | `CaixaController.alterar_quantidade`; UI `ui_qt/caixa.py` (`alterar_quantidade`, Ctrl+Q) |
 | Promoção da gelada | `ProdutoController.regra_preco_gelada`; campos em `entidades.py` (aba Promoções) |
 | Cascos emprestados ao cliente | `itens_venda.cascos_emprestados`, `CaixaController._cascos_emprestados`, `RetornaveisController.devedores` |
