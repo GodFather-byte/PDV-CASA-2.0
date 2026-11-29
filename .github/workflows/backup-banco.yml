@@ -36,8 +36,14 @@ jobs:
         env:
           BACKUP_DB_URL: ${{ secrets.BACKUP_DB_URL }}
         run: |
-          docker run --rm -e BACKUP_DB_URL postgres:18 \
-            sh -c 'pg_dump --format=custom --no-owner --no-privileges "$BACKUP_DB_URL"' > banco.dump
+          # O erro do pg_dump pode repetir pedaços do endereço (e da senha): ele vai para um arquivo e só sai
+          # mascarado. O repositório é público e o registro da execução fica visível.
+          if ! docker run --rm -e BACKUP_DB_URL postgres:18 \
+               sh -c 'pg_dump --format=custom --no-owner --no-privileges "$BACKUP_DB_URL"' > banco.dump 2> erro.txt; then
+            sed -E 's#postgres(ql)?://[^ "]*#<endereço>#g; s#npg_[A-Za-z0-9]+#<senha>#g; s#"[^"]*"#"<oculto>"#g' erro.txt | head -5
+            echo "::error::pg_dump falhou. Confira BACKUP_DB_URL (formato: postgresql://usuario:senha@host/neondb?sslmode=require)."
+            exit 1
+          fi
           tamanho=$(stat -c %s banco.dump)
           echo "Cópia com $tamanho bytes."
           if [ "$tamanho" -lt 10000 ]; then
