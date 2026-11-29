@@ -1,3 +1,21 @@
+# Handoff de 29/11/2026: correções de cobrança, sessão e estoque (branch `correcoes-cobranca`)
+
+- Data da licença: `cobranca_mercadopago.recalcular` usa `data_sem_reduzir`. O recálculo (loja ou rede) nunca baixa a
+  `licenca_ate` já concedida, salvo estorno (cobrança estornada ou pagamento refunded/charged_back). Central mostra
+  "Plano da rede" / "Sem assinatura" (`tipo_assinatura` em `central_fornecedor.py`).
+- Erro 500 do painel: `ObjectDeletedError` da `PainelSessao` (sessão apagada por outra requisição, ex. /grupo/voltar)
+  agora vira 401 pelo `exception_handler` em `backend/main.py`. Visto nos logs do Render em 27/11.
+- Estoque no "Novo" da retaguarda: o formulário manda `estoque_inicial` junto do `cadastro.salvar`; o caixa
+  (`RetaguardaController._salvar_cadastro`) cria o produto e lança a entrada na mesma transação. Caixa antigo ignora
+  o campo (cria sem estoque, como antes): vale de verdade a partir da próxima versão do caixa.
+- Renovação automática da licença já existia (`sincronizador._rodada` → `licenca_nuvem.renovar`, a cada 6 h, mesmo
+  com sessão aberta, e na tela de entrada). Nada mudou.
+- Cópia diária do banco: `.github/workflows/backup-banco.yml` (pg_dump do Neon, gpg AES256, artefato por 30 dias).
+  Precisa dos segredos `BACKUP_DB_URL` e `BACKUP_SENHA` no repositório (o dono cola).
+- Pendente do dono: verificação em duas etapas na conta do Neon; alertas de dependências do GitHub (o token da sessão
+  não tem permissão: ligar em Settings > Code security).
+- Testes: `tests/test_correcoes_cobranca.py`.
+
 # Handoff de 29/11/2026: melhorias da central do fornecedor (branch `central-melhorias`)
 
 - Entrada com código: `backend/central_dois_fatores.py`. Só liga com `PDV_CENTRAL_EMAIL` no Render. Credencial certa

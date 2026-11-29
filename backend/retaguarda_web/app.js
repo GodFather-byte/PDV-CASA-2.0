@@ -973,6 +973,18 @@
 
     const fotoEscolhida = ent.chave === "produtos" ? blocoFotoProduto(corpo, controles, linha) : null;
 
+    // Produto novo: a quantidade que já está na loja entra junto (o caixa lança como entrada de estoque).
+    let estoqueInicial = null;
+    if (!linha && ent.chave === "produtos") {
+      corpo.append(el("h3", "Estoque"));
+      const grade = el("div", null, "grade-campos");
+      estoqueInicial = controle({ rotulo: "Quantidade em estoque agora", tipo: "decimal" },
+                                null);
+      estoqueInicial.entrada.dataset.seletor = "estoque-inicial";
+      grade.append(estoqueInicial.no);
+      corpo.append(grade);
+    }
+
     if (linha && ent.chave === "produtos") {
       corpo.append(el("h3", "Movimentar estoque"));
       const grade = el("div", null, "grade-campos");
@@ -1047,6 +1059,14 @@
         if (faltam.length) throw new Error("Preencha: " + faltam.join(", ") + ".");
         const dados = { entidade: ent.chave, valores: valores };
         if (linha) dados.id = linha.id;
+        if (estoqueInicial) {
+          const qt = estoqueInicial.ler();
+          if (qt !== null && qt !== "" && (isNaN(qt) || qt < 0)) throw new Error("Quantidade em estoque inválida.");
+          if (qt) {
+            dados.estoque_inicial = qt;
+            rotulos.push("estoque " + numero(qt));
+          }
+        }
         const alvo = linha ? nome : String(valores.nome || valores.descricao || "novo");
         await pedir("cadastro.salvar", dados, tituloCurto(ent) + ": " + (linha ? "" : "novo ") + alvo + " (" + rotulos.slice(0, 4).join(", ") + (rotulos.length > 4 ? "…" : "") + ")");
         if (fotoEscolhida && fotoEscolhida.origem) {
