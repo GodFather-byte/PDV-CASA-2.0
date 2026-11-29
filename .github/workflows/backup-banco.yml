@@ -1,0 +1,62 @@
+name: "Nuvem: cópia diária do banco"
+
+# Cópia do banco da nuvem (Neon) fora do Neon, uma vez por dia. O Neon só volta 6 horas no tempo no plano atual; esta
+# cópia guarda 30 dias. O arquivo sai criptografado (gpg, senha em BACKUP_SENHA) e fica nos artefatos desta execução.
+#
+# Segredos do repositório (Settings > Secrets and variables > Actions), colados pelo dono:
+#   BACKUP_DB_URL  endereço de conexão do Neon (de preferência um usuário só de leitura)
+#   BACKUP_SENHA   senha para abrir o arquivo (guarde num lugar seguro: sem ela a cópia não abre)
+#
+# Para restaurar: baixe o artefato, `gpg -d banco.dump.gpg > banco.dump` e `pg_restore -d <banco novo> banco.dump`.
+
+on:
+  schedule:
+    - cron: "17 6 * * *"        # 03:17 em São Paulo, fora do movimento das lojas
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  copia:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Conferir segredos
+        env:
+          BACKUP_DB_URL: ${{ secrets.BACKUP_DB_URL }}
+          BACKUP_SENHA: ${{ secrets.BACKUP_SENHA }}
+        run: |
+          if [ -z "$BACKUP_DB_URL" ] || [ -z "$BACKUP_SENHA" ]; then
+            echo "::error::Defina BACKUP_DB_URL e BACKUP_SENHA nos segredos do repositório."
+            exit 1
+          fi
+
+      - name: Copiar o banco
+        env:
+          BACKUP_DB_URL: ${{ secrets.BACKUP_DB_URL }}
+        run: |
+          docker run --rm -e BACKUP_DB_URL postgres:18 \
+            sh -c 'pg_dump --format=custom --no-owner --no-privileges "$BACKUP_DB_URL"' > banco.dump
+          tamanho=$(stat -c %s banco.dump)
+          echo "Cópia com $tamanho bytes."
+          if [ "$tamanho" -lt 10000 ]; then
+            echo "::error::A cópia saiu pequena demais; confira BACKUP_DB_URL."
+            exit 1
+          fi
+
+      - name: Criptografar
+        env:
+          BACKUP_SENHA: ${{ secrets.BACKUP_SENHA }}
+        run: |
+          gpg --batch --yes --pinentry-mode loopback --passphrase "$BACKUP_SENHA" \
+              --symmetric --cipher-algo AES256 -o banco.dump.gpg banco.dump
+          shred -u banco.dump
+
+      - name: Guardar por 30 dias
+        uses: actions/upload-artifact@v4
+        with:
+          name: banco-${{ github.run_id }}
+          path: banco.dump.gpg
+          retention-days: 30
+          if-no-files-found: error

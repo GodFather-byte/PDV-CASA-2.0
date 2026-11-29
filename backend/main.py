@@ -145,6 +145,21 @@ app = FastAPI(
 )
 
 
+from sqlalchemy.orm.exc import ObjectDeletedError as _ObjetoApagado  # noqa: E402
+
+
+@app.exception_handler(_ObjetoApagado)
+async def _sessao_apagada_no_meio(request, erro):
+    """A sessão do painel foi apagada por outra requisição (sair, trocar de loja na rede) enquanto esta rodava.
+    Em vez de erro 500, responde 401: o app pede o login de novo."""
+    from fastapi.responses import JSONResponse
+    if "Sessao" not in str(erro):                 # outro registro sumiu: continua sendo erro do servidor
+        log.error("Registro apagado durante a requisição em %s.", request.url.path)
+        return JSONResponse(status_code=500, content={"detail": "Erro interno. Tente de novo."})
+    log.warning("Sessão apagada durante a requisição em %s.", request.url.path)
+    return JSONResponse(status_code=401, content={"detail": "Sessão encerrada. Entre de novo."})
+
+
 @app.middleware("http")
 async def _cache_de_leitura(request, call_next):
     from backend.cache_leitura import tratar

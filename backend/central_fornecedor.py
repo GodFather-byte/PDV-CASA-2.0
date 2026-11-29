@@ -374,6 +374,15 @@ def instalar(app, Loja):
         resumo["contato"] = contatos.get(loja.chave_loja)
         return resumo
 
+    def tipo_assinatura(db, loja, plano) -> str:
+        """propria: plano Mercado Pago da loja; rede: a rede paga por ela; sem: licença só liberada à mão (ou nada)."""
+        if plano is not None:
+            return "propria"
+        grupo = getattr(loja, "grupo_id", None)
+        if grupo and db.query(cobranca.Plano).filter_by(grupo_id=grupo).first() is not None:
+            return "rede"
+        return "sem"
+
     def resumo_loja(db, loja, plano, ultima_ponte, modo_ponte, saude=None):
         validade = ultima_ponte.expira_em if modo_ponte and ultima_ponte else None if modo_ponte else loja.licenca_ate
         dias = (date.fromisoformat(validade) - date.today()).days if validade else None
@@ -384,6 +393,7 @@ def instalar(app, Loja):
                 "edicao": emissao.edicao_da_loja(loja),
                 "mensalidade_cent": plano.valor_cent if plano else None,
                 "plano": cobranca.resumo_assinatura(plano) if plano else None,
+                "assinatura": tipo_assinatura(db, loja, plano),
                 "saude": saude or {"ultimo_contato": None, "caixas": 0, "versao": None, "edicao_caixa": None,
                                    "erros_7d": 0, "chamados_abertos": 0, "minutos_sem_contato": None,
                                    "conexao": "nunca", "desatualizada": False}}

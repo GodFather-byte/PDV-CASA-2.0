@@ -843,8 +843,11 @@ def _registrar_evento(db: Session, evento_id: str | None, pagamento_id: str) -> 
 def recalcular(db: Session, plano: Plano) -> None:
     from backend.main import Loja
     datas = [plano.validade_anterior] if plano.validade_anterior else []
+    pode_reduzir = False                             # estorno: o dinheiro saiu, a data pode voltar
     for cobranca in db.query(Cobranca).filter_by(plano=plano.id):
         pagamentos = db.query(Pagamento).filter_by(cobranca=cobranca.id).all()
+        if cobranca.status == "estornada" or any(p.status in ("refunded", "charged_back") for p in pagamentos):
+            pode_reduzir = True
         cobertos = [p.licenca_ate for p in pagamentos if p.licenca_ate]
         cobranca.licenca_ate = max(cobertos) if cobertos else None
         if cobranca.licenca_ate:
@@ -859,12 +862,23 @@ def recalcular(db: Session, plano: Plano) -> None:
         if cobranca.licenca_ate:
             datas.append(cobranca.licenca_ate)
     fim = max(datas) if datas else None
+    # Estorno é o único caso em que a data pode voltar: o dinheiro saiu. Fora isso, o recálculo nunca reduz uma data
+    # já concedida (ex.: licença liberada à mão numa loja que depois entrou numa rede com plano).
     if plano.grupo_id:
         for loja in db.query(Loja).filter_by(grupo_id=plano.grupo_id):
-            loja.licenca_ate = fim
+            loja.licenca_ate = data_sem_reduzir(loja.licenca_ate, fim, pode_reduzir)
         return
     loja = db.query(Loja).filter_by(chave_loja=plano.chave_loja).one()
-    loja.licenca_ate = fim
+    loja.licenca_ate = data_sem_reduzir(loja.licenca_ate, fim, pode_reduzir)
+
+
+def data_sem_reduzir(atual: str | None, nova: str | None, pode_reduzir: bool = False) -> str | None:
+    """A data que vale depois do recálculo: a nova, mas nunca menor que a já concedida (salvo estorno)."""
+    if pode_reduzir or not atual:
+        return nova
+    if not nova:
+        return atual
+    return max(atual[:10], nova[:10])
 
 
 def _aplicar_dados(db: Session, dados: dict, evento_id: str | None, cobranca: Cobranca,

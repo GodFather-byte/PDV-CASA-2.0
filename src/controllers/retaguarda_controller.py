@@ -518,8 +518,22 @@ class RetaguardaController:
             if campo.somente_leitura:
                 continue
             prontos[nome] = _reais(valor) if campo.tipo == "dinheiro" and valor not in (None, "") else valor
-        novo = CadastroController(self.banco).salvar(ent.chave, prontos, ident)
+        inicial = self._estoque_inicial(dados) if ent.chave == "produtos" and ident is None else None
+        with self.banco.transacao():
+            novo = CadastroController(self.banco).salvar(ent.chave, prontos, ident)
+            if inicial:                                  # produto novo já com a quantidade que a retaguarda mandou
+                EstoqueController(self.banco, self._gerente()).registrar_rapido(
+                    novo, "entrada", inicial, "Estoque inicial pela retaguarda")
         return novo if ident is None else None
+
+    @staticmethod
+    def _estoque_inicial(dados: dict) -> float | None:
+        valor = dados.get("estoque_inicial")
+        if valor in (None, "", 0):
+            return None
+        if isinstance(valor, bool) or not isinstance(valor, (int, float)) or not 0 < valor <= 1_000_000:
+            raise ErroNegocio("Estoque inicial inválido.")
+        return round(float(valor), 4)
 
     def _movimento_estoque(self, dados: dict) -> int:
         tipo = str(dados.get("tipo") or "")

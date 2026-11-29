@@ -119,6 +119,7 @@ PostgreSQL fica na nuvem, sem dependência de internet para vender no caixa.
 | Aviso diário de licenças vencendo (e-mail ao fornecedor) | `backend/avisos_fornecedor.py`; alerta e botão em `backend/central_web/` |
 | Código por e-mail na entrada da central (PDV_CENTRAL_EMAIL; aparelho lembrado 30 dias) | `backend/central_dois_fatores.py`, rota `/v1/fornecedor/login/codigo` em `central_fornecedor.py` |
 | Alertas ao fornecedor (caixa caído com turno aberto, erro novo, pedido de ajuda) | `backend/alertas_fornecedor.py` (varredura a cada 10 min pelo middleware de `main.py`) |
+| Cópia diária do banco da nuvem (pg_dump criptografado, 30 dias) | `.github/workflows/backup-banco.yml` (segredos BACKUP_DB_URL e BACKUP_SENHA) |
 | Financeiro da central (recebido, atrasado, previsão, saídas) | `backend/financeiro_fornecedor.py`; vista "Financeiro" em `backend/central_web/` |
 | Recado às lojas e pedido de ajuda do dono | `backend/recados.py`; caixa `src/sync/recado_nuvem.py` + faixa em `ui_qt/app.py` (`mostrar_recado`); painel `recado-fornecedor` e `form-ajuda` |
 | Alterar quantidade da linha no caixa | `CaixaController.alterar_quantidade`; UI `ui_qt/caixa.py` (`alterar_quantidade`, Ctrl+Q) |
