@@ -89,7 +89,6 @@ class PainelSessao(Base):
     expira_em = Column(String, nullable=False)
     ultimo_uso = Column(String)
     grupo_id = Column(Integer, nullable=True)     # sessão da rede; vazio = sessão de uma loja só
-    conversas_email = Column(String(254), nullable=True)  # e-mail da conta WillPDV; loja cliente fica vazio
 
 
 class PainelVenda(Base):
@@ -241,13 +240,11 @@ def _hash(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
-def abrir_sessao(db: Session, chave_loja: str, grupo_id: int | None = None,
-                 conversas_email: str | None = None) -> tuple[str, str]:
+def abrir_sessao(db: Session, chave_loja: str, grupo_id: int | None = None) -> tuple[str, str]:
     token = secrets.token_urlsafe(32)
     expira = (datetime.now() + timedelta(days=DIAS_SESSAO)).strftime("%Y-%m-%d %H:%M:%S")
-    email = (conversas_email or "").strip().lower() or None
     db.add(PainelSessao(chave_loja=chave_loja, grupo_id=grupo_id, token_hash=_hash(token),
-                        criada_em=_agora(), expira_em=expira, conversas_email=email))
+                        criada_em=_agora(), expira_em=expira))
     db.commit()
     return token, expira
 
@@ -1175,16 +1172,9 @@ def _coluna_grupo_na_sessao() -> None:
     if not inspect(engine).has_table("painel_sessoes"):
         return
     nomes = {c["name"] for c in inspect(engine).get_columns("painel_sessoes")}
-    novas = []
     if "grupo_id" not in nomes:
-        novas.append("grupo_id INTEGER")
-    if "conversas_email" not in nomes:
-        novas.append("conversas_email VARCHAR(254)")
-    if not novas:
-        return
-    with engine.begin() as con:
-        for coluna in novas:
-            con.execute(text(f"ALTER TABLE painel_sessoes ADD COLUMN {coluna}"))
+        with engine.begin() as con:
+            con.execute(text("ALTER TABLE painel_sessoes ADD COLUMN grupo_id INTEGER"))
 
 
 def _descartar_retratos_antigos() -> None:
@@ -1424,9 +1414,7 @@ def instalar(app: FastAPI, Loja, autenticar) -> APIRouter:
     def eu(request: Request, sessao: PainelSessao = Depends(sessao_ativa), db: Session = Depends(get_db)):
         """Quem está no cookie, sem devolver o token. O navegador usa isto ao reabrir o painel."""
         from backend.grupos import Grupo
-        from backend.whatsapp import email_autorizado
-        corpo: dict = {"expira_em": sessao.expira_em, "tem_rede": False,
-                       "conversas": email_autorizado(sessao.conversas_email or "")}
+        corpo: dict = {"expira_em": sessao.expira_em, "tem_rede": False}
         if sessao.grupo_id:
             grupo = db.get(Grupo, sessao.grupo_id)
             if grupo is not None:
@@ -1495,14 +1483,11 @@ def instalar(app: FastAPI, Loja, autenticar) -> APIRouter:
         loja = db.query(Loja).filter(Loja.chave_loja == chave, Loja.grupo_id == grupo.id, Loja.ativa.is_(True)).first()
         if loja is None:
             raise HTTPException(status_code=404, detail="Esta loja não está na sua rede.")
-        token, expira = abrir_sessao(db, loja.chave_loja, conversas_email=sessao.conversas_email)
+        token, expira = abrir_sessao(db, loja.chave_loja)
         from backend.memoria_nuvem import memoria
         memoria.lembrar_sessao(token, loja.chave_loja)
-        from backend.whatsapp import email_autorizado
-        return entregar_sessao(response, request, {
-            "loja": {"chave": loja.chave_loja, "nome": loja.nome}, "expira_em": expira,
-            "conversas": email_autorizado(sessao.conversas_email or ""),
-        }, token)
+        return entregar_sessao(response, request,
+                               {"loja": {"chave": loja.chave_loja, "nome": loja.nome}, "expira_em": expira}, token)
 
     @router.post("/v1/painel/grupo/voltar")
     def voltar_rede(request: Request, response: Response, sessao: PainelSessao = Depends(sessao_ativa),

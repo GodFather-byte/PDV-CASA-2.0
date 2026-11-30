@@ -347,6 +347,48 @@ details[open] summary { margin-bottom: 10px; }
 .qr svg { width: 180px; height: 180px; image-rendering: pixelated; background: #fff; border-radius: 6px; }
 #kitTexto { white-space: pre-wrap; word-break: break-all; font-size: 13px; }
 
+/* Conversas do WhatsApp, na central do fornecedor */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.zap { display: flex; flex-direction: column; gap: 12px; min-height: 60vh; }
+.zap-lista, .zap-conversa { background: var(--superficie); border: 1px solid var(--borda); border-radius: 14px; }
+.zap-lista { overflow: auto; max-height: 70vh; }
+.zap-item { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--borda); background: transparent; color: inherit; padding: 12px 14px; cursor: pointer; }
+.zap-item.ativa { background: var(--bom-fundo); }
+.zap-item-nome { font-weight: 700; }
+.zap-item-texto { grid-column: 1; color: var(--suave); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.zap-item-hora { color: var(--suave); font-size: 12px; }
+.zap-nao-lidas { grid-column: 2; grid-row: 2; justify-self: end; min-width: 1.3rem; padding: 0 6px; border-radius: 999px; background: var(--marca-forte); color: #fff; font-size: 12px; text-align: center; }
+.zap-conversa { display: flex; flex-direction: column; min-height: 62vh; padding: 12px; }
+.zap-topo { display: flex; align-items: center; gap: 10px; }
+.zap-topo strong, #zapNumero { display: block; }
+#zapNumero { color: var(--suave); }
+.zap-historico { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 8px; padding: 10px 0; min-height: 12rem; }
+.zap-bolha { max-width: 82%; padding: 8px 12px; border-radius: 14px; }
+.zap-bolha.entrada { align-self: flex-start; background: var(--superficie-2); border: 1px solid var(--borda); }
+.zap-bolha.saida { align-self: flex-end; background: var(--bom-fundo); }
+.zap-bolha p { margin: 0; white-space: pre-wrap; word-break: break-word; }
+.zap-meta { display: block; margin-top: 4px; color: var(--suave); text-align: right; }
+.zap-form { display: flex; gap: 8px; align-items: flex-end; }
+.zap-form textarea { flex: 1; min-height: 44px; max-height: 8rem; resize: vertical; border-radius: 12px; border: 1px solid var(--borda); padding: 10px 12px; background: var(--fundo); color: inherit; font: inherit; }
+@media (max-width: 799px) {
+  #zapLista[hidden] { display: none; }
+  #zapConversa:not([hidden]) {
+    position: fixed;
+    inset: 0;
+    z-index: 30;
+    min-height: 0;
+    height: 100dvh;
+    border-radius: 0;
+    background: var(--fundo);
+    padding: 12px 12px calc(12px + env(safe-area-inset-bottom));
+  }
+}
+@media (min-width: 800px) {
+  .zap { flex-direction: row; align-items: stretch; min-height: calc(100vh - 10rem); }
+  .zap-lista { width: min(320px, 38%); flex: none; max-height: none; }
+  .zap-conversa { flex: 1; min-height: 0; }
+}
+
 /* ---------- Telas menores ---------- */
 
 @media (max-width: 1100px) {

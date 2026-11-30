@@ -221,6 +221,9 @@ def instalar(app, Loja):
                 raise HTTPException(403, "Sessão inválida para esta operação. Entre novamente.")
         return linha
 
+    from backend.whatsapp import instalar_central
+    instalar_central(app, sessao)
+
     def obter(db, chave):
         loja = db.query(Loja).filter_by(chave_loja=chave).first()
         if loja is None:
