@@ -210,7 +210,7 @@ class TesteCheckoutSite(unittest.TestCase):
         self.assertNotIn("checkout-abrir", pagina)
         self.assertEqual(pagina.count('<span class="so-mes">Assinar agora</span>'), 10)
         self.assertEqual(pagina.count('<span class="so-ano">Comprar</span>'), 10)
-        self.assertIn("https://wa.me/5511915168336", pagina)
+        self.assertIn("https://wa.me/5511927382887", pagina)
         self.assertEqual(pagina.count(">Assinar</a>"), 5)
         self.assertIn('id="form-teste"', pagina)
         self.assertIn("Testar grátis", pagina)

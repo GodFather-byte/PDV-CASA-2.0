@@ -52,7 +52,7 @@ DESCRICAO_SERVICO = {
 }
 
 R2_BASE = "https://pub-cc310e7aad10414ca501764d20a48555.r2.dev"
-WHATSAPP_PADRAO = "5511915168336"
+WHATSAPP_PADRAO = "5511927382887"
 
 
 def meses_cobrados() -> int:
