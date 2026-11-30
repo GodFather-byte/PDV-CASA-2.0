@@ -67,7 +67,7 @@ A licença é mensal. Sem ela, o caixa avisa e, depois da carência, pede a reno
 
 ## Checkout do site (Mercado Pago)
 
-O site público (`/site/`) pode cobrar os planos pelo Checkout Pro (Pix e cartão). O preço é o do servidor, a partir do id do plano. A instalação continua grátis. Sem `MP_ACCESS_TOKEN`, os botões Assinar agora e Comprar abrem o WhatsApp (`wa.me/5511915168336`, ou o número de `PDV_SITE_WHATSAPP`) e `POST /v1/pagamentos/checkout` responde 503. Dá para publicar antes de colar o token.
+O site público (`/site/`) pode cobrar os planos pelo Checkout Pro (Pix e cartão). O preço é o do servidor, a partir do id do plano. A instalação continua grátis. Sem `MP_ACCESS_TOKEN`, os botões Assinar agora e Comprar abrem o WhatsApp (`wa.me/5511927382887`, ou o número de `PDV_SITE_WHATSAPP`) e `POST /v1/pagamentos/checkout` responde 503. Dá para publicar antes de colar o token.
 
 O pedido fica nas tabelas `site_pedidos` e `site_pagamentos` do mesmo banco da nuvem (`PDV_NUVEM_DB_URL`). Isso não emite licença sozinho: o pagamento é registrado para o acompanhamento.
 

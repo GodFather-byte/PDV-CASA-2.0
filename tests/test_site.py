@@ -41,8 +41,10 @@ class TesteSite(unittest.TestCase):
         self.assertEqual(site_precos.anual_cent(site_precos.HOTEL_MENSAL_CENT), 199_990)
         self.assertEqual(site_precos.anual_cent(site_precos.BOATE_MENSAL_CENT), 249_990)
         self.assertFalse(hasattr(site_precos, "INSTALACAO_CENT"))
-        self.assertEqual(site_precos.WHATSAPP_PADRAO, "5511915168336")
-        self.assertEqual(site.telefone_internacional(), "+55 11 91516-8336")
+        self.assertEqual(site_precos.WHATSAPP_PADRAO, "5511927382887")
+        self.assertEqual(site.MENSAGEM_CONTATO, "Olá! Quero saber mais sobre o WillPDV")
+        self.assertEqual(site.telefone_internacional(), "+55 11 92738-2887")
+        self.assertEqual(site.telefone_visivel(), "(11) 92738-2887")
 
     def test_raiz_e_site_mostram_planos_e_o_whatsapp_padrao(self):
         with _sem_whatsapp_no_ambiente():
@@ -54,7 +56,7 @@ class TesteSite(unittest.TestCase):
                 self.assertIn("sistema de caixa (PDV) em Osasco e região", texto)
                 self.assertIn('property="og:title"', texto)
                 self.assertIn('property="og:locale" content="pt_BR"', texto)
-                self.assertIn("+55 11 91516-8336", texto)
+                self.assertIn("+55 11 92738-2887", texto)
                 for cidade in site_precos.CIDADES:
                     self.assertIn(cidade, texto)
                 for centavos in (site_precos.ADEGA_MENSAL_CENT, site_precos.RESTAURANTE_MENSAL_CENT,
@@ -75,7 +77,9 @@ class TesteSite(unittest.TestCase):
                 self.assertIn("Não há pedido online", texto)
                 self.assertIn("Pedido online pelo cardápio", texto)
                 self.assertIn(site.link_whatsapp(site.MENSAGEM_CONTATO), texto)
-                self.assertIn("(11) 91516-8336", texto)
+                self.assertIn("(11) 92738-2887", texto)
+                self.assertNotIn("5511915168336", texto)
+                self.assertNotIn("91516-8336", texto)
                 self.assertIn('class="zap fixo"', texto)
                 self.assertIn(
                     "https://github.com/GodFather-byte/willpdv-downloads/releases/download/"
@@ -112,7 +116,7 @@ class TesteSite(unittest.TestCase):
                         self.assertIn(prefixo, texto)
                     if periodo:
                         self.assertIn(f"/{periodo}", texto)
-                    self.assertIn(site.link_whatsapp(f"{site.MENSAGEM_CONTATO} sobre {nome}."), texto)
+                    self.assertIn(site.link_whatsapp(f"{site.MENSAGEM_CONTATO}: {nome}."), texto)
                 dados = json.loads(re.search(
                     r'<script type="application/ld\+json">(.*?)</script>', texto, re.S).group(1))
                 tipos = [item["@type"] for item in dados["@graph"]]
@@ -145,7 +149,8 @@ class TesteSite(unittest.TestCase):
                 self.assertIn('class="rodape-docs"', texto)
                 self.assertIn('href="/site/termos"', texto)
                 self.assertIn('href="/site/privacidade"', texto)
-                self.assertIn("(11) 91516-8336", texto)
+                self.assertIn("(11) 92738-2887", texto)
+                self.assertNotIn("91516-8336", texto)
                 self.assertIn('href="/site/#teste"', texto)
                 self.assertEqual(texto.count("[CNPJ]"), 1)
                 self.assertIn("<!-- Identificação fiscal, quando houver: [CNPJ].", texto)
@@ -173,14 +178,14 @@ class TesteSite(unittest.TestCase):
             self.assertIn("Não vendemos dados pessoais", privacidade)
             self.assertIn("não grava cookie", privacidade)
             self.assertIn("armazenamento local", privacidade)
-            self.assertIn("WhatsApp {{telefone}}".replace("{{telefone}}", "(11) 91516-8336"), privacidade)
+            self.assertIn("WhatsApp {{telefone}}".replace("{{telefone}}", "(11) 92738-2887"), privacidade)
             self.assertEqual(self.http.get("/v1/saude").json(), {"status": "ok"})
 
     def test_variavel_troca_o_numero(self):
         with mock.patch.dict(os.environ, {site.VAR_WHATSAPP: "(11) 98888-7777"}):
             texto = self.http.get("/").text
         self.assertIn("https://wa.me/5511988887777?text=", texto)
-        self.assertNotIn("5511915168336", texto)
+        self.assertNotIn("5511927382887", texto)
 
     def test_numero_invalido_volta_ao_padrao(self):
         with mock.patch.dict(os.environ, {site.VAR_WHATSAPP: "abc"}):

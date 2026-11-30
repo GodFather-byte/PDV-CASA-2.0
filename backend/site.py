@@ -49,7 +49,7 @@ def link_whatsapp(texto: str) -> str:
 
 
 def telefone_visivel(numero: str | None = None) -> str:
-    """5511915168336 → (11) 91516-8336. Número curto demais volta só com os dígitos."""
+    """5511927382887 → (11) 92738-2887. Número curto demais volta só com os dígitos."""
     digitos = numero or numero_whatsapp()
     nacional = digitos[2:] if digitos.startswith("55") and len(digitos) > 11 else digitos
     if len(nacional) == 11:
@@ -60,7 +60,7 @@ def telefone_visivel(numero: str | None = None) -> str:
 
 
 def telefone_internacional(numero: str | None = None) -> str:
-    """5511915168336 → +55 11 91516-8336."""
+    """5511927382887 → +55 11 92738-2887."""
     digitos = numero or numero_whatsapp()
     nacional = digitos[2:] if digitos.startswith("55") and len(digitos) > 11 else digitos
     if digitos.startswith("55") and len(nacional) == 11:
@@ -76,7 +76,7 @@ def preco_schema(cent: int) -> str:
     return f"{cent // 100}.{cent % 100:02d}"
 
 
-MENSAGEM_CONTATO = "Oi Willyan, vi o site do WillPDV e quero saber mais"
+MENSAGEM_CONTATO = "Olá! Quero saber mais sobre o WillPDV"
 TITULO = "WillPDV — sistema de caixa (PDV) em Osasco e região"
 
 
@@ -98,7 +98,7 @@ def _preco_html(cent: int, prefixo: str, periodo: str) -> str:
 def grade_servicos() -> str:
     blocos = []
     for chave, nome, cent, prefixo, periodo in precos.SERVICOS:
-        link = html.escape(link_whatsapp(f"{MENSAGEM_CONTATO} sobre {nome}."), quote=True)
+        link = html.escape(link_whatsapp(f"{MENSAGEM_CONTATO}: {nome}."), quote=True)
         blocos.append(
             "<li>"
             f"<strong>{html.escape(nome)}</strong>"
