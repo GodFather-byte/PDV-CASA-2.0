@@ -1,3 +1,18 @@
+# Handoff de 29/11/2026: atualização com troca rápida e central de atualizações (branch `atualizacao-rapida`)
+
+- Regra nova: instala com o turno aberto se o caixa está na tela de entrada há 2 min, sem venda aberta e sem fila de
+  impressão (`cliente.motivo_automatico`, `CHAVE_TELA_ENTRADA` gravada por `App.entrar`/`_autenticado`).
+- Troca rápida (`src/atualizacao/rapida.py`): pacote .zip assinado à parte (`manifesto.conferir_zip`). Preparo pela
+  tarefa do SISTEMA (`--aplicar-atualizacao` lê `modo` no pedido): extrai em `<Programa>.proxima`, copia a atual em
+  `.anterior`. Troca: script com taskkill + robocopy /E + confirmação; falha devolve `.anterior`. Volta: central
+  recolhe a versão → resposta `voltar` → `cliente.voltar_se_pedido`.
+- Nuvem: `atualizacao_liberacoes` (piloto/liberada/recolhida) e `atualizacao_config` (lojas piloto); colunas `zip_*`
+  em `pacotes_atualizacao` (`_acrescentar_colunas`). Central: vista "Correções e atualizações" ganhou piloto,
+  liberação e situação de cada caixa. Publicação (`publicar-pacote.yml`) assina e sobe o `*-Portatil.zip`.
+- Não testado em Windows real: o script de troca (taskkill/robocopy) e o preparo pela tarefa. Piloto: CASA-VERDE.
+  A primeira versão com isto chega pelo instalador; a troca rápida de verdade acontece na versão seguinte.
+- Testes: `tests/test_atualizacao_rapida.py`.
+
 # Handoff de 29/11/2026: correções de cobrança, sessão e estoque (branch `correcoes-cobranca`)
 
 - Data da licença: `cobranca_mercadopago.recalcular` usa `data_sem_reduzir`. O recálculo (loja ou rede) nunca baixa a

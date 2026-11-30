@@ -1403,6 +1403,7 @@ class App:
     def entrar(self):
         if self._finalizada:
             return
+        self._marcar_tela_entrada(True)          # parado aqui, sem venda aberta: a atualização pode trocar o programa
         self.login = JanelaLogin(self.ctx)
         sinais.ligar_metodo(self.login.accepted, self, "_autenticado")
         sinais.ligar_metodo(self.login.rejected, self, "encerrar")
@@ -1413,6 +1414,7 @@ class App:
         if operador is None:
             return
         self.ctx.operador = operador
+        self._marcar_tela_entrada(False)
         self.banco.log("login", operador.nome, operador.id)
         self.login.deleteLater()
         self.login = None
@@ -1427,6 +1429,14 @@ class App:
             self.principal.abrir_inicio_hotel()          # o hotel começa na recepção, nunca no caixa de PDV
         elif operador.so_caixa:
             self.principal.abrir_caixa()
+
+    def _marcar_tela_entrada(self, aberta: bool) -> None:
+        from src.atualizacao.cliente import CHAVE_TELA_ENTRADA
+        from src.core import formatacao as fmt_
+        try:
+            self.banco.cfg_set(CHAVE_TELA_ENTRADA, fmt_.agora() if aberta else "")
+        except Exception:                                  # noqa: BLE001 - só um aviso para a atualização
+            pass
 
     def encerrar_sessao(self, confirmar=False):
         if self._finalizada or self.ctx.operador is None:

@@ -82,6 +82,7 @@ def hash_token(token: str) -> str:
 
 
 import backend.erros_caixa as _erros_caixa  # noqa: E402  (registra a tabela antes do create_all)
+import backend.atualizacao_remota as _atualizacao_remota_esquema  # noqa: E402,F401  (idem: pacotes e liberações)
 import backend.relatorio_diario as _relatorio_diario  # noqa: E402  (idem: tabela relatorios_diarios)
 import backend.painel_usuarios as _painel_usuarios  # noqa: E402  (idem: login do dono por e-mail)
 import backend.contador as _contador  # noqa: E402  (idem: envio mensal ao contador)
@@ -96,9 +97,14 @@ Base.metadata.create_all(bind=engine)
 def _acrescentar_colunas() -> None:
     """create_all não altera tabela existente: colunas novas de tabelas que já existiam entram aqui."""
     from sqlalchemy import inspect, text
-    novas = {"lojas": {"licenca_ate": "VARCHAR", "edicao": "VARCHAR", "grupo_id": "INTEGER"}}
+    novas = {"lojas": {"licenca_ate": "VARCHAR", "edicao": "VARCHAR", "grupo_id": "INTEGER"},
+             "pacotes_atualizacao": {"zip_url": "VARCHAR", "zip_sha256": "VARCHAR", "zip_tamanho": "INTEGER",
+                                     "assinatura_zip": "VARCHAR"}}
     with engine.begin() as con:
+        tabelas = set(inspect(con).get_table_names())
         for tabela, colunas in novas.items():
+            if tabela not in tabelas:
+                continue                                  # nova: o create_all já cria com todas as colunas
             existentes = {c["name"] for c in inspect(con).get_columns(tabela)}
             for nome, tipo in colunas.items():
                 if nome not in existentes:

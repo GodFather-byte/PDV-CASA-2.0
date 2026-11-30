@@ -158,7 +158,8 @@ class TesteCacheVersao(unittest.TestCase):
         from backend import atualizacao_remota as ar
         ar.limpar_cache()
         self.addCleanup(ar.limpar_cache)
-        with patch.object(ar, "ultima", return_value=None) as ultima:
+        vazio = {"pacotes": [], "situacoes": {}, "piloto": set()}
+        with patch.object(ar, "_carregar", return_value=vazio) as ultima:
             self.assertIsNone(ar.ultima_em_cache(None, "willpdv", "estavel"))
             self.assertIsNone(ar.ultima_em_cache(None, "willpdv", "estavel"))
             self.assertEqual(ultima.call_count, 1)

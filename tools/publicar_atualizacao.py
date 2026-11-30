@@ -15,7 +15,7 @@ import os
 import sys
 import urllib.request
 
-from src.atualizacao.manifesto import assinar, conferir, EDICOES
+from src.atualizacao.manifesto import assinar, assinar_zip, conferir, conferir_zip, EDICOES
 from src.versao import VERSAO
 
 
@@ -43,6 +43,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--obrigatoria", action="store_true")
     parser.add_argument("--minima", default="")
     parser.add_argument("--saida", help="Salvar também o manifesto JSON assinado para a central")
+    parser.add_argument("--zip", help="Pacote rápido: a pasta do programa em .zip (troca em segundos)")
+    parser.add_argument("--zip-url", default="", help="Endereço público do .zip")
     args = parser.parse_args(argv)
     sha, tamanho = sha256_arquivo(args.arquivo)
     semente = (os.environ.get("PDV_ATUALIZACAO_CHAVE") or "").strip()
@@ -63,6 +65,17 @@ def main(argv: list[str] | None = None) -> int:
     if not conferir(pacote):
         print("A chave não corresponde à chave pública reconhecida pelos caixas. Nada foi publicado.")
         return 1
+    if args.zip:
+        zip_sha, zip_tamanho = sha256_arquivo(args.zip)
+        if not args.zip_url.startswith("https://"):
+            print("O pacote rápido precisa de --zip-url com https://. Nada foi publicado.")
+            return 1
+        pacote.update({"zip_url": args.zip_url, "zip_sha256": zip_sha, "zip_tamanho": zip_tamanho})
+        pacote["assinatura_zip"] = assinar_zip(bytes.fromhex(semente), pacote)
+        if not conferir_zip(pacote):
+            print("Assinatura do pacote rápido não confere. Nada foi publicado.")
+            return 1
+        print(f"zip_sha256={zip_sha} zip_tamanho={zip_tamanho}")
     destino = os.environ.get("PDV_NUVEM_URL", "").rstrip("/")
     token = os.environ.get("PDV_API_TOKEN", "").strip()
     if not destino or not token or not args.url:
@@ -83,6 +96,18 @@ def main(argv: list[str] | None = None) -> int:
     except OSError:
         print("Não foi possível baixar o instalador público. Nada foi publicado.")
         return 1
+    if args.zip:
+        try:
+            with urllib.request.urlopen(args.zip_url, timeout=120) as arquivo:
+                digest = hashlib.sha256()
+                while bloco := arquivo.read(1024 * 1024):
+                    digest.update(bloco)
+            if digest.hexdigest() != pacote["zip_sha256"]:
+                print("O pacote rápido público difere do arquivo assinado. Nada foi publicado.")
+                return 1
+        except OSError:
+            print("Não foi possível baixar o pacote rápido público. Nada foi publicado.")
+            return 1
     if args.saida:
         from pathlib import Path
         Path(args.saida).write_text(json.dumps(pacote, ensure_ascii=False, indent=2), encoding="utf-8")

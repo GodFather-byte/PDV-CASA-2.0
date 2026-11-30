@@ -161,6 +161,20 @@
     <div id="versoes" class="versoes"></div>
   </div>
   <div class="cartao">
+    <h3>Lojas piloto</h3>
+    <p class="nota">Versão nova vai primeiro só para estas lojas. Quando estiver boa, clique em "Liberar para todas". Sem piloto, a versão vai para todas na hora.</p>
+    <form method="post" id="formPiloto"><input id="lojasPiloto" maxlength="600" placeholder="CASA-VERDE" aria-label="Lojas piloto, separadas por vírgula"><button>Salvar piloto</button></form>
+  </div>
+  <div class="cartao">
+    <h3>Liberação das versões</h3>
+    <p class="nota"><strong>Piloto</strong>: só as lojas piloto recebem. <strong>Liberada</strong>: todas. <strong>Recolhida</strong>: ninguém recebe e quem já instalou volta para a versão anterior guardada no computador (troca rápida). ⚡ = tem troca rápida.</p>
+    <div id="liberacoes" class="lista"></div>
+  </div>
+  <div class="cartao">
+    <h3>Situação de cada caixa</h3>
+    <div class="rolagem"><table><thead><tr><th>Loja</th><th>Em uso</th><th>Próxima</th><th>Situação</th></tr></thead><tbody id="caixasAtualizacao"></tbody></table></div>
+  </div>
+  <div class="cartao">
     <h3>Publicar uma correção</h3>
     <p class="aviso">A publicação alcança todos os caixas da edição e do canal informados. O painel não confirma a instalação. O caixa usa as proteções de atualização já existentes.</p>
     <form method="post" id="publicar">

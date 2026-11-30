@@ -101,6 +101,15 @@ def _atualizacao_travada(banco) -> dict | None:
             "detalhe": str(falha.get("detalhe") or "")[:200], "em": str(falha.get("em") or "")[:19]}
 
 
+def _atualizacao_situacao(banco) -> dict:
+    """Versão baixada, troca rápida preparada e o motivo de ainda não ter trocado: aparece na central."""
+    try:
+        from src.atualizacao.cliente import situacao_para_central
+        return situacao_para_central(banco)
+    except Exception:
+        return {}
+
+
 def _virada(banco) -> int:
     return min(max(banco.cfg_int("virada_dia_hora", 6), 0), 23)
 
@@ -450,6 +459,7 @@ def retrato(banco) -> dict:
         "loja_nome": config.nome_loja(), "virada_dia_hora": virada,
         "versao_programa": VERSAO,
         "atualizacao_travada": _atualizacao_travada(banco),
+        "atualizacao": _atualizacao_situacao(banco),
         "edicao_programa": edicao.atual().chave,
         "terminal_id": id_do_caixa(banco), "terminal": turnos.terminal,
         "terminal_rotulo": (maquina.get("descricao") or "").strip() or f"Caixa {turnos.terminal}",

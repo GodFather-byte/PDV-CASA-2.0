@@ -92,7 +92,16 @@ jobs:
           if arquivo.name not in nomes:
               subprocess.run(['gh', 'release', 'upload', tag, str(arquivo)], check=True)
           url = 'https://github.com/' + os.environ['GH_REPO'] + '/releases/download/' + tag + '/' + arquivo.name
-          subprocess.run([sys.executable, '-m', 'tools.publicar_atualizacao', str(arquivo), '--edicao', os.environ['EDICAO'], '--versao', os.environ['VERSAO'], '--notas', 'Versão ' + os.environ['VERSAO'], '--url', url, '--saida', 'manifesto.json'], check=True)
+          # Pacote rápido: a pasta do programa em .zip (o caixa prepara vendendo e troca em segundos). Opcional.
+          extra = []
+          zips = list(Path('instaladores').rglob('*-Portatil.zip'))
+          if len(zips) == 1:
+              if zips[0].name not in nomes:
+                  subprocess.run(['gh', 'release', 'upload', tag, str(zips[0])], check=True)
+              extra = ['--zip', str(zips[0]), '--zip-url', 'https://github.com/' + os.environ['GH_REPO'] + '/releases/download/' + tag + '/' + zips[0].name]
+          else:
+              print('Sem pacote rápido (.zip) para esta edição: os caixas usam o instalador.')
+          subprocess.run([sys.executable, '-m', 'tools.publicar_atualizacao', str(arquivo), '--edicao', os.environ['EDICAO'], '--versao', os.environ['VERSAO'], '--notas', 'Versão ' + os.environ['VERSAO'], '--url', url, '--saida', 'manifesto.json', *extra], check=True)
           subprocess.run(['gh', 'release', 'upload', tag, 'manifesto.json', '--clobber'], check=True)
           PY
       - uses: actions/upload-artifact@v4

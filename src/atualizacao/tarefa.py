@@ -35,6 +35,8 @@ log = logging.getLogger("pdv.atualizacao")
 
 PEDIDO = "pedido.json"
 PACOTE = "pacote.exe"
+PACOTE_ZIP = "pacote.zip"
+MODOS_RAPIDOS = ("preparar", "trocar", "voltar")
 ESPERA_MINUTOS = 25
 _ID = re.compile(r"^[a-f0-9]{8,32}$")
 
@@ -63,6 +65,16 @@ def pasta_pedidos(programa: str | None = None) -> Path:
 
 def arquivo_resultado(pasta: Path, ident: str) -> Path:
     return pasta / f"resultado-{ident}.txt"
+
+
+def modo_do_pedido(pasta: Path) -> str:
+    """"preparar", "trocar", "voltar" (troca rápida) ou "" (instalador, o caminho de sempre)."""
+    try:
+        bruto = json.loads((pasta / PEDIDO).read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return ""
+    modo = bruto.get("modo") if isinstance(bruto, dict) else ""
+    return modo if modo in MODOS_RAPIDOS else ""
 
 
 def _sha256(caminho: Path) -> str:
@@ -187,6 +199,11 @@ def aplicar_como_sistema(publica_hex: str | None = None) -> int:
         log.info("Atualização pela tarefa só roda no programa instalado no Windows.")
         return 2
     programa = Path(sys.executable).resolve().parent
+    modo = modo_do_pedido(pasta_pedidos())
+    if modo in MODOS_RAPIDOS:                    # troca rápida: preparar a pasta, trocar em segundos ou voltar
+        from src.atualizacao import rapida
+        return rapida.aplicar_como_sistema(modo, pasta_pedidos(), programa, Path(sys.executable).name, VERSAO,
+                                           edicao.atual().chave, publica_hex)
     try:
         script, _ = preparar_aplicacao(pasta_pedidos(), programa, Path(sys.executable).name, VERSAO,
                                        edicao.atual().chave, publica_hex)

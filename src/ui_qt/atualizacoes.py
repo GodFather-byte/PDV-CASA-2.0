@@ -285,7 +285,12 @@ class JanelaAtualizacoes(QDialog):
             import requests
         except ImportError:
             requests = None
-        resultado = rodada(self.ctx.banco, requests, forcar=True, instalar=disparar_instalacao)
+        from src.atualizacao import rapida
+        resultado = rodada(self.ctx.banco, requests, forcar=True, instalar=disparar_instalacao,
+                           preparar=rapida.pedir_preparo, trocar=rapida.disparar_troca)
+        if resultado.get("acao") == "trocar":
+            self.mensagem.setText(f"Trocando para a versão {resultado['versao']}. O programa fecha e volta em segundos.")
+            return True
         if resultado.get("acao") == "instalar":
             self.mensagem.setText(f"Instalando a versão {resultado['versao']}. O programa vai fechar e abrir de novo.")
             return True

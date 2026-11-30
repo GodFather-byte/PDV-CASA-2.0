@@ -22,6 +22,8 @@ log = logging.getLogger("pdv.atualizacao")
 INTERVALO_HORAS = 1
 RETENTAR_MINUTOS = 15             # nuvem sem resposta (o Render acorda devagar): tenta de novo logo, não em 1 hora
 OCIOSO_MINUTOS = 10               # instalação automática só com o turno fechado há este tempo
+ENTRADA_MINUTOS = 2               # ou com o caixa parado na tela de entrada há este tempo (turno pode estar aberto)
+CHAVE_TELA_ENTRADA = "tela_entrada_desde"        # a tela de entrada grava quando abriu; o login apaga
 CANAL = "estavel"
 CHAVE_CONSULTA = "atualizacao_pacote_em"
 CHAVE_ESTADO = "atualizacao_pacote"
@@ -29,6 +31,7 @@ CHAVE_ADIADA = "atualizacao_adiada"
 CHAVE_ADIADA_ATE = "atualizacao_adiada_ate"
 CHAVE_TENTATIVA = "atualizacao_tentativa"
 CHAVE_FALHA_CONSULTA = "atualizacao_consulta_falhou_em"
+CHAVE_VOLTAR = "atualizacao_voltar"             # "S": a central recolheu a versão instalada; volta para a anterior
 CHAVE_RESULTADO = "atualizacao_resultado"        # JSON {versao, situacao, detalhe, em}: o que houve na última tentativa
 FALHAS = ("nao_iniciada", "nao_confirmada", "recusada", "restaurada", "falha_na_restauracao")
 
@@ -62,16 +65,30 @@ def caixa_ocupado(banco) -> str | None:
     return None
 
 
+def parado_na_entrada(banco, agora=None) -> bool:
+    """O caixa está na tela de entrada (ninguém logado) há pelo menos ENTRADA_MINUTOS: dá para trocar o programa mesmo
+    com o turno aberto, porque o turno é só um registro no banco e continua aberto depois."""
+    desde = banco.cfg(CHAVE_TELA_ENTRADA) or ""
+    if not desde:
+        return False
+    minutos = fmt.minutos_entre(desde, agora)
+    return 0 <= minutos and minutos >= ENTRADA_MINUTOS
+
+
 def motivo_automatico(banco, agora=None) -> str | None:
-    """Sem o operador pedir, o programa só fecha para instalar com a loja parada: sem venda aberta, sem turno aberto,
-    sem impressão na fila e com o último turno fechado há pelo menos OCIOSO_MINUTOS (o fechamento ainda imprime)."""
+    """Sem o operador pedir, o programa só fecha para instalar com a loja parada: sem venda aberta e sem impressão na
+    fila, e ainda com o turno fechado há pelo menos OCIOSO_MINUTOS (o fechamento ainda imprime) ou com o caixa parado
+    na tela de entrada há ENTRADA_MINUTOS (aí o turno pode continuar aberto)."""
     motivo = caixa_ocupado(banco)
     if motivo:
         return motivo
-    if banco.valor("SELECT COUNT(*) FROM turnos WHERE status = 'aberto'", (), 0):
-        return "há turno aberto; a atualização automática aguarda o fechamento"
     if banco.valor("SELECT COUNT(*) FROM fila_impressao WHERE status IN ('pendente', 'enviando')", (), 0):
         return "há impressão na fila"
+    if banco.valor("SELECT COUNT(*) FROM turnos WHERE status = 'aberto'", (), 0):
+        if parado_na_entrada(banco, agora):
+            return None
+        return ("há turno aberto; instala quando o caixa ficar na tela de entrada "
+                f"por {ENTRADA_MINUTOS} minutos sem venda aberta")
     fechado = banco.valor("SELECT MAX(fechado_em) FROM turnos WHERE fechado_em IS NOT NULL", (), None)
     if fechado:
         minutos = fmt.minutos_entre(fechado, agora)
@@ -294,7 +311,7 @@ def conferir_tentativa(banco) -> dict | None:
 
 
 def rodada(banco, http=None, forcar: bool = False, instalar=None, publica_hex: str | None = None,
-           somente_local: bool = False, imediata: bool = False) -> dict:
+           somente_local: bool = False, imediata: bool = False, preparar=None, trocar=None) -> dict:
     """Serializa a atualização por banco, inclusive entre o aplicativo e o --sync."""
     from src.core.instancia import InstanciaUnica
     if getattr(banco, "remoto", False):
@@ -304,14 +321,14 @@ def rodada(banco, http=None, forcar: bool = False, instalar=None, publica_hex: s
     if trava is not None and not trava.adquirir():
         return {"acao": "em_andamento"}
     try:
-        return _rodada(banco, http, forcar, instalar, publica_hex, somente_local, imediata)
+        return _rodada(banco, http, forcar, instalar, publica_hex, somente_local, imediata, preparar, trocar)
     finally:
         if trava is not None:
             trava.liberar()
 
 
 def _rodada(banco, http=None, forcar: bool = False, instalar=None, publica_hex: str | None = None,
-           somente_local: bool = False, imediata: bool = False) -> dict:
+           somente_local: bool = False, imediata: bool = False, preparar=None, trocar=None) -> dict:
     """Consulta, baixa e, se o caixa estiver livre, dispara a instalação. Devolve o que fez.
     `imediata` (pedido da central): não espera o turno fechar nem respeita o "adiar"; venda aberta ainda segura."""
     if not banco.cfg("api_url").strip():
@@ -331,6 +348,7 @@ def _rodada(banco, http=None, forcar: bool = False, instalar=None, publica_hex: 
             return {"acao": "sem_resposta"}
         banco.cfg_set(CHAVE_CONSULTA, fmt.agora())
         banco.cfg_set(CHAVE_FALHA_CONSULTA, "")
+        banco.cfg_set(CHAVE_VOLTAR, "S" if dados.get("voltar") else "")   # a central recolheu esta versão
         if not pacote_valido(dados, publica_hex):
             return {"acao": sem_pacote(dados)}
         pacote = dados["pacote"]
@@ -345,13 +363,20 @@ def _rodada(banco, http=None, forcar: bool = False, instalar=None, publica_hex: 
             baixar(url_absoluta(banco.cfg("api_url"), pacote["url"]), destino, pacote["sha256"], int(pacote["tamanho"]), http)
         # O pacote assinado vai junto: a tarefa do SISTEMA confere de novo antes de instalar.
         destino.with_suffix(".json").write_text(json.dumps(pacote, ensure_ascii=False), encoding="utf-8")
-        _gravar_estado(banco, {"versao": pacote["versao"], "arquivo": str(destino), "obrigatoria": bool(pacote.get("obrigatoria")),
-                               "minima": pacote.get("minima") or "", "notas": pacote.get("notas") or ""})
+        novo = {"versao": pacote["versao"], "arquivo": str(destino), "obrigatoria": bool(pacote.get("obrigatoria")),
+                "minima": pacote.get("minima") or "", "notas": pacote.get("notas") or ""}
+        if guardado.get("versao") == pacote["versao"]:          # não perde o preparo já pedido para esta versão
+            for campo in ("zip", "preparo", "preparo_id", "preparo_detalhe"):
+                if guardado.get(campo):
+                    novo[campo] = guardado[campo]
+        novo.update(_baixar_zip(banco, pacote, destino, novo, http, publica_hex))
+        _gravar_estado(banco, novo)
     else:
         pacote = None
     atual = estado(banco)
     if not atual.get("versao") or not mais_nova(atual["versao"], VERSAO):
         return {"acao": "em_dia"}
+    atual = _avancar_preparo(banco, atual, preparar)
     forcada = bool(atual.get("obrigatoria")) or abaixo_da_minima(VERSAO, atual.get("minima") or "")
     if not forcada and not imediata and adiada(banco, atual["versao"]):
         return {"acao": "adiada", "versao": atual["versao"]}
@@ -364,8 +389,13 @@ def _rodada(banco, http=None, forcar: bool = False, instalar=None, publica_hex: 
             banco.cfg_set(CHAVE_TENTATIVA, atual["versao"])
             registrar_resultado(banco, atual["versao"], "em_andamento")
             _gravar_estado(banco, {})
+        rapida_pronta = atual.get("preparo") == "pronta" and trocar is not None
         try:
-            pedido = instalar(Path(atual["arquivo"]))
+            if rapida_pronta:
+                pacote_assinado = json.loads(Path(atual["arquivo"]).with_suffix(".json").read_text(encoding="utf-8"))
+                pedido = trocar(pacote_assinado)
+            else:
+                pedido = instalar(Path(atual["arquivo"]))
         except Exception as erro:
             with banco.transacao():           # não repete sozinho: fica visível até alguém conferir
                 registrar_resultado(banco, atual["versao"], "nao_iniciada", str(erro))
@@ -375,7 +405,88 @@ def _rodada(banco, http=None, forcar: bool = False, instalar=None, publica_hex: 
             dados_resultado = ultimo_resultado(banco)
             dados_resultado["pedido"] = pedido
             banco.cfg_set(CHAVE_RESULTADO, json.dumps(dados_resultado, ensure_ascii=False))
-    return {"acao": "instalar", "versao": atual["versao"], "arquivo": atual["arquivo"]}
+    return {"acao": "trocar" if atual.get("preparo") == "pronta" and trocar is not None else "instalar",
+            "versao": atual["versao"], "arquivo": atual["arquivo"]}
+
+
+def _baixar_zip(banco, pacote: dict, instalador: Path, novo: dict, http, publica_hex: str | None) -> dict:
+    """Pacote rápido: baixa o zip assinado (se a publicação trouxer). Falhar aqui só desliga a troca rápida."""
+    from src.atualizacao import rapida
+    if not rapida.zip_valido(pacote, publica_hex):
+        return {"zip": "", "preparo": ""}
+    destino = instalador.with_suffix(".zip")
+    if novo.get("zip") == str(destino) and destino.is_file():
+        return {}
+    try:
+        baixar(url_absoluta(banco.cfg("api_url"), pacote["zip_url"]), destino, pacote["zip_sha256"],
+               int(pacote["zip_tamanho"]), http)
+    except Exception as erro:  # noqa: BLE001
+        log.info("Atualização: pacote rápido não baixou (%s); fica o instalador.", erro)
+        return {"zip": "", "preparo": ""}
+    return {"zip": str(destino)}
+
+
+def _avancar_preparo(banco, atual: dict, preparar) -> dict:
+    """Troca rápida: pede o preparo (uma vez por versão) e lê a resposta da tarefa. Tudo com o caixa vendendo."""
+    from src.atualizacao import rapida
+    mudou = False
+    if atual.get("preparo") == "pedido":
+        resposta = rapida.ler_resultado(atual.get("preparo_id") or "")
+        if resposta.startswith("preparada"):
+            atual["preparo"], mudou = "pronta", True
+        elif resposta:
+            atual["preparo"], atual["preparo_detalhe"], mudou = "falhou", resposta[:200], True
+    if preparar is not None and atual.get("zip") and not atual.get("preparo") and Path(atual["zip"]).is_file():
+        try:
+            pacote = json.loads(Path(atual["arquivo"]).with_suffix(".json").read_text(encoding="utf-8"))
+            ident = preparar(Path(atual["zip"]), pacote)
+        except Exception as erro:  # noqa: BLE001 - sem preparo, vale o instalador
+            log.info("Atualização: preparo rápido não pedido (%s).", erro)
+            ident = ""
+        atual["preparo"], atual["preparo_id"], mudou = ("pedido", ident, True) if ident else ("falhou", "", True)
+        if not ident:
+            atual["preparo_detalhe"] = "a tarefa do Windows não aceitou o preparo"
+    if mudou:
+        _gravar_estado(banco, atual)
+    return atual
+
+
+def voltar_se_pedido(banco, voltar=None, programa: Path | None = None, exe: str | None = None) -> dict:
+    """A central recolheu a versão instalada: com o caixa livre, volta para a cópia anterior guardada (troca rápida).
+    Uma vez por versão, para não ficar indo e voltando."""
+    import sys
+    from src.atualizacao import rapida
+    if banco.cfg(CHAVE_VOLTAR) != "S" or banco.cfg("atualizacao_voltou") == VERSAO:
+        return {"acao": ""}
+    programa = programa or Path(sys.executable).resolve().parent
+    exe = exe or Path(sys.executable).name
+    anterior = rapida.versao_anterior(programa)
+    if not rapida.tem_anterior(programa, exe) or not anterior or not mais_nova(VERSAO, anterior):
+        return {"acao": "sem_anterior"}
+    motivo = motivo_automatico(banco)
+    if motivo:
+        return {"acao": "esperar", "motivo": motivo}
+    if voltar is None:
+        return {"acao": "voltar", "versao": anterior}
+    with banco.transacao():
+        banco.cfg_set("atualizacao_voltou", VERSAO)
+        registrar_resultado(banco, anterior, "revertendo", f"a central recolheu a {VERSAO}")
+    voltar(None, modo="voltar")
+    return {"acao": "voltar", "versao": anterior}
+
+
+def situacao_para_central(banco) -> dict:
+    """O que a central mostra deste caixa: versão baixada, preparada para a troca rápida e por que ainda não trocou."""
+    atual = estado(banco)
+    if not atual.get("versao") or not mais_nova(atual["versao"], VERSAO):
+        return {}
+    try:
+        motivo = motivo_automatico(banco)
+    except Exception:  # noqa: BLE001
+        motivo = None
+    return {"baixada": str(atual["versao"])[:20], "rapida": bool(atual.get("zip")),
+            "preparo": str(atual.get("preparo") or "")[:20], "detalhe": str(atual.get("preparo_detalhe") or "")[:200],
+            "esperando": (motivo or "")[:200]}
 
 
 def falha_pendente(banco) -> dict | None:
@@ -475,7 +586,9 @@ def ao_iniciar() -> bool:
             return False
         conferir_tentativa(banco)
         if estado(banco).get("arquivo"):
-            return rodada(banco, instalar=disparar_instalacao, somente_local=True).get("acao") == "instalar"
+            from src.atualizacao import rapida
+            return rodada(banco, instalar=disparar_instalacao, somente_local=True,
+                          trocar=rapida.disparar_troca).get("acao") in ("instalar", "trocar")
     except Exception:
         log.exception("Não consegui retomar a atualização na abertura.")
     finally:

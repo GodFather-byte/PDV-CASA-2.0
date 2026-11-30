@@ -73,6 +73,7 @@ PostgreSQL fica na nuvem, sem dependência de internet para vender no caixa.
 | Ledger e resumo de devoluções na nuvem | `backend/painel_devolucoes.py` |
 | Verificador automático independente da sincronização | `src/atualizacao/servico.py`, iniciado por `ui_qt/app.py`; consulta HTTP padrão e trava por banco em `atualizacao/cliente.py`; testes `test_servico_atualizacao.py` |
 | Retomada e recuperação da atualização | `src/atualizacao/cliente.py`, `src/app.py`, `instalador/*.iss`; regressão em `tests/test_retomada_atualizacao.py` e execução real de cmd/descendentes no Windows em `tests/test_atualizacao_cmd_windows.py` |
+| Troca rápida da versão (preparar com o caixa vendendo, trocar em segundos, voltar) e central de atualizações | `src/atualizacao/rapida.py`, `cliente.py` (`_avancar_preparo`, `voltar_se_pedido`, regra da tela de entrada), `backend/atualizacao_remota.py` (liberação, piloto, recolher); guia `docs/ATUALIZACAO.md` |
 | Publicação de atualização assinada das três edições | `.github/workflows/publicar-pacote.yml`, `tools/publicar_atualizacao.py`, `src/atualizacao/manifesto.py`, `backend/atualizacao_remota.py`; guia `docs/ATUALIZACAO.md` |
 | Verificação do commit publicado | `tools/verificar_nuvem.py`, rota pública `/v1/versao`; guia `docs/ENTREGA_1_10.md` |
 | Cartões de mesas, comandas, garotas e balcão no caixa (visual da boate) | modelo `mesas_modelo.py` (`montar_tiles`); desenho e teclado em `ui_qt/painel_mesas.py`; ligação em `ui_qt/caixa.py` (`carregar_mesas`) |
