@@ -6,6 +6,8 @@ import hmac
 import io
 import json
 import os
+import threading
+import time
 import urllib.error
 from datetime import datetime, timedelta
 from unittest import mock
@@ -47,6 +49,7 @@ TOKEN_INBOX = "token-inbox-teste"
 
 
 if TestClient is not None:
+    from backend import whatsapp
     from backend.whatsapp import WhatsappMensagem, WhatsappStatus
 
     class TesteWebhookWhatsApp(BaseTeste):
@@ -58,10 +61,26 @@ if TestClient is not None:
                 "WHATSAPP_WEBHOOK_VERIFY_TOKEN": TOKEN_VERIFY,
                 "WHATSAPP_APP_SECRET": SEGREDO,
                 "WHATSAPP_INBOX_TOKEN": TOKEN_INBOX,
+                "WHATSAPP_NOTIFY_URL": "",
+                "WHATSAPP_NOTIFY_TOKEN": "",
             })
             self.ambiente.start()
+            whatsapp._ultimo_aviso_em = None
+            whatsapp._thread_aviso = None
             self.addCleanup(self.ambiente.stop)
             self.addCleanup(self._limpar)
+            self.addCleanup(self._esperar_aviso)
+
+        def _esperar_aviso(self):
+            thread = whatsapp._thread_aviso
+            if thread is not None and thread.is_alive():
+                thread.join(2)
+                self.assertFalse(thread.is_alive(), "o aviso não terminou")
+
+        def _ligar_aviso(self, url="https://avisos.exemplo/hook", token="token-aviso-teste"):
+            os.environ["WHATSAPP_NOTIFY_URL"] = url
+            os.environ["WHATSAPP_NOTIFY_TOKEN"] = token
+            whatsapp._ultimo_aviso_em = None
 
         def _limpar(self):
             db = nuvem.SessionLocal()
@@ -327,12 +346,223 @@ if TestClient is not None:
             envio.assert_not_called()
             self.assertNotIn("123456789", r.text)
 
+        def test_mensagem_nova_avisa_em_segundo_plano_sem_dados_pessoais(self):
+            self._ligar_aviso()
+            self.assertEqual(whatsapp._TIMEOUT_AVISO_S, 5)
+            disparos = []
+
+            def anota(alvo, args):
+                disparos.append((alvo, args))
+
+            payload = _envelope(messages=[
+                _mensagem(wamid="wamid.AVISO00001", texto="Oi, gelo não"),
+                _mensagem(wamid="wamid.AVISO00002", texto="segunda", origem="5511888880000"),
+            ], contacts=CONTATO)
+            with mock.patch("backend.whatsapp._iniciar_thread", side_effect=anota):
+                r = self._post(payload)
+            self.assertEqual(r.status_code, 200, r.text)
+            self.assertEqual(r.json(), {"ok": True})
+            self.assertEqual(len(self._linhas()), 2)
+            self.assertEqual(len(disparos), 1)
+            self.assertIs(disparos[0][0], whatsapp._enviar_aviso)
+            self.assertEqual(disparos[0][1][2], 2)
+            opener = _OpenerAviso()
+            with mock.patch("backend.whatsapp.urllib.request.build_opener", return_value=opener) as fabrica:
+                with self.assertNoLogs("pdv.nuvem.whatsapp", level="ERROR"):
+                    disparos[0][0](*disparos[0][1])
+            self.assertEqual(fabrica.call_args.args, (whatsapp._AvisoSemRedirecionamento,))
+            self.assertEqual(len(opener.pedidos), 1)
+            pedido, timeout = opener.pedidos[0]
+            self.assertEqual(timeout, 5)
+            self.assertEqual(pedido.get_method(), "POST")
+            self.assertEqual(pedido.full_url, "https://avisos.exemplo/hook")
+            self.assertEqual(pedido.get_header("Authorization"), "Bearer token-aviso-teste")
+            self.assertEqual(pedido.get_header("Content-type"), "application/json")
+            bruto = pedido.data.decode()
+            corpo = json.loads(bruto)
+            self.assertEqual(set(corpo), {"evento", "quantidade", "recebido_em"})
+            self.assertEqual(corpo["evento"], "whatsapp_mensagem")
+            self.assertEqual(corpo["quantidade"], 2)
+            self.assertRegex(corpo["recebido_em"], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$")
+            for segredo in ("Oi, gelo não", "segunda", "5511999990000", "5511888880000", "Ana", "token-aviso-teste"):
+                self.assertNotIn(segredo, bruto)
+
+        def test_o_aviso_sai_numa_thread_daemon_sem_segurar_quem_chamou(self):
+            entrou = threading.Event()
+            libera = threading.Event()
+
+            def lento(*_args):
+                entrou.set()
+                libera.wait(2)
+
+            inicio = time.monotonic()
+            whatsapp._iniciar_thread(lento, ())
+            self.assertLess(time.monotonic() - inicio, 1.0)
+            thread = whatsapp._thread_aviso
+            self.assertIsNotNone(thread)
+            self.assertTrue(thread.daemon)
+            self.assertEqual(thread.name, "whatsapp-aviso")
+            self.assertTrue(entrou.wait(2), "a thread do aviso não começou")
+            self.assertTrue(thread.is_alive())
+            libera.set()
+            self._esperar_aviso()
+
+        def test_status_nao_avisa_e_o_misto_conta_so_a_mensagem(self):
+            self._ligar_aviso()
+            disparos = []
+
+            def anota(alvo, args):
+                disparos.append((alvo, args))
+
+            status = {"id": "wamid.STATUS0001", "status": "delivered", "timestamp": "1764461000",
+                      "recipient_id": "5511999990000"}
+            with mock.patch("backend.whatsapp._iniciar_thread", side_effect=anota):
+                so_status = self._post(_envelope(statuses=[status]))
+                self.assertEqual(so_status.status_code, 200, so_status.text)
+                self.assertEqual(disparos, [])
+                whatsapp._ultimo_aviso_em = None
+                misto = self._post(_envelope(
+                    messages=[_mensagem(wamid="wamid.MISTO00001")],
+                    statuses=[dict(status, id="wamid.MISTO00001", status="sent")]))
+            self.assertEqual(misto.status_code, 200, misto.text)
+            self.assertEqual(len(disparos), 1)
+            self.assertEqual(disparos[0][1][2], 1)
+
+        def test_sem_url_ou_sem_token_nao_avisa(self):
+            casos = [
+                ("", "", "wamid.SEMENV0001"),
+                ("https://avisos.exemplo/hook", "", "wamid.SEMENV0002"),
+                ("", "token-aviso-teste", "wamid.SEMENV0003"),
+                ("   ", "token-aviso-teste", "wamid.SEMENV0004"),
+                ("https://avisos.exemplo/hook", "   ", "wamid.SEMENV0005"),
+            ]
+            for url, token, wamid in casos:
+                os.environ["WHATSAPP_NOTIFY_URL"] = url
+                os.environ["WHATSAPP_NOTIFY_TOKEN"] = token
+                whatsapp._ultimo_aviso_em = None
+                with mock.patch("backend.whatsapp._iniciar_thread") as dispara:
+                    with self.assertNoLogs("pdv.nuvem.whatsapp", level="ERROR"):
+                        r = self._post(_envelope(messages=[_mensagem(wamid=wamid, texto="oi secreto")]))
+                self.assertEqual(r.status_code, 200, r.text)
+                dispara.assert_not_called()
+            self.assertEqual(len(self._linhas()), len(casos))
+
+        def test_url_invalida_nao_avisa_e_nao_quebra(self):
+            self._ligar_aviso(url="file:///tmp/aviso", token="token-aviso-teste")
+            with mock.patch("backend.whatsapp._iniciar_thread") as dispara:
+                with self.assertLogs("pdv.nuvem.whatsapp", level="ERROR") as saida:
+                    r = self._post(_envelope(messages=[_mensagem(wamid="wamid.URLRUIM001", texto="segredo da pessoa")]))
+            self.assertEqual(r.status_code, 200, r.text)
+            self.assertEqual(len(self._linhas()), 1)
+            dispara.assert_not_called()
+            texto = "\n".join(saida.output)
+            self.assertIn("inválido", texto)
+            self.assertNotIn("token-aviso-teste", texto)
+            self.assertNotIn("file://", texto)
+            self.assertNotIn("segredo da pessoa", texto)
+            os.environ["WHATSAPP_NOTIFY_URL"] = "https://avisos.exemplo/hook"
+            os.environ["WHATSAPP_NOTIFY_TOKEN"] = "token\nInjection: 1"
+            whatsapp._ultimo_aviso_em = None
+            with mock.patch("backend.whatsapp._iniciar_thread") as dispara:
+                with self.assertLogs("pdv.nuvem.whatsapp", level="ERROR") as saida:
+                    r = self._post(_envelope(messages=[_mensagem(wamid="wamid.URLRUIM002")]))
+            self.assertEqual(r.status_code, 200, r.text)
+            dispara.assert_not_called()
+            self.assertNotIn("Injection", "\n".join(saida.output))
+
+        def test_mensagem_repetida_nao_avisa_de_novo(self):
+            self._ligar_aviso()
+            disparos = []
+
+            def anota(alvo, args):
+                disparos.append(args)
+
+            with mock.patch("backend.whatsapp._iniciar_thread", side_effect=anota):
+                primeiro = self._post(_envelope(messages=[_mensagem(wamid="wamid.REPETE0001")]))
+                self.assertEqual(primeiro.status_code, 200, primeiro.text)
+                whatsapp._ultimo_aviso_em = None
+                de_novo = self._post(_envelope(messages=[_mensagem(wamid="wamid.REPETE0001", texto="segunda vez")]))
+            self.assertEqual(de_novo.status_code, 200, de_novo.text)
+            self.assertEqual(len(disparos), 1)
+            self.assertEqual(len(self._linhas()), 1)
+            self.assertEqual(self._linhas()[0].texto, "Oi, gelo não")
+
+        def test_varios_posts_seguidos_geram_um_aviso_e_o_primeiro_nao_se_perde(self):
+            self.assertEqual(whatsapp._INTERVALO_AVISO_S, 5.0)
+            self._ligar_aviso()
+            relogio = {"t": 1.0}
+            disparos = []
+
+            def anota(alvo, args):
+                disparos.append(args[2])
+
+            with mock.patch("backend.whatsapp.time.monotonic", side_effect=lambda: relogio["t"]), \
+                 mock.patch("backend.whatsapp._iniciar_thread", side_effect=anota):
+                r1 = self._post(_envelope(messages=[_mensagem(wamid="wamid.DEBOUNCE01")]))
+                self.assertEqual(r1.status_code, 200, r1.text)
+                self.assertEqual(disparos, [1])
+                relogio["t"] = 5.0
+                r2 = self._post(_envelope(messages=[_mensagem(wamid="wamid.DEBOUNCE02")]))
+                self.assertEqual(r2.status_code, 200, r2.text)
+                self.assertEqual(disparos, [1])
+                relogio["t"] = 6.0
+                r3 = self._post(_envelope(messages=[_mensagem(wamid="wamid.DEBOUNCE03")]))
+                self.assertEqual(r3.status_code, 200, r3.text)
+                self.assertEqual(disparos, [1, 1])
+            self.assertEqual(len(self._linhas()), 3)
+
+        def test_falha_no_post_nao_quebra_o_webhook(self):
+            self._ligar_aviso(url="https://avisos.exemplo/hook?segredo=na-url", token="token-aviso-teste")
+
+            def estoura(pedido, timeout=None):
+                autorizado = pedido.get_header("Authorization") or ""
+                raise urllib.error.URLError(pedido.full_url + " " + autorizado)
+
+            opener = _OpenerAviso(efeito=estoura)
+            with mock.patch("backend.whatsapp.urllib.request.build_opener", return_value=opener):
+                with self.assertLogs("pdv.nuvem.whatsapp", level="ERROR") as saida:
+                    r = self._post(_envelope(
+                        messages=[_mensagem(wamid="wamid.FALHA00001", texto="texto secreto")], contacts=CONTATO))
+                    self._esperar_aviso()
+            self.assertEqual(r.status_code, 200, r.text)
+            self.assertEqual(r.json(), {"ok": True})
+            self.assertEqual(len(self._linhas()), 1)
+            self.assertEqual(self._linhas()[0].texto, "texto secreto")
+            texto = "\n".join(saida.output)
+            self.assertIn("Falha ao avisar mensagem nova do WhatsApp", texto)
+            self.assertIn("URLError", texto)
+            for segredo in ("token-aviso-teste", "segredo", "avisos.exemplo", "texto secreto",
+                            "5511999990000", "Ana"):
+                self.assertNotIn(segredo, texto)
+                self.assertNotIn(segredo, r.text)
+
+        def test_aviso_nao_segue_redirecionamento(self):
+            with self.assertRaises(OSError) as ctx:
+                whatsapp._AvisoSemRedirecionamento().redirect_request(
+                    None, None, 302, "Found", None, "https://outro.exemplo/segredo-no-destino")
+            self.assertNotIn("outro.exemplo", str(ctx.exception))
+            self.assertNotIn("segredo", str(ctx.exception))
+
+
+class _OpenerAviso:
+    def __init__(self, efeito=None):
+        self.pedidos = []
+        self.efeito = efeito
+
+    def open(self, pedido, timeout=None):
+        self.pedidos.append((pedido, timeout))
+        if self.efeito is not None:
+            efeito = self.efeito(pedido, timeout) if callable(self.efeito) else self.efeito
+            if efeito is not None:
+                raise efeito
+        return _Resposta(b"ok")
+
 
 class _Resposta:
     def __init__(self, corpo: bytes):
         self._corpo = corpo
 
-    def read(self):
+    def read(self, _tamanho=-1):
         return self._corpo
 
     def __enter__(self):

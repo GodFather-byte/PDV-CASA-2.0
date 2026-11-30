@@ -62,3 +62,7 @@ services:
         sync: false
       - key: WHATSAPP_ACCESS_TOKEN   # Token de acesso da Meta para enviar pela central. Não commitar.
         sync: false
+      - key: WHATSAPP_NOTIFY_URL     # POST opcional quando chega mensagem nova de cliente. Sem isto, não avisa.
+        sync: false
+      - key: WHATSAPP_NOTIFY_TOKEN   # Bearer desse POST. Não commitar. Sem URL ou sem token, não avisa.
+        sync: false

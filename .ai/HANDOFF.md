@@ -1,7 +1,6 @@
-# Handoff de 30/11/2026: telefone do site (branch `cursor/whatsapp-contato-site-0bfa`)
+# Handoff de 30/11/2026: aviso de mensagem nova do WhatsApp (branch `cursor/whatsapp-aviso-externo-3db0`)
 
-- O contato comercial do site (`/`, `/site/`, termos, privacidade, retorno do checkout, botão flutuante e JSON-LD) passou de `5511915168336` / `(11) 91516-8336` para `5511927382887` / `(11) 92738-2887`.
-- O padrão fica em `backend/site_precos.py` (`WHATSAPP_PADRAO`). `PDV_SITE_WHATSAPP`, se estiver preenchida no Render, continua por cima. Essa variável não está no `render.yaml`.
-- Mensagem padrão do `wa.me`: `Olá! Quero saber mais sobre o WillPDV`.
-- O site é este repositório, servido pelo `willpdv-nuvem`. O auto-deploy desse serviço está desligado. Este PR não faz merge nem deploy.
-- Pendência do dono: depois do merge, deploy manual do `willpdv-nuvem`. Se `PDV_SITE_WHATSAPP` no painel for o número antigo, apagar ou trocar para `5511927382887`. Sem isso o site no ar não muda.
+- `POST /v1/whatsapp/webhook` continua gravando e respondendo 200 na hora. Depois de gravar mensagem nova de cliente (campo `messages`, não status, não `wamid` repetido), se `WHATSAPP_NOTIFY_URL` e `WHATSAPP_NOTIFY_TOKEN` estiverem as duas preenchidas, o processo dispara em outra thread um POST com `{"evento":"whatsapp_mensagem","quantidade":N,"recebido_em":"<ISO local>"}`.
+- Sem uma das duas, não faz nada e não dá erro. Timeout de 5 segundos. No máximo um aviso a cada 5 segundos por processo; o primeiro não se perde. Falha no POST só entra no log, sem token e sem URL. O corpo não leva texto, telefone nem nome.
+- As duas chaves estão no `render.yaml` com `sync: false`, sem valor. Guia em `docs/WHATSAPP_WEBHOOK.md`. Este PR não faz merge nem deploy.
+- Pendência do dono: colar as duas variáveis no serviço `willpdv-nuvem` e publicar quando quiser o aviso no ar. Sem elas, a nuvem segue só gravando.
