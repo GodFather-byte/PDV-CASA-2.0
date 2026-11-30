@@ -143,7 +143,9 @@ class Sincronizador:
         forcar = self.banco.cfg(CHAVE_ATUALIZAR_FORCAR) == "1"
         try:
             from src.atualizacao.cliente import disparar_instalacao, rodada
-            resultado = rodada(self.banco, self._http, forcar=forcar, instalar=disparar_instalacao, imediata=True)
+            from src.atualizacao import rapida
+            resultado = rodada(self.banco, self._http, forcar=forcar, instalar=disparar_instalacao, imediata=True,
+                               preparar=rapida.pedir_preparo, trocar=rapida.disparar_troca)
         except Exception:
             log.exception("Falha ao atender o pedido de atualização da central.")
             self.banco.cfg_set(CHAVE_ATUALIZAR_PENDENTE, "")       # erro de verdade: não insiste a cada rodada

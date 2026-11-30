@@ -35,13 +35,36 @@ Instalação antiga, sem a tarefa (ou tarefa recusada pelo Windows): cai no cami
 
 ## Quando instala sozinho
 
-Sem o operador pedir, só com a loja parada: sem venda, mesa ou comanda aberta, sem turno aberto, sem impressão
-na fila e com o último turno fechado há pelo menos 10 minutos (o fechamento ainda imprime). Se a instalação foi
+Sem o operador pedir, só com a loja parada: sem venda, mesa ou comanda aberta e sem impressão na fila, e ainda com o
+último turno fechado há pelo menos 10 minutos (o fechamento ainda imprime) **ou** com o caixa parado na tela de
+entrada há 2 minutos (desde a 1.14.32; aí o turno pode continuar aberto, ele é só um registro no banco). Se a instalação foi
 disparada na abertura do programa, a tela não abre (o instalador a fecharia): aparece um aviso e o programa reabre
 sozinho. Pelo botão **Instalar com o caixa livre**, basta não haver venda aberta.
 
 A nuvem no Render pode levar perto de um minuto para acordar: a consulta espera até 60 s e, sem resposta, tenta de
 novo em 15 minutos (antes esperava 6 horas). Pacote de outra edição é recusado antes do download.
+
+## Troca rápida (desde a 1.14.32)
+
+A publicação também assina a pasta do programa em .zip (`*-Portatil.zip`, campos `zip_*` e `assinatura_zip`, com a
+mesma chave). O caixa novo:
+
+1. baixa o .zip junto do instalador e pede à tarefa do SISTEMA para **preparar**: ela confere a assinatura, extrai a
+   versão nova em `<Programa>.proxima` e copia a atual para `<Programa>.anterior` (as duas ao lado da pasta do programa,
+   em Arquivos de Programas). O caixa continua vendendo;
+2. na hora certa (regra acima), pede para **trocar**: a tarefa fecha o programa, copia `.proxima` por cima com
+   `robocopy` (segundos), confere se a nova abre e, se não, devolve `.anterior`. O programa reabre sozinho;
+3. se a central **recolher** a versão, o caixa pede para **voltar** e a tarefa devolve `.anterior`.
+
+Sem o .zip, ou se o preparo falhar, vale o instalador, como antes. Código em `src/atualizacao/rapida.py`; testes em
+`tests/test_atualizacao_rapida.py`. A primeira versão com a troca rápida chega pelo instalador; a seguinte já troca rápido.
+
+## Central de atualizações
+
+Central > Correções e atualizações: lojas piloto (a versão nova vai só para elas), liberar para todas, recolher uma
+versão (quem tem volta para a anterior) e a situação de cada caixa (baixada, preparada, o que está esperando, falha).
+Tabelas `atualizacao_liberacoes` e `atualizacao_config` em `backend/atualizacao_remota.py`. Versão publicada antes não
+tem linha e vale como liberada. `PDV_ATUALIZACAO_PAUSADA`/`PILOTO` no Render continuam valendo por cima.
 
 ## Tentativa que não subiu
 

@@ -2,7 +2,8 @@
 import logging
 import threading
 from src.database.conexao import BancoDados
-from src.atualizacao.cliente import rodada, disparar_instalacao
+from src.atualizacao.cliente import rodada, disparar_instalacao, voltar_se_pedido
+from src.atualizacao import rapida
 
 log = logging.getLogger('pdv.atualizacao')
 
@@ -39,7 +40,9 @@ class ServicoAtualizacao:
             central = None
             while not self._parar.is_set():
                 try:
-                    rodada(banco, instalar=disparar_instalacao)
+                    rodada(banco, instalar=disparar_instalacao, preparar=rapida.pedir_preparo,
+                           trocar=rapida.disparar_troca)
+                    voltar_se_pedido(banco, voltar=rapida.disparar_troca)
                 except Exception:
                     log.exception('Atualização automática não concluída; o caixa continua disponível.')
                 if not banco.cfg_bool('sync_quase_tempo_real'):       # ligado, a sincronização do próprio PDV já ouve

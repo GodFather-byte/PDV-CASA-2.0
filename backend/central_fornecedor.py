@@ -954,3 +954,5 @@ def instalar(app, Loja):
     from backend import recados, financeiro_fornecedor
     recados.instalar_fornecedor(app, sessao, obter, auditar)
     financeiro_fornecedor.instalar_fornecedor(app, sessao, obter, auditar)
+    from backend import atualizacao_remota
+    atualizacao_remota.instalar_fornecedor(app, sessao, obter, auditar)

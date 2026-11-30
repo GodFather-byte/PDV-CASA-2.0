@@ -19,7 +19,7 @@ from sqlalchemy import Column, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Session
 
 from backend.database import Base, engine, get_db
-from src.atualizacao.manifesto import CANAIS, CHAVE_PUBLICA_HEX, EDICOES, conferir
+from src.atualizacao.manifesto import CANAIS, CHAVE_PUBLICA_HEX, EDICOES, conferir, conferir_zip
 from src.versao import chave, mais_nova, valida
 
 
@@ -38,6 +38,32 @@ class PacoteAtualizacao(Base):
     minima = Column(String, nullable=False, default="")
     assinatura = Column(String, nullable=False)
     publicada_em = Column(String, nullable=False)
+    # Pacote rápido (a pasta do programa em .zip, com assinatura própria): o caixa prepara vendendo e troca em segundos.
+    zip_url = Column(String, nullable=True)
+    zip_sha256 = Column(String, nullable=True)
+    zip_tamanho = Column(Integer, nullable=True)
+    assinatura_zip = Column(String, nullable=True)
+
+
+class LiberacaoAtualizacao(Base):
+    """Para quem cada versão vale: piloto (só as lojas piloto), liberada (todas) ou recolhida (ninguém; quem já tem
+    volta para a anterior). Versão publicada antes desta tabela não tem linha e vale como liberada."""
+    __tablename__ = "atualizacao_liberacoes"
+    __table_args__ = (UniqueConstraint("edicao", "versao", name="ux_atualizacao_liberacao"),)
+    id = Column(Integer, primary_key=True)
+    edicao = Column(String, nullable=False, index=True)
+    versao = Column(String, nullable=False)
+    situacao = Column(String, nullable=False)
+    atualizado_em = Column(String, nullable=False)
+
+
+class ConfigAtualizacao(Base):
+    __tablename__ = "atualizacao_config"
+    chave = Column(String, primary_key=True)
+    valor = Column(Text, nullable=False, default="")
+
+
+SITUACOES = ("piloto", "liberada", "recolhida")
 
 
 def _agora() -> str:
@@ -81,6 +107,14 @@ def publicar(db: Session, pacote: dict) -> PacoteAtualizacao:
     }
     if not conferir(limpo, _chave_publica()):
         raise ValueError("Assinatura inválida.")
+    if pacote.get("zip_url") or pacote.get("assinatura_zip"):
+        extra = {**limpo, "zip_url": str(pacote.get("zip_url") or "").strip(),
+                 "zip_sha256": str(pacote.get("zip_sha256") or "").lower(), "zip_tamanho": pacote.get("zip_tamanho"),
+                 "assinatura_zip": str(pacote.get("assinatura_zip") or "")}
+        if not conferir_zip(extra, _chave_publica()):
+            raise ValueError("Assinatura do pacote rápido inválida.")
+        limpo.update({c: extra[c] for c in ("zip_url", "zip_sha256", "assinatura_zip")})
+        limpo["zip_tamanho"] = int(extra["zip_tamanho"])
     linha = db.query(PacoteAtualizacao).filter_by(
         edicao=limpo["edicao"], canal=limpo["canal"], versao=limpo["versao"]).first()
     if linha is None:
@@ -89,9 +123,52 @@ def publicar(db: Session, pacote: dict) -> PacoteAtualizacao:
     for campo, valor in limpo.items():
         setattr(linha, campo, valor)
     linha.publicada_em = _agora()
+    if db.query(LiberacaoAtualizacao).filter_by(edicao=limpo["edicao"], versao=limpo["versao"]).first() is None:
+        # Com lojas piloto cadastradas, a versão nova vai primeiro só para elas; sem piloto, para todas (como antes).
+        db.add(LiberacaoAtualizacao(edicao=limpo["edicao"], versao=limpo["versao"],
+                                    situacao="piloto" if lojas_piloto(db) else "liberada", atualizado_em=_agora()))
     db.commit()
     limpar_cache()
     return linha
+
+
+def lojas_piloto(db: Session) -> list[str]:
+    linha = db.get(ConfigAtualizacao, "lojas_piloto")
+    return [c.strip().upper() for c in ((linha.valor if linha else "") or "").split(",") if c.strip()]
+
+
+def definir_piloto(db: Session, lojas: str) -> list[str]:
+    limpas = []
+    for c in str(lojas or "").replace(";", ",").replace("\n", ",").split(","):
+        c = c.strip().upper()[:64]
+        if c and c not in limpas:
+            limpas.append(c)
+    linha = db.get(ConfigAtualizacao, "lojas_piloto")
+    if linha is None:
+        linha = ConfigAtualizacao(chave="lojas_piloto", valor="")
+        db.add(linha)
+    linha.valor = ",".join(limpas[:20])
+    db.commit()
+    limpar_cache()
+    return limpas[:20]
+
+
+def definir_situacao(db: Session, edicao: str, versao: str, situacao: str) -> None:
+    if situacao not in SITUACOES:
+        raise ValueError("Situação inválida: use piloto, liberada ou recolhida.")
+    if db.query(PacoteAtualizacao).filter_by(edicao=edicao, versao=versao).first() is None:
+        raise ValueError("Versão não publicada para esta edição.")
+    linha = db.query(LiberacaoAtualizacao).filter_by(edicao=edicao, versao=versao).first()
+    if linha is None:
+        linha = LiberacaoAtualizacao(edicao=edicao, versao=versao, situacao=situacao, atualizado_em=_agora())
+        db.add(linha)
+    linha.situacao, linha.atualizado_em = situacao, _agora()
+    db.commit()
+    limpar_cache()
+
+
+def situacoes(db: Session) -> dict[tuple[str, str], str]:
+    return {(l.edicao, l.versao): l.situacao for l in db.query(LiberacaoAtualizacao)}
 
 
 def ultima(db: Session, edicao: str, canal: str) -> PacoteAtualizacao | None:
@@ -113,32 +190,62 @@ def limpar_cache() -> None:
         _cache_ultima.clear()
 
 
-def ultima_em_cache(db: Session, edicao: str, canal: str) -> dict | None:
-    """O pacote mais novo como dicionário (os campos de `resposta_publica`), com cache curto."""
+def _em_cache(db: Session, edicao: str, canal: str) -> dict:
+    """Pacotes da edição (do mais novo ao mais velho), situações e lojas piloto, com cache curto."""
     agora = time.monotonic()
     with _trava_cache:
         achado = _cache_ultima.get((edicao, canal))
     if achado is not None and achado[0] > agora:
         return achado[1]
-    linha = ultima(db, edicao, canal)
-    dados = None if linha is None else {campo: getattr(linha, campo) for campo in CAMPOS_PUBLICOS}
+    dados = _carregar(db, edicao, canal)
     with _trava_cache:
         _cache_ultima[(edicao, canal)] = (agora + TTL_ULTIMA_SEG, dados)
     return dados
 
 
+def _carregar(db: Session, edicao: str, canal: str) -> dict:
+    linhas = sorted(db.query(PacoteAtualizacao).filter_by(edicao=edicao, canal=canal).all(),
+                    key=lambda linha: chave(linha.versao), reverse=True)
+    return {"pacotes": [{campo: getattr(linha, campo) for campo in CAMPOS_PUBLICOS + CAMPOS_ZIP} for linha in linhas],
+            "situacoes": {v: s for (e, v), s in situacoes(db).items() if e == edicao},
+            "piloto": set(lojas_piloto(db))}
+
+
+def escolher(db: Session, edicao: str, canal: str, loja: str = "", versao_instalada: str = "") -> tuple[dict | None, bool]:
+    """O pacote que esta loja deve ter e se ela precisa voltar (a versão instalada foi recolhida)."""
+    dados = _em_cache(db, edicao, canal)
+    piloto = (loja or "").strip().upper() in dados["piloto"]
+    escolhido = None
+    for pacote in dados["pacotes"]:
+        situacao = dados["situacoes"].get(pacote["versao"], "liberada")
+        if situacao == "liberada" or (situacao == "piloto" and piloto):
+            escolhido = pacote
+            break
+    voltar = bool(versao_instalada) and dados["situacoes"].get(versao_instalada) == "recolhida"
+    return escolhido, voltar
+
+
+def ultima_em_cache(db: Session, edicao: str, canal: str) -> dict | None:
+    """O pacote mais novo liberado para todas as lojas (compatibilidade)."""
+    return escolher(db, edicao, canal)[0]
+
+
 CAMPOS_PUBLICOS = ("edicao", "canal", "versao", "sha256", "tamanho", "url", "notas", "obrigatoria", "minima", "assinatura")
+CAMPOS_ZIP = ("zip_url", "zip_sha256", "zip_tamanho", "assinatura_zip")
 
 
 def resposta_publica(linha, versao_instalada: str | None) -> dict:
     """`linha` é a linha do banco ou o dicionário guardado em cache."""
-    ler = linha.get if isinstance(linha, dict) else (lambda campo: getattr(linha, campo))
+    ler = linha.get if isinstance(linha, dict) else (lambda campo: getattr(linha, campo, None))
     pacote = {
         "edicao": ler("edicao"), "canal": ler("canal"), "versao": ler("versao"), "sha256": ler("sha256"),
         "tamanho": ler("tamanho"), "url": ler("url"), "notas": ler("notas") or "",
         "obrigatoria": int(ler("obrigatoria") or 0), "minima": ler("minima") or "",
         "assinatura": ler("assinatura"),
     }
+    if ler("zip_url") and ler("assinatura_zip"):           # pacote rápido: caixa antigo ignora estes campos
+        pacote.update({"zip_url": ler("zip_url"), "zip_sha256": ler("zip_sha256"),
+                       "zip_tamanho": int(ler("zip_tamanho") or 0), "assinatura_zip": ler("assinatura_zip")})
     # Campos assinados não podem mudar conforme a versão de quem consulta.
     disponivel = not versao_instalada or not valida(versao_instalada) or mais_nova(pacote["versao"], versao_instalada)
     return {"disponivel": disponivel, "pacote": pacote}
@@ -169,10 +276,11 @@ def instalar_no_app(app: FastAPI, autenticar) -> None:
         if cliente_minimo and (not valida(cliente_minimo) or not valida(versao)
                                or chave(versao) < chave(cliente_minimo)):
             return {"disponivel": False, "pacote": None, "instalacao_manual_necessaria": True}
-        linha = ultima_em_cache(db, edicao, canal)
-        if linha is None:
-            return {"disponivel": False, "pacote": None}
-        return resposta_publica(linha, versao or None)
+        linha, voltar = escolher(db, edicao, canal, loja, versao if valida(versao) else "")
+        resposta = {"disponivel": False, "pacote": None} if linha is None else resposta_publica(linha, versao or None)
+        if voltar:
+            resposta["voltar"] = True                          # a central recolheu a versão que este caixa tem
+        return resposta
 
     @app.post("/v1/admin/atualizacao")
     def admin_publicar(dados: dict = Body(...), acesso=Depends(autenticar), db: Session = Depends(get_db)):
@@ -197,3 +305,72 @@ def instalar_no_app(app: FastAPI, autenticar) -> None:
         if digest != linha.sha256 or caminho.stat().st_size != int(linha.tamanho):
             raise HTTPException(status_code=409, detail="O arquivo no servidor não confere com o publicado.")
         return FileResponse(caminho, media_type="application/octet-stream", filename=caminho.name)
+
+
+# ------------------------------------------------------------------ central de atualizações (fornecedor)
+def situacao_das_lojas(db: Session) -> list[dict]:
+    """Cada caixa: versão em uso, versão baixada, troca rápida preparada e por que ainda não trocou."""
+    import json
+    from backend.main import Loja
+    from backend.painel import PainelCaixa
+    nomes = {l.chave_loja: (l.nome, bool(l.ativa)) for l in db.query(Loja)}
+    saida = []
+    for c in db.query(PainelCaixa).order_by(PainelCaixa.chave_loja, PainelCaixa.terminal):
+        nome, ativa = nomes.get(c.chave_loja, (c.chave_loja, False))
+        if not ativa:
+            continue
+        try:
+            foto = json.loads(c.dados)
+        except (TypeError, ValueError):
+            foto = {}
+        if not isinstance(foto, dict):
+            foto = {}
+        atual = foto.get("atualizacao") if isinstance(foto.get("atualizacao"), dict) else {}
+        travada = foto.get("atualizacao_travada") if isinstance(foto.get("atualizacao_travada"), dict) else None
+        saida.append({
+            "chave": c.chave_loja, "nome": nome, "terminal": c.terminal, "recebido_em": c.recebido_em,
+            "edicao": str(foto.get("edicao_programa") or "")[:20], "versao": str(foto.get("versao_programa") or "")[:20],
+            "baixada": str(atual.get("baixada") or "")[:20], "rapida": bool(atual.get("rapida")),
+            "preparo": str(atual.get("preparo") or "")[:20], "detalhe": str(atual.get("detalhe") or "")[:200],
+            "esperando": str(atual.get("esperando") or "")[:200],
+            "falha": None if not travada else {k: str(travada.get(k) or "")[:200] for k in ("versao", "situacao", "detalhe")},
+        })
+    return saida
+
+
+def instalar_fornecedor(app: FastAPI, sessao, obter, auditar) -> None:
+    from fastapi import APIRouter
+    router = APIRouter()
+
+    @router.get("/v1/fornecedor/atualizacoes/liberacao")
+    def ver(_=Depends(sessao), db: Session = Depends(get_db)):
+        sit = situacoes(db)
+        edicoes: dict[str, list] = {}
+        for p in sorted(db.query(PacoteAtualizacao).filter_by(canal="estavel").all(), key=lambda p: chave(p.versao),
+                        reverse=True):
+            lista = edicoes.setdefault(p.edicao, [])
+            if len(lista) < 5:
+                lista.append({"versao": p.versao, "situacao": sit.get((p.edicao, p.versao), "liberada"),
+                              "publicada_em": p.publicada_em, "rapida": bool(p.zip_url and p.assinatura_zip)})
+        return {"piloto": lojas_piloto(db), "edicoes": [{"edicao": e, "versoes": v} for e, v in sorted(edicoes.items())],
+                "lojas": situacao_das_lojas(db)}
+
+    @router.post("/v1/fornecedor/atualizacoes/liberacao")
+    def mudar(dados: dict = Body(...), _=Depends(sessao), db: Session = Depends(get_db)):
+        edicao, versao, situacao = (str(dados.get(c) or "") for c in ("edicao", "versao", "situacao"))
+        try:
+            definir_situacao(db, edicao, versao, situacao)
+        except ValueError as erro:
+            raise HTTPException(422, str(erro)) from None
+        auditar(db, "liberacao_atualizacao", None, f"{edicao} {versao}: {situacao}")
+        db.commit()
+        return {"ok": True}
+
+    @router.post("/v1/fornecedor/atualizacoes/piloto")
+    def piloto(dados: dict = Body(...), _=Depends(sessao), db: Session = Depends(get_db)):
+        lojas = definir_piloto(db, str(dados.get("lojas") or ""))
+        auditar(db, "piloto_atualizacao", None, ", ".join(lojas) or "nenhuma")
+        db.commit()
+        return {"piloto": lojas}
+
+    app.include_router(router)
