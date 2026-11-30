@@ -48,7 +48,19 @@ services:
         sync: false
       - key: SMTP_FROM
         sync: false
-      - key: WHATSAPP_API_URL        # https do bot. Vazio = o painel mostra um link wa.me.
+      - key: WHATSAPP_API_URL        # https do bot de cobrança (envio). Não é o webhook da Meta. Vazio = link wa.me.
         sync: false
-      - key: WHATSAPP_API_TOKEN
+      - key: WHATSAPP_API_TOKEN      # Bearer desse bot de envio. Não é o token da caixa de entrada.
+        sync: false
+      - key: WHATSAPP_WEBHOOK_VERIFY_TOKEN  # hub.verify_token do GET /v1/whatsapp/webhook. Não commitar.
+        sync: false
+      - key: WHATSAPP_APP_SECRET     # App Secret da Meta (HMAC do POST). Sem isto o webhook aceita e avisa no log.
+        sync: false
+      - key: WHATSAPP_INBOX_TOKEN    # Bearer de GET /v1/whatsapp/mensagens. Não commitar.
+        sync: false
+      - key: WHATSAPP_PHONE_NUMBER_ID  # ID do número na Cloud API (só dígitos). Envio pelo painel.
+        sync: false
+      - key: WHATSAPP_ACCESS_TOKEN   # Token de acesso da Meta para enviar. Não commitar.
+        sync: false
+      - key: WHATSAPP_DONO_EMAIL     # E-mail do painel que abre Conversas. PDV_CENTRAL_EMAIL também vale.
         sync: false
