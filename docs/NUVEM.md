@@ -173,6 +173,13 @@ PDV_LICENCA_CHAVE=/opt/willpdv/licenca_privada.key
 # SMTP_FROM=
 # WHATSAPP_API_URL=
 # WHATSAPP_API_TOKEN=
+# Webhook do WhatsApp Business (só recebe). Guia: docs/WHATSAPP_WEBHOOK.md
+# WHATSAPP_WEBHOOK_VERIFY_TOKEN=
+# WHATSAPP_APP_SECRET=
+# WHATSAPP_INBOX_TOKEN=
+# WHATSAPP_PHONE_NUMBER_ID=
+# WHATSAPP_ACCESS_TOKEN=
+# WHATSAPP_DONO_EMAIL=
 EOF
 chmod 600 /opt/willpdv/nuvem.env
 ```

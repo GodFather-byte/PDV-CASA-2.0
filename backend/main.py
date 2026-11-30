@@ -89,6 +89,7 @@ import backend.alertas_fornecedor as _alertas_fornecedor  # noqa: E402  (idem: a
 import backend.central_dois_fatores as _central_dois_fatores  # noqa: E402,F401  (idem: código da central)
 import backend.recados as _recados  # noqa: E402  (idem: recado do fornecedor às lojas)
 import backend.bandeira2 as _bandeira2  # noqa: E402  (idem: bandeira 2 pelo painel do dono)
+import backend.whatsapp as _whatsapp  # noqa: E402  (idem: mensagens recebidas do WhatsApp)
 
 Base.metadata.create_all(bind=engine)
 
@@ -642,6 +643,9 @@ _central_fornecedor.instalar(app, Loja)
 from backend import recuperacao_senha as _recuperacao_senha  # noqa: E402
 
 _recuperacao_senha.instalar(app, autenticar)
+
+# WhatsApp Business: só recebe o webhook da Meta e lista a caixa de entrada (backend/whatsapp.py).
+_whatsapp.instalar(app)
 
 # Site de vendas na mesma API: / e /site. Rotas explícitas, sem montar arquivo na raiz.
 from backend import site as _site  # noqa: E402
