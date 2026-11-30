@@ -154,7 +154,8 @@ class TesteScriptDeTrocaNoWindows(unittest.TestCase):
             pasta.mkdir()
             (pasta / "dado.txt").write_text(versao, encoding="utf-8")
         # O "programa" é um .cmd que confirma a versão que recebeu (ou outra, para simular falha).
-        (proxima / "Prog.cmd").write_text(f'@echo {confirma}>"%~3"\r\n', encoding="utf-8")
+        # Redirecionamento antes do echo: "echo 9.9.9>arq" faria o cmd ler "9>" como o fluxo 9.
+        (proxima / "Prog.cmd").write_text(f'@>"%~3" echo {confirma}\r\n', encoding="utf-8")
         (anterior / "Prog.cmd").write_text("@exit /b 0\r\n", encoding="utf-8")
         resultado = raiz / "resultado.txt"
         script = raiz / "trocar.cmd"
