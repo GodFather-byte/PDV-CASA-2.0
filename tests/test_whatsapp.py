@@ -53,7 +53,7 @@ if TestClient is not None:
         def setUp(self):
             super().setUp()
             preparar_lojas()
-            self.http = TestClient(nuvem.app)
+            self.http = TestClient(nuvem.app, base_url="https://testserver")
             self.ambiente = mock.patch.dict(os.environ, {
                 "WHATSAPP_WEBHOOK_VERIFY_TOKEN": TOKEN_VERIFY,
                 "WHATSAPP_APP_SECRET": SEGREDO,
@@ -236,14 +236,11 @@ if TestClient is not None:
             self.assertEqual(r.status_code, 200, r.text)
             self.assertEqual(self._linhas(), [])
 
-        def _sessao(self, email=None):
-            from backend.painel import abrir_sessao
-            db = nuvem.SessionLocal()
-            try:
-                token, _ = abrir_sessao(db, "LOJA-1", conversas_email=email)
-            finally:
-                db.close()
-            return {"Authorization": "Bearer " + token}
+        def _central(self):
+            r = self.http.post("/v1/fornecedor/login", json={"credencial": "token-de-teste"},
+                               headers={"X-Central-Login": "1"})
+            self.assertEqual(r.status_code, 200, r.text)
+            return {"X-Central-CSRF": r.json()["csrf"]}
 
         def test_webhook_nao_envia_mensagem(self):
             with mock.patch("backend.whatsapp._abrir_meta") as envio:
@@ -251,30 +248,33 @@ if TestClient is not None:
             self.assertEqual(r.status_code, 200, r.text)
             envio.assert_not_called()
 
-        def test_loja_nao_ve_e_o_dono_le_e_responde(self):
+        def test_loja_nao_ve_e_a_central_le_e_responde(self):
             agora = str(int(datetime.now().timestamp()))
             self._post(_envelope(messages=[_mensagem(wamid="wamid.DONO000001", timestamp=agora)], contacts=CONTATO))
-            self.assertEqual(self.http.get("/v1/painel/whatsapp/conversas").status_code, 401)
-            self.assertEqual(self.http.get("/v1/painel/whatsapp/conversas", headers=self._sessao()).status_code, 403)
-            os.environ["WHATSAPP_DONO_EMAIL"] = "dono@willpdv.com.br"
+            self.assertEqual(self.http.get("/v1/painel/whatsapp/conversas").status_code, 404)
+            self.assertEqual(self.http.get("/v1/fornecedor/whatsapp/conversas").status_code, 401)
+            self.assertEqual(self.http.get("/v1/fornecedor/whatsapp/conversas",
+                                           headers={"Authorization": "Bearer token-da-loja-1"}).status_code, 401)
             os.environ["WHATSAPP_PHONE_NUMBER_ID"] = "123456789"
             os.environ["WHATSAPP_ACCESS_TOKEN"] = "token-acesso-teste"
-            dono = self._sessao("dono@willpdv.com.br")
-            lista = self.http.get("/v1/painel/whatsapp/conversas", headers=dono)
+            csrf = self._central()
+            lista = self.http.get("/v1/fornecedor/whatsapp/conversas")
             self.assertEqual(lista.status_code, 200, lista.text)
             self.assertEqual(lista.json()["conversas"][0]["nao_lidas"], 1)
             self.assertEqual(lista.json()["conversas"][0]["nome"], "Ana")
             self.assertNotIn("token-acesso-teste", lista.text)
-            aberta = self.http.get("/v1/painel/whatsapp/conversas/5511999990000", headers=dono)
+            aberta = self.http.get("/v1/fornecedor/whatsapp/conversas/5511999990000")
             self.assertEqual(aberta.status_code, 200, aberta.text)
             self.assertEqual(aberta.json()["mensagens"][0]["sentido"], "entrada")
             self.assertTrue(aberta.json()["pode_responder"])
-            de_novo = self.http.get("/v1/painel/whatsapp/conversas", headers=dono)
+            de_novo = self.http.get("/v1/fornecedor/whatsapp/conversas")
             self.assertEqual(de_novo.json()["conversas"][0]["nao_lidas"], 0)
+            sem_csrf = self.http.post("/v1/fornecedor/whatsapp/conversas/5511999990000/mensagem", json={"texto": "oi"})
+            self.assertEqual(sem_csrf.status_code, 403)
             corpo = b'{"messages":[{"id":"wamid.ENVIADA0001"}]}'
             with mock.patch("backend.whatsapp._abrir_meta", return_value=_Resposta(corpo)) as envio:
-                r = self.http.post("/v1/painel/whatsapp/conversas/5511999990000/mensagem",
-                                   json={"texto": "Olá, já te respondo"}, headers=dono)
+                r = self.http.post("/v1/fornecedor/whatsapp/conversas/5511999990000/mensagem",
+                                   json={"texto": "Olá, já te respondo"}, headers=csrf)
             self.assertEqual(r.status_code, 200, r.text)
             envio.assert_called_once()
             pedido = envio.call_args.args[0]
@@ -282,7 +282,7 @@ if TestClient is not None:
             self.assertEqual(pedido.get_header("Authorization"), "Bearer token-acesso-teste")
             self.assertIn("Olá, já te respondo", pedido.data.decode())
             self.assertNotIn("token-acesso-teste", r.text)
-            historico = self.http.get("/v1/painel/whatsapp/conversas/5511999990000", headers=dono).json()["mensagens"]
+            historico = self.http.get("/v1/fornecedor/whatsapp/conversas/5511999990000").json()["mensagens"]
             self.assertEqual(historico[-1]["sentido"], "saida")
             self.assertEqual(historico[-1]["status"], "sent")
             self.assertEqual(historico[-1]["texto"], "Olá, já te respondo")
@@ -290,13 +290,12 @@ if TestClient is not None:
         def test_fora_da_janela_nao_chama_a_api(self):
             antigo = str(int((datetime.now() - timedelta(hours=25)).timestamp()))
             self._post(_envelope(messages=[_mensagem(wamid="wamid.ANTIGA0002", timestamp=antigo)], contacts=CONTATO))
-            os.environ["WHATSAPP_DONO_EMAIL"] = "dono@willpdv.com.br"
             os.environ["WHATSAPP_PHONE_NUMBER_ID"] = "123456789"
             os.environ["WHATSAPP_ACCESS_TOKEN"] = "token-acesso-teste"
-            dono = self._sessao("dono@willpdv.com.br")
+            csrf = self._central()
             with mock.patch("backend.whatsapp._abrir_meta") as envio:
-                r = self.http.post("/v1/painel/whatsapp/conversas/5511999990000/mensagem",
-                                   json={"texto": "oi"}, headers=dono)
+                r = self.http.post("/v1/fornecedor/whatsapp/conversas/5511999990000/mensagem",
+                                   json={"texto": "oi"}, headers=csrf)
             self.assertEqual(r.status_code, 409, r.text)
             self.assertIn("template", r.text)
             envio.assert_not_called()
@@ -309,8 +308,8 @@ if TestClient is not None:
                     pedido.full_url, 400, "bad", {}, io.BytesIO(b'{"error":{"code":131047,"message":"Re-engagement"}}'))
 
             with mock.patch("backend.whatsapp._abrir_meta", side_effect=recusou):
-                r = self.http.post("/v1/painel/whatsapp/conversas/5511999990000/mensagem",
-                                   json={"texto": "oi de novo"}, headers=dono)
+                r = self.http.post("/v1/fornecedor/whatsapp/conversas/5511999990000/mensagem",
+                                   json={"texto": "oi de novo"}, headers=csrf)
             self.assertEqual(r.status_code, 409, r.text)
             self.assertIn("template", r.text)
             self.assertFalse(any(m.sentido == "saida" for m in self._linhas()))
@@ -318,13 +317,12 @@ if TestClient is not None:
         def test_sem_token_de_envio_nao_chama_a_api(self):
             agora = str(int(datetime.now().timestamp()))
             self._post(_envelope(messages=[_mensagem(wamid="wamid.SEMTOKEN01", timestamp=agora)], contacts=CONTATO))
-            os.environ["WHATSAPP_DONO_EMAIL"] = "dono@willpdv.com.br"
             os.environ["WHATSAPP_PHONE_NUMBER_ID"] = "123456789"
             os.environ["WHATSAPP_ACCESS_TOKEN"] = ""
-            dono = self._sessao("dono@willpdv.com.br")
+            csrf = self._central()
             with mock.patch("backend.whatsapp._abrir_meta") as envio:
-                r = self.http.post("/v1/painel/whatsapp/conversas/5511999990000/mensagem",
-                                   json={"texto": "oi"}, headers=dono)
+                r = self.http.post("/v1/fornecedor/whatsapp/conversas/5511999990000/mensagem",
+                                   json={"texto": "oi"}, headers=csrf)
             self.assertEqual(r.status_code, 502, r.text)
             envio.assert_not_called()
             self.assertNotIn("123456789", r.text)

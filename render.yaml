@@ -60,7 +60,5 @@ services:
         sync: false
       - key: WHATSAPP_PHONE_NUMBER_ID  # ID do número na Cloud API (só dígitos). Envio pelo painel.
         sync: false
-      - key: WHATSAPP_ACCESS_TOKEN   # Token de acesso da Meta para enviar. Não commitar.
-        sync: false
-      - key: WHATSAPP_DONO_EMAIL     # E-mail do painel que abre Conversas. PDV_CENTRAL_EMAIL também vale.
+      - key: WHATSAPP_ACCESS_TOKEN   # Token de acesso da Meta para enviar pela central. Não commitar.
         sync: false

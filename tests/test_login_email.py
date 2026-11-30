@@ -61,7 +61,6 @@ class TesteLoginEmail(unittest.TestCase):
         self.assertIn("token", r.json())
         self.assertEqual(self.dono.post("/v1/painel/senha/definir", json={"token": token, "senha": "outra-senha-1"}).status_code,
                          422)                                   # o link vale uma vez só
-        self.assertIs(r.json()["conversas"], False)
         # O aparelho que criou a senha já é conhecido: entra direto.
         r = self.dono.post("/v1/painel/login-email", json={"email": "dono@exemplo.com", "senha": "senha-boa-123"})
         self.assertEqual(r.json()["loja"]["chave"], self.loja)
@@ -144,25 +143,6 @@ class TesteLoginEmail(unittest.TestCase):
         self.assertEqual(r.status_code, 401)
         self.assertEqual(self.central.post(f"/v1/fornecedor/lojas/{self.loja}/acessos-email", headers=self.csrf,
                                            json={"email": "nao-e-email"}).status_code, 422)
-
-    def test_email_da_conta_willpdv_abre_conversas_e_o_da_loja_nao(self):
-        with patch.dict("os.environ", {"WHATSAPP_DONO_EMAIL": "dono@willpdv.com.br"}):
-            self.convidar(email="dono@willpdv.com.br")
-            token = self._link()
-            dono = self.dono.post("/v1/painel/senha/definir", json={"token": token, "senha": "senha-boa-123"})
-            self.assertEqual(dono.status_code, 200, dono.text)
-            self.assertIs(dono.json()["conversas"], True)
-            eu = self.dono.get("/v1/painel/eu", headers={"Authorization": "Bearer " + dono.json()["token"]})
-            self.assertIs(eu.json()["conversas"], True)
-            self.convidar(email="cliente@loja.com")
-            cliente = TestClient(nuvem.app, base_url="https://testserver")
-            self.addCleanup(cliente.close)
-            loja = cliente.post("/v1/painel/senha/definir",
-                                json={"token": self._link(), "senha": "senha-boa-123"})
-            self.assertEqual(loja.status_code, 200, loja.text)
-            self.assertIs(loja.json()["conversas"], False)
-            self.assertEqual(cliente.get("/v1/painel/whatsapp/conversas",
-                                         headers={"Authorization": "Bearer " + loja.json()["token"]}).status_code, 403)
 
     def test_telas_existem(self):
         from pathlib import Path

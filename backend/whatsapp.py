@@ -1,15 +1,14 @@
 """Webhook do WhatsApp Business (Cloud API da Meta) e a tela Conversas do painel.
 
-O webhook só grava. A resposta no WhatsApp sai apenas quando o dono da conta WillPDV
-clica Enviar no painel. Loja cliente não vê essa tela.
+O webhook só grava. A resposta no WhatsApp sai apenas quando o fornecedor clica Enviar
+na central (/central/). O painel das lojas (/painel/) não mostra essa tela.
 
 Variáveis (nada disso vai para o git):
 - WHATSAPP_WEBHOOK_VERIFY_TOKEN: o hub.verify_token da verificação.
 - WHATSAPP_APP_SECRET: App Secret, HMAC-SHA256 do corpo bruto (cabeçalho X-Hub-Signature-256).
   Sem ela, o POST é aceito e o log avisa.
 - WHATSAPP_INBOX_TOKEN: Bearer de GET /v1/whatsapp/mensagens. Sem ela, a listagem responde 401.
-- WHATSAPP_PHONE_NUMBER_ID e WHATSAPP_ACCESS_TOKEN: envio pelo painel.
-- WHATSAPP_DONO_EMAIL: e-mails do painel que podem abrir Conversas. PDV_CENTRAL_EMAIL também vale.
+- WHATSAPP_PHONE_NUMBER_ID e WHATSAPP_ACCESS_TOKEN: envio pela central.
 
 WHATSAPP_API_URL e WHATSAPP_API_TOKEN são de outro fluxo (o bot que a cobrança usa para enviar).
 Não servem aqui.
@@ -413,30 +412,6 @@ def _publico(linha: WhatsappMensagem) -> dict:
     }
 
 
-def emails_do_dono() -> list[str]:
-    """E-mails do painel que são a conta WillPDV, não uma loja cliente."""
-    vistos: list[str] = []
-    for chave in ("WHATSAPP_DONO_EMAIL", "PDV_CENTRAL_EMAIL"):
-        for parte in os.environ.get(chave, "").split(","):
-            item = parte.strip().lower()
-            if item and item not in vistos:
-                vistos.append(item)
-    return vistos
-
-
-def email_autorizado(email: str) -> bool:
-    alvo = (email or "").strip().lower()
-    permitidos = emails_do_dono()
-    if not permitidos:
-        _igual(alvo, "ausente")
-        return False
-    ok = False
-    for item in permitidos:
-        if _igual(alvo, item):
-            ok = True
-    return ok
-
-
 class ErroEnvio(Exception):
     """Falha ao falar com a API da Meta. A mensagem é segura para mostrar no painel."""
 
@@ -640,19 +615,19 @@ def instalar(app: FastAPI) -> None:
         linhas = (consulta.order_by(WhatsappMensagem.ocorrido_em.desc(), WhatsappMensagem.id.desc()).limit(teto))
         return {"mensagens": [_publico(linha) for linha in linhas]}
 
-    from backend.painel import PainelSessao, sessao_do_dono
+    app.include_router(router)
 
-    def dono_willpdv(sessao: PainelSessao = Depends(sessao_do_dono)) -> PainelSessao:
-        if not email_autorizado(getattr(sessao, "conversas_email", None) or ""):
-            raise HTTPException(status_code=403, detail="As conversas do WhatsApp são só da conta WillPDV.")
-        return sessao
 
-    @router.get("/v1/painel/whatsapp/conversas")
-    def conversas(_sessao: PainelSessao = Depends(dono_willpdv), db: Session = Depends(get_db)):
+def instalar_central(app: FastAPI, sessao) -> None:
+    """Conversas na central do fornecedor. A sessão e o CSRF são os que /central já usa."""
+    router = APIRouter()
+
+    @router.get("/v1/fornecedor/whatsapp/conversas")
+    def conversas(_linha=Depends(sessao), db: Session = Depends(get_db)):
         return {"conversas": listar_conversas(db)}
 
-    @router.get("/v1/painel/whatsapp/conversas/{wa_id}")
-    def conversa(wa_id: str, _sessao: PainelSessao = Depends(dono_willpdv), db: Session = Depends(get_db)):
+    @router.get("/v1/fornecedor/whatsapp/conversas/{wa_id}")
+    def conversa(wa_id: str, _linha=Depends(sessao), db: Session = Depends(get_db)):
         if not _wa(wa_id):
             raise HTTPException(status_code=404, detail="Conversa não encontrada.")
         mensagens = abrir_conversa(db, wa_id)
@@ -660,9 +635,8 @@ def instalar(app: FastAPI) -> None:
         return {"de": wa_id, "nome": _nome_da_conversa(db, wa_id) or wa_id, "mensagens": mensagens,
                 "pode_responder": dentro_da_janela(db, wa_id)}
 
-    @router.post("/v1/painel/whatsapp/conversas/{wa_id}/mensagem")
-    def responder(wa_id: str, dados: dict = Body(default={}), _sessao: PainelSessao = Depends(dono_willpdv),
-                  db: Session = Depends(get_db)):
+    @router.post("/v1/fornecedor/whatsapp/conversas/{wa_id}/mensagem")
+    def responder(wa_id: str, dados: dict = Body(default={}), _linha=Depends(sessao), db: Session = Depends(get_db)):
         if not _wa(wa_id):
             raise HTTPException(status_code=404, detail="Conversa não encontrada.")
         texto = _limpo((dados or {}).get("texto"), 4096).strip()

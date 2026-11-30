@@ -57,9 +57,6 @@
     ultimaAtualizacao: 0,
     eventoInstalacao: null,
     lojas: null,           // lojas do dono (null = ainda não consultado)
-    conversas: false,
-    zapAberta: null,
-    zapTimer: null,
   };
 
   // ------------------------------------------------------------------
@@ -414,8 +411,6 @@
       }).catch(() => { /* já estamos saindo */ });
     }
     esquecerRede();
-    pararConversas();
-    aplicarConversas(null);
     estado.token = null;
     estado.loja = null;
     estado.grupo = null;
@@ -446,7 +441,6 @@
     estado.modo = "loja";
     esquecerRede();                                     // entrou direto numa loja: não há rede para voltar
     guardarSessao(dados, (dados.loja && dados.loja.chave) || chaveDigitada);
-    aplicarConversas(dados);
     estado.lojas = null;
     estado.dia = null;
     estado.paginaVendas = 1;
@@ -855,8 +849,7 @@
       Object.assign(estado, { resumo: null, historico: null, ranking: null, periodo: null, vendas: null, dia: null,
         paginaVendas: 1, lojas: null, mesAtual: null, carregando: false });
       guardarSessao(dados, loja.chave);
-      aplicarConversas(dados);
-      mostrarApp();
+        mostrarApp();
       trocarAba("hoje");
       await atualizarTudo();
     } catch (e) {
@@ -1991,7 +1984,6 @@
     estado.modo = "loja";
     $("tela-rede").hidden = true;
     guardarSessao(dados, chave);
-    aplicarConversas(dados);
     gravarArmazenamento(REDE_ULTIMA, chave);
     mostrarApp();
     trocarAba("hoje");
@@ -2001,7 +1993,6 @@
 
   /** Sai da loja aberta pela rede e volta para a lista de lojas, sem pedir senha de novo. */
   async function voltarParaRede() {
-    pararConversas();
     const rede = redeGuardada();
     if (!rede) { encerrarSessao(true); return; }
     try { await chamarApi("/grupo/voltar", { metodo: "POST", corpo: {} }); }
@@ -2913,7 +2904,6 @@
     if (nome === "periodo" && estado.token) carregarPeriodo();
     if (nome === "lucro" && estado.token) { carregarLucro(); carregarRelatorioDiario(); carregarContador(); }
     if (nome === "produtos" && estado.token) { carregarNotas(); carregarXmls(); carregarVendasTeste(); carregarImportacao(); }
-    if (nome === "conversas" && estado.conversas) atualizarConversas();
   }
 
   function mudarDia(novoDia) {
@@ -3290,179 +3280,8 @@
   }
 
   // ------------------------------------------------------------------
-  // Conversas do WhatsApp (só a conta WillPDV; loja cliente não vê a aba)
-  // ------------------------------------------------------------------
-
-  const STATUS_ZAP = { sent: "enviada", delivered: "entregue", read: "lida", failed: "falhou" };
-
-  function horaZap(iso) {
-    if (!iso || iso.length < 16) return "";
-    const agora = new Date();
-    const p = (n) => String(n).padStart(2, "0");
-    const hoje = agora.getFullYear() + "-" + p(agora.getMonth() + 1) + "-" + p(agora.getDate());
-    if (iso.slice(0, 10) === hoje) return iso.slice(11, 16);
-    return iso.slice(8, 10) + "/" + iso.slice(5, 7) + " " + iso.slice(11, 16);
-  }
-
-  function aplicarConversas(dados) {
-    const ligada = !!(dados && dados.conversas);
-    estado.conversas = ligada;
-    const botao = $("tab-conversas");
-    if (botao) botao.hidden = !ligada;
-    if (!ligada) {
-      pararConversas();
-      estado.zapAberta = null;
-      if (estado.aba === "conversas") trocarAba("hoje");
-      return;
-    }
-    if (!estado.zapTimer) {
-      estado.zapTimer = setInterval(() => {
-        if (document.hidden || !estado.conversas || estado.aba !== "conversas" || !estado.token) return;
-        atualizarConversas();
-      }, 10000);
-    }
-  }
-
-  function pararConversas() {
-    if (estado.zapTimer) clearInterval(estado.zapTimer);
-    estado.zapTimer = null;
-  }
-
-  function ajustarZap() {
-    const caixa = document.querySelector(".zap");
-    const lista = $("zap-lista");
-    const conversa = $("zap-conversa");
-    if (!caixa || !lista || !conversa) return;
-    const aberta = !!estado.zapAberta;
-    const estreita = window.innerWidth < 800;
-    caixa.classList.toggle("zap-aberta", aberta && estreita);
-    lista.hidden = aberta && estreita;
-    conversa.hidden = !aberta;
-  }
-
-  function textoDaLista(item) {
-    if (item.texto) return item.texto;
-    if (item.tipo && item.tipo !== "text") return "Mídia";
-    return item.sentido === "saida" ? "Mensagem enviada" : "Mensagem";
-  }
-
-  function renderizarListaZap(itens) {
-    const lista = $("zap-lista");
-    limpar(lista);
-    const total = itens.reduce((soma, item) => soma + (Number(item.nao_lidas) || 0), 0);
-    const selo = $("selo-conversas");
-    if (selo) {
-      selo.hidden = total < 1;
-      selo.textContent = total > 99 ? "99+" : String(total);
-    }
-    if (!itens.length) {
-      lista.append(el("p", { class: "zap-vazio", text: "Nenhuma conversa ainda." }));
-      return;
-    }
-    itens.forEach((item) => {
-      const botao = el("button", {
-        type: "button", class: "zap-item" + (item.de === estado.zapAberta ? " ativa" : ""), role: "listitem",
-      },
-        el("span", { class: "zap-item-nome", text: item.nome || item.de }),
-        el("span", { class: "zap-item-hora", text: horaZap(item.timestamp) }),
-        el("span", { class: "zap-item-texto", text: textoDaLista(item) }),
-        item.nao_lidas ? el("span", { class: "zap-nao-lidas", text: String(item.nao_lidas) }) : null);
-      botao.addEventListener("click", () => abrirZap(item));
-      lista.append(botao);
-    });
-  }
-
-  function renderizarHistoricoZap(dados, forcarFundo) {
-    const caixa = $("zap-historico");
-    const noFundo = forcarFundo || caixa.scrollHeight - caixa.scrollTop - caixa.clientHeight < 80;
-    limpar(caixa);
-    $("zap-nome").textContent = dados.nome || dados.de || "";
-    $("zap-numero").textContent = dados.de || "";
-    const janela = $("zap-janela");
-    const travada = dados.pode_responder === false;
-    janela.hidden = !travada;
-    $("zap-enviar").disabled = travada;
-    $("zap-texto").disabled = travada;
-    (dados.mensagens || []).forEach((m) => {
-      const saida = m.sentido === "saida";
-      const meta = [horaZap(m.timestamp)];
-      if (saida && m.status) meta.push(STATUS_ZAP[m.status] || m.status);
-      if (m.erro) meta.push(m.erro);
-      caixa.append(el("div", { class: "zap-bolha " + (saida ? "saida" : "entrada") },
-        el("p", { text: m.texto || (m.tipo && m.tipo !== "text" ? "Mídia" : "") }),
-        el("span", { class: "zap-meta", text: meta.filter(Boolean).join(" · ") })));
-    });
-    if (noFundo) caixa.scrollTop = caixa.scrollHeight;
-  }
-
-  async function carregarListaZap() {
-    renderizarListaZap((await chamarApi("/whatsapp/conversas")).conversas || []);
-  }
-
-  async function carregarHistoricoZap(forcarFundo) {
-    if (!estado.zapAberta) return;
-    const dados = await chamarApi("/whatsapp/conversas/" + encodeURIComponent(estado.zapAberta));
-    renderizarHistoricoZap(dados, !!forcarFundo);
-  }
-
-  async function atualizarConversas() {
-    if (!estado.conversas || !estado.token) return;
-    try {
-      await carregarListaZap();
-      if (estado.zapAberta && estado.aba === "conversas") await carregarHistoricoZap(false);
-      const aviso = $("zap-aviso");
-      if (aviso) aviso.hidden = true;
-    } catch (e) {
-      if (e instanceof ErroApi && e.status === 403) aplicarConversas(null);
-      else if ($("zap-aviso")) {
-        $("zap-aviso").textContent = e instanceof ErroRede ? "Sem conexão com o servidor." : e.message;
-        $("zap-aviso").hidden = false;
-      }
-    }
-  }
-
-  function abrirZap(item) {
-    estado.zapAberta = item.de;
-    ajustarZap();
-    carregarHistoricoZap(true).then(() => carregarListaZap()).catch((e) => {
-      $("zap-aviso").textContent = e.message || "Não consegui abrir a conversa.";
-      $("zap-aviso").hidden = false;
-    });
-  }
-
-  function configurarConversas() {
-    $("zap-voltar").addEventListener("click", () => {
-      estado.zapAberta = null;
-      ajustarZap();
-      carregarListaZap().catch(() => {});
-    });
-    $("zap-form").addEventListener("submit", async (evento) => {
-      evento.preventDefault();
-      if (!estado.zapAberta || !estado.conversas) return;
-      const texto = $("zap-texto").value.trim();
-      if (!texto) return;
-      const botao = $("zap-enviar");
-      botao.disabled = true;
-      try {
-        await chamarApi("/whatsapp/conversas/" + encodeURIComponent(estado.zapAberta) + "/mensagem",
-          { metodo: "POST", corpo: { texto } });
-        $("zap-texto").value = "";
-        $("zap-janela").hidden = true;
-        await carregarHistoricoZap(true);
-        await carregarListaZap();
-      } catch (e) {
-        $("zap-janela").hidden = false;
-        $("zap-janela").textContent = e instanceof ErroRede ? "Sem conexão com o servidor." : e.message;
-      } finally {
-        if (!$("zap-texto").disabled) botao.disabled = false;
-      }
-    });
-    window.addEventListener("resize", ajustarZap);
-  }
-
   function iniciar() {
     configurarMostrarSenha();
-    configurarConversas();
     try { localStorage.removeItem(CHAVE_TOKEN); localStorage.removeItem(REDE_TOKEN); } catch (_) { /* token antigo sai do aparelho */ }
     estado.token = null;
     try { estado.loja = JSON.parse(lerArmazenamento(CHAVE_LOJA) || "null"); } catch (_) { estado.loja = null; }
@@ -3695,7 +3514,6 @@
       return;
     }
     estado.modo = "loja";
-    aplicarConversas(dados);
     estado.loja = dados.loja || estado.loja;
     if (dados.tem_rede && dados.rede) guardarRede(dados.rede, dados.expira_em);
     else if (!dados.tem_rede) esquecerRede();

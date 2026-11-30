@@ -16,6 +16,7 @@
     <button data-view="redes">Redes</button>
     <button data-view="financeiro">Financeiro</button>
     <button data-view="recados">Recado às lojas</button>
+    <button data-view="conversas">Conversas</button>
     <button data-view="atualizacoes">Correções e atualizações</button>
     <button data-view="auditoria">Histórico de ações</button>
   </nav>
@@ -186,6 +187,29 @@
     </form>
   </div>
   <div id="pacotes" class="lista"></div>
+</section>
+
+<section id="view-conversas" hidden>
+  <div class="cabecalho">
+    <div><h2>Conversas</h2><p>WhatsApp da conta WillPDV. Nada é enviado sozinho: só o botão Enviar.</p></div>
+  </div>
+  <p id="zapAviso" class="erro" role="alert" hidden></p>
+  <div class="zap">
+    <div id="zapLista" class="zap-lista" role="list"></div>
+    <div id="zapConversa" class="zap-conversa" hidden>
+      <div class="zap-topo">
+        <button type="button" id="zapVoltar" class="secundario">Voltar</button>
+        <div><strong id="zapNome"></strong><small id="zapNumero"></small></div>
+      </div>
+      <div id="zapHistorico" class="zap-historico" aria-live="polite"></div>
+      <p id="zapJanela" class="aviso" role="status" hidden>Passou da janela de 24 horas. Nesse período o WhatsApp só aceita um modelo (template), e esta central não envia modelo.</p>
+      <form id="zapForm" class="zap-form">
+        <label class="sr-only" for="zapTexto">Mensagem</label>
+        <textarea id="zapTexto" rows="2" maxlength="4096" placeholder="Escreva uma mensagem"></textarea>
+        <button type="submit" id="zapEnviar">Enviar</button>
+      </form>
+    </div>
+  </div>
 </section>
 
 <section id="view-auditoria" hidden>

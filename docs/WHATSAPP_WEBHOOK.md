@@ -2,7 +2,7 @@
 
 A nuvem recebe mensagens e atualizações de status da Cloud API da Meta (WhatsApp Business).
 O webhook só grava: não baixa mídia e não responde sozinho. A resposta no WhatsApp sai
-apenas quando o dono da conta WillPDV clica Enviar na aba Conversas do painel.
+apenas quando o fornecedor clica Enviar em Conversas, na central (`/central/`).
 
 `WHATSAPP_API_URL` e `WHATSAPP_API_TOKEN` são outro fluxo: o bot que a cobrança usa para
 enviar um aviso. Não servem este webhook.
@@ -39,7 +39,6 @@ coloque no comando que imprime a saída.
 | `WHATSAPP_INBOX_TOKEN` | Senha nossa, longa e aleatória. Quem lista as mensagens manda `Authorization: Bearer` com este valor. |
 | `WHATSAPP_PHONE_NUMBER_ID` | ID do número na Cloud API (só dígitos). Serve para enviar pelo painel. |
 | `WHATSAPP_ACCESS_TOKEN` | Token de acesso da Meta para enviar. Não é o token da caixa de entrada nem o da cobrança. |
-| `WHATSAPP_DONO_EMAIL` | E-mail do painel que abre Conversas. Vários e-mails separados por vírgula. `PDV_CENTRAL_EMAIL` também vale. |
 
 Sem `WHATSAPP_WEBHOOK_VERIFY_TOKEN`, a Meta não consegue verificar o webhook (resposta 403).
 Sem `WHATSAPP_APP_SECRET`, o POST é aceito e o log avisa: qualquer um poderia gravar uma
@@ -85,12 +84,11 @@ abaixo de 1 vale 1 e acima de 200 vale 200. A lista vem da mais recente para a m
 Token ausente, errado ou variável vazia: 401. A comparação do token não depende do tamanho
 dele no meio da conta.
 
-## Conversas no painel
+## Conversas na central
 
-A aba **Conversas** fica em `/painel/`, com a mesma sessão do dono. Ela só aparece para o
-e-mail da conta WillPDV (`WHATSAPP_DONO_EMAIL`, ou o `PDV_CENTRAL_EMAIL` se for o mesmo
-e-mail com que essa pessoa entra no painel). Login de loja cliente, ou outro e-mail, recebe
-403 e a aba não aparece.
+A tela fica em `https://willpdv.com.br/central/`, no menu **Conversas**. Usa a mesma
+sessão da central (cookie e, para enviar, o CSRF que a página já manda). O painel das
+lojas (`/painel/`) não tem essa aba. Quem entra só com a senha de uma loja recebe 401.
 
 A lista agrupa por número (nome, última mensagem, horário, não lidas). Abrir a conversa
 mostra o histórico — recebidas e enviadas, com o status enviada, entregue ou lida — e marca
@@ -99,11 +97,7 @@ só o botão Enviar.
 
 O texto sai por `POST https://graph.facebook.com/v21.0/{WHATSAPP_PHONE_NUMBER_ID}/messages`
 com `Authorization: Bearer` do `WHATSAPP_ACCESS_TOKEN`. Se a última mensagem da pessoa tem
-mais de 24 horas, o painel não chama a API e avisa que, nessa janela, o WhatsApp só aceita
-um modelo (template). Este painel não envia modelo.
+mais de 24 horas, a central não chama a API e avisa que, nessa janela, o WhatsApp só aceita
+um modelo (template). Esta central não envia modelo.
 
-| Variável | Para quê |
-|---|---|
-| `WHATSAPP_PHONE_NUMBER_ID` | Identificação do número na Cloud API (só dígitos). |
-| `WHATSAPP_ACCESS_TOKEN` | Token de acesso do app, para enviar. Não é o `WHATSAPP_INBOX_TOKEN` nem o `WHATSAPP_API_TOKEN` da cobrança. |
-| `WHATSAPP_DONO_EMAIL` | E-mail (ou vários, separados por vírgula) que pode abrir Conversas. Sem ele e sem `PDV_CENTRAL_EMAIL`, ninguém vê a aba. |
+`WHATSAPP_DONO_EMAIL` não é mais usada. Quem abre a central já é o fornecedor.
