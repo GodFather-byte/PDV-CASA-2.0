@@ -120,7 +120,8 @@ class TesteLadoDoSistema(unittest.TestCase):
         self.assertIn("--confirmar-atualizacao \"9.9.9\"", script)
         self.assertIn(":restaurar", script)
         self.assertIn(str(rapida.pasta_anterior(self.programa)), script)
-        self.assertNotIn("/MIR", script)                       # não apaga o desinstalador nem arquivos do instalador
+        self.assertNotIn("/MIR", script)
+        self.assertLess(script.index("cmd /d /c exit 0"), script.index("--confirmar-atualizacao"))                       # não apaga o desinstalador nem arquivos do instalador
 
     def test_volta_usa_a_copia_anterior(self):
         _, ident = rapida.montar_pedido("voltar", None, pasta=self.pasta)
@@ -155,7 +156,7 @@ class TesteScriptDeTrocaNoWindows(unittest.TestCase):
             (pasta / "dado.txt").write_text(versao, encoding="utf-8")
         # O "programa" é um .cmd que confirma a versão que recebeu (ou outra, para simular falha).
         # Redirecionamento antes do echo: "echo 9.9.9>arq" faria o cmd ler "9>" como o fluxo 9.
-        (proxima / "Prog.cmd").write_text(f'@>"%~3" echo {confirma}\r\n', encoding="utf-8")
+        (proxima / "Prog.cmd").write_text(f'@>"%~3" echo {confirma}\r\n@exit /b 0\r\n', encoding="utf-8")
         (anterior / "Prog.cmd").write_text("@exit /b 0\r\n", encoding="utf-8")
         resultado = raiz / "resultado.txt"
         script = raiz / "trocar.cmd"

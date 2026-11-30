@@ -241,6 +241,7 @@ def script_troca(origem: Path, programa: Path, anterior: Path, exe: str, esperad
         "@echo off", "chcp 65001 >nul", "setlocal DisableDelayedExpansion", *fechar,
         f'if exist "{q(confirmacao)}" del /Q "{q(confirmacao)}"',
         copiar, "if errorlevel 8 goto restaurar",
+        "cmd /d /c exit 0",                             # robocopy deixa errorlevel 1 (copiou): zera antes de conferir
         f'call "{q(programa / exe)}" --confirmar-atualizacao "{esperada}" "{q(confirmacao)}" --sem-banco',
         "if errorlevel 1 goto restaurar",
         f'if not exist "{q(confirmacao)}" goto restaurar',
