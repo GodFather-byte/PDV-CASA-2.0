@@ -302,25 +302,28 @@ def instalar(app: FastAPI, Loja) -> APIRouter:
         from backend.memoria_nuvem import memoria
         usuario.ultimo_login = _agora()
         db.commit()
+        from backend.whatsapp import email_autorizado
+        email = usuario.email if email_autorizado(usuario.email) else None
         if usuario.grupo_id:
             from backend.grupos import Grupo, lojas
             grupo = db.get(Grupo, usuario.grupo_id)
             if grupo is None:
                 raise HTTPException(status_code=401, detail="E-mail ou senha inválidos.")
-            token, expira = painel.abrir_sessao(db, grupo.chave, grupo.id)
+            token, expira = painel.abrir_sessao(db, grupo.chave, grupo.id, conversas_email=email)
             memoria.lembrar_sessao(token, grupo.chave)
             corpo = {"grupo": {"id": grupo.id, "chave": grupo.chave, "nome": grupo.nome,
                                "lojas": [{"chave": l.chave_loja, "nome": l.nome or l.chave_loja, "ativa": bool(l.ativa)}
                                          for l in lojas(db, grupo.id)]},
-                     "deve_trocar_senha": False, "expira_em": expira}
+                     "deve_trocar_senha": False, "expira_em": expira, "conversas": bool(email)}
             return painel.entregar_sessao(response, request, corpo, token, rede=True)
         loja = db.query(Loja).filter(Loja.chave_loja == usuario.chave_loja).first()
         if loja is None or not loja.ativa:
             raise HTTPException(status_code=401, detail="Esta loja não está ativa. Fale com o suporte.")
-        token, expira = painel.abrir_sessao(db, loja.chave_loja)
+        token, expira = painel.abrir_sessao(db, loja.chave_loja, conversas_email=email)
         memoria.lembrar_sessao(token, loja.chave_loja)
-        return painel.entregar_sessao(response, request,
-                                      {"loja": {"chave": loja.chave_loja, "nome": loja.nome}, "expira_em": expira}, token)
+        return painel.entregar_sessao(response, request, {
+            "loja": {"chave": loja.chave_loja, "nome": loja.nome}, "expira_em": expira, "conversas": bool(email),
+        }, token)
 
     def _cookie_aparelho(request: Request, response: Response, token: str) -> None:
         response.set_cookie(COOKIE_APARELHO, token, httponly=True, secure=painel._https(request), samesite="strict",

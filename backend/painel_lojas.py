@@ -147,13 +147,16 @@ def instalar(app: FastAPI, Loja) -> APIRouter:
         loja = db.query(Loja).filter(Loja.chave_loja == chave).first()
         if loja is None or not loja.ativa:
             raise HTTPException(status_code=404, detail="Esta loja não está disponível.")
+        email = sessao.conversas_email
         db.delete(sessao)
-        token, expira = painel.abrir_sessao(db, loja.chave_loja)        # grava a sessão nova e a saída da antiga
+        token, expira = painel.abrir_sessao(db, loja.chave_loja, conversas_email=email)
         from backend.memoria_nuvem import memoria
         memoria.lembrar_sessao(token, loja.chave_loja)
-        return painel.entregar_sessao(response, request,
-                                      {"loja": {"chave": loja.chave_loja, "nome": loja.nome}, "expira_em": expira},
-                                      token)
+        from backend.whatsapp import email_autorizado
+        return painel.entregar_sessao(response, request, {
+            "loja": {"chave": loja.chave_loja, "nome": loja.nome}, "expira_em": expira,
+            "conversas": email_autorizado(email or ""),
+        }, token)
 
     @router.delete("/v1/painel/lojas/{chave}")
     def remover(chave: str, sessao=Depends(sessao_ativa), db: Session = Depends(get_db)):

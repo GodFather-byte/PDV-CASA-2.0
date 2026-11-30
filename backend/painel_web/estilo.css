@@ -585,7 +585,10 @@ li.zerado .nome strong { color: var(--vermelho); }
 }
 
 .aba-botao {
-  flex: 1 0 3.4rem;
+  flex: 1 0 auto;
+  padding-left: .4rem;
+  padding-right: .4rem;
+  white-space: nowrap;
   border: 0;
   background: none;
   color: var(--texto-suave);
@@ -1133,3 +1136,61 @@ a.botao-arquivo { text-decoration: none; }
 #bloco-ajuda summary { cursor: pointer; list-style: none; }
 #bloco-ajuda summary h2 { display: inline; }
 #form-ajuda { display: grid; gap: 8px; }
+
+/* Conversas (WhatsApp), só da conta WillPDV */
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+.zap { display: flex; flex-direction: column; gap: .6rem; min-height: 60vh; }
+.zap-lista, .zap-conversa { background: var(--superficie); border-radius: var(--raio); box-shadow: var(--sombra); }
+.zap-lista { overflow: auto; max-height: 70vh; }
+.zap-item {
+  display: grid; grid-template-columns: 1fr auto; gap: .15rem .6rem; width: 100%;
+  text-align: left; border: 0; border-bottom: 1px solid var(--borda); background: transparent;
+  padding: .75rem .85rem; cursor: pointer; color: inherit;
+}
+.zap-item.ativa { background: var(--verde-claro); }
+.zap-item-nome { font-weight: 650; }
+.zap-item-texto {
+  grid-column: 1; color: var(--texto-suave); font-size: .9rem;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.zap-item-hora { color: var(--texto-suave); font-size: .75rem; }
+.zap-nao-lidas {
+  grid-column: 2; grid-row: 2; justify-self: end; min-width: 1.3rem; padding: 0 .35rem;
+  border-radius: 999px; background: var(--verde); color: #fff; font-size: .75rem; text-align: center;
+}
+.zap-conversa { display: flex; flex-direction: column; min-height: 62vh; padding: .7rem; }
+.zap-topo { display: flex; align-items: center; gap: .6rem; }
+.zap-topo strong, #zap-numero { display: block; }
+#zap-numero { color: var(--texto-suave); font-size: .85rem; }
+.zap-historico { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: .4rem; padding: .6rem 0; min-height: 12rem; }
+.zap-bolha { max-width: 82%; padding: .45rem .7rem; border-radius: 14px; }
+.zap-bolha.entrada { align-self: flex-start; background: var(--fundo); border: 1px solid var(--borda); }
+.zap-bolha.saida { align-self: flex-end; background: var(--verde-claro); }
+.zap-bolha p { margin: 0; white-space: pre-wrap; word-break: break-word; }
+.zap-meta { display: block; margin-top: .2rem; font-size: .72rem; color: var(--texto-suave); text-align: right; }
+.zap-form { display: flex; gap: .45rem; align-items: flex-end; }
+.zap-form textarea {
+  flex: 1; min-height: 44px; max-height: 8rem; resize: vertical; border-radius: 12px;
+  border: 1px solid var(--borda); padding: .55rem .7rem; background: var(--fundo); color: inherit;
+}
+.zap-vazio { margin: .8rem; color: var(--texto-suave); }
+@media (max-width: 799px) {
+  #aba-conversas:not([hidden]) {
+    display: flex;
+    flex-direction: column;
+    height: calc(100dvh - var(--altura-nav) - 12rem);
+    min-height: 0;
+  }
+  #aba-conversas .zap,
+  #aba-conversas .zap-conversa { flex: 1; min-height: 0; }
+  .zap.zap-aberta .zap-lista { display: none; }
+  .zap-conversa { min-height: 0; }
+}
+@media (min-width: 800px) {
+  .zap { flex-direction: row; align-items: stretch; min-height: calc(100vh - 11rem); }
+  .zap-lista { width: min(320px, 38%); flex: none; max-height: none; }
+  .zap-conversa { flex: 1; min-height: 0; }
+}

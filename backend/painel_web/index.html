@@ -984,6 +984,30 @@
         </section>
       </section>
 
+      <section id="aba-conversas" class="aba" role="tabpanel" aria-labelledby="tab-conversas" hidden>
+        <h1 class="titulo-aba">Conversas</h1>
+        <p id="zap-aviso" class="erro" role="alert" hidden></p>
+        <div class="zap">
+          <div id="zap-lista" class="zap-lista" role="list"></div>
+          <div id="zap-conversa" class="zap-conversa" hidden>
+            <div class="zap-topo">
+              <button type="button" id="zap-voltar" class="botao-secundario">Voltar</button>
+              <div>
+                <strong id="zap-nome"></strong>
+                <span id="zap-numero" class="sec"></span>
+              </div>
+            </div>
+            <div id="zap-historico" class="zap-historico" aria-live="polite"></div>
+            <p id="zap-janela" class="erro" role="status" hidden>Passou da janela de 24 horas. Nesse período o WhatsApp só aceita um modelo (template), e este painel não envia modelo.</p>
+            <form id="zap-form" class="zap-form">
+              <label class="sr-only" for="zap-texto">Mensagem</label>
+              <textarea id="zap-texto" rows="2" maxlength="4096" placeholder="Escreva uma mensagem"></textarea>
+              <button type="submit" id="zap-enviar" class="botao-principal">Enviar</button>
+            </form>
+          </div>
+        </div>
+      </section>
+
     </main>
 
     <nav class="navegacao" role="tablist" aria-label="Seções do painel">
@@ -1011,6 +1035,10 @@
       </button>
       <button type="button" role="tab" id="tab-lucro" class="aba-botao" data-aba="lucro" aria-selected="false" aria-controls="aba-lucro">
         <span class="icone" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg></span>Relatórios
+      </button>
+      <button type="button" role="tab" id="tab-conversas" class="aba-botao" data-aba="conversas" aria-selected="false" aria-controls="aba-conversas" hidden>
+        <span class="icone" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H9l-4 3v-3H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"/></svg></span>
+        <span class="rotulo-aba">Conversas<span id="selo-conversas" class="selo" hidden>0</span></span>
       </button>
     </nav>
   </div>
