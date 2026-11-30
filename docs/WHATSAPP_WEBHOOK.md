@@ -1,8 +1,12 @@
 # Webhook do WhatsApp Business
 
 A nuvem recebe mensagens e atualizações de status da Cloud API da Meta (WhatsApp Business).
-O webhook só grava: não baixa mídia e não responde sozinho. A resposta no WhatsApp sai
-apenas quando o fornecedor clica Enviar em Conversas, na central (`/central/`).
+O webhook grava: não baixa mídia e não responde no WhatsApp sozinho. A resposta no WhatsApp
+sai apenas quando o fornecedor clica Enviar em Conversas, na central (`/central/`).
+
+Com `WHATSAPP_NOTIFY_URL` e `WHATSAPP_NOTIFY_TOKEN` (as duas), a nuvem avisa um endereço
+externo assim que grava mensagem nova de cliente. O aviso não leva o texto. Sem uma das
+duas, o webhook só grava, como antes.
 
 `WHATSAPP_API_URL` e `WHATSAPP_API_TOKEN` são outro fluxo: o bot que a cobrança usa para
 enviar um aviso. Não servem este webhook.
@@ -39,6 +43,8 @@ coloque no comando que imprime a saída.
 | `WHATSAPP_INBOX_TOKEN` | Senha nossa, longa e aleatória. Quem lista as mensagens manda `Authorization: Bearer` com este valor. |
 | `WHATSAPP_PHONE_NUMBER_ID` | ID do número na Cloud API (só dígitos). Serve para enviar pelo painel. |
 | `WHATSAPP_ACCESS_TOKEN` | Token de acesso da Meta para enviar. Não é o token da caixa de entrada nem o da cobrança. |
+| `WHATSAPP_NOTIFY_URL` | Opcional. URL http(s) que recebe um POST quando entra mensagem nova de cliente. Sem ela, não avisa. |
+| `WHATSAPP_NOTIFY_TOKEN` | Opcional. Bearer desse POST. Não commitar. Sem ele (ou sem a URL), não avisa. |
 
 Sem `WHATSAPP_WEBHOOK_VERIFY_TOKEN`, a Meta não consegue verificar o webhook (resposta 403).
 Sem `WHATSAPP_APP_SECRET`, o POST é aceito e o log avisa: qualquer um poderia gravar uma
@@ -71,6 +77,28 @@ Tabelas novas, criadas no `create_all` que já sobe com a API (`backend/whatsapp
   (status de mensagem que a loja enviou).
 
 O arquivo da mídia não é baixado. Fica só o id que a Meta mandou.
+
+## Aviso para um assistente
+
+Depois de gravar uma ou mais mensagens novas (o campo `messages` da Meta, não o status
+de enviada/entregue/lida), a nuvem faz um POST para `WHATSAPP_NOTIFY_URL` se as duas
+variáveis estiverem preenchidas. Mensagem repetida (o mesmo `wamid`) não avisa de novo.
+
+O POST sai em outra thread, com timeout de 5 segundos. A resposta `200` para a Meta não
+espera esse POST. No máximo um aviso a cada 5 segundos por processo; o primeiro não se
+perde. Várias mensagens no mesmo POST da Meta viram um aviso só, com `quantidade` igual
+ao número de mensagens novas daquele POST. Falha no POST (rede, HTTP, timeout) fica no
+log e não muda o `200`. O log não leva o token nem a URL.
+
+Cabeçalhos: `Authorization: Bearer` com `WHATSAPP_NOTIFY_TOKEN` e
+`Content-Type: application/json`. Corpo, sem texto, telefone ou nome:
+
+```json
+{"evento": "whatsapp_mensagem", "quantidade": 1, "recebido_em": "2026-11-30T10:00:00-03:00"}
+```
+
+`recebido_em` é a hora local do servidor em ISO 8601. Quem recebe o aviso lê a caixa
+(`GET /v1/whatsapp/mensagens`) para ver o que o cliente escreveu.
 
 ## Ler a caixa de entrada
 

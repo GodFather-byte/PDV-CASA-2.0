@@ -1,7 +1,12 @@
 """Webhook do WhatsApp Business (Cloud API da Meta) e a tela Conversas do painel.
 
-O webhook só grava. A resposta no WhatsApp sai apenas quando o fornecedor clica Enviar
+O webhook grava. A resposta no WhatsApp sai apenas quando o fornecedor clica Enviar
 na central (/central/). O painel das lojas (/painel/) não mostra essa tela.
+
+Se WHATSAPP_NOTIFY_URL e WHATSAPP_NOTIFY_TOKEN estiverem as duas preenchidas, cada
+mensagem nova de cliente dispara um POST curto para essa URL, em outra thread.
+O corpo não leva texto, telefone nem nome. Status de entrega/leitura e mensagem
+repetida não avisam. Faltando uma das duas, não faz nada.
 
 Variáveis (nada disso vai para o git):
 - WHATSAPP_WEBHOOK_VERIFY_TOKEN: o hub.verify_token da verificação.
@@ -9,6 +14,8 @@ Variáveis (nada disso vai para o git):
   Sem ela, o POST é aceito e o log avisa.
 - WHATSAPP_INBOX_TOKEN: Bearer de GET /v1/whatsapp/mensagens. Sem ela, a listagem responde 401.
 - WHATSAPP_PHONE_NUMBER_ID e WHATSAPP_ACCESS_TOKEN: envio pela central.
+- WHATSAPP_NOTIFY_URL e WHATSAPP_NOTIFY_TOKEN: aviso opcional para um assistente.
+  As duas juntas. O POST leva só evento, quantidade e hora.
 
 WHATSAPP_API_URL e WHATSAPP_API_TOKEN são de outro fluxo (o bot que a cobrança usa para enviar).
 Não servem aqui.
@@ -21,6 +28,8 @@ import json
 import logging
 import os
 import re
+import threading
+import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta
@@ -48,6 +57,11 @@ _MIDIA = {"image", "video", "audio", "document", "sticker"}
 _STATUS = {"sent": 1, "delivered": 2, "read": 3, "failed": 4}
 _JANELA = timedelta(hours=24)
 _GRAPH = "https://graph.facebook.com/v21.0/"
+_INTERVALO_AVISO_S = 5.0
+_TIMEOUT_AVISO_S = 5
+_trava_aviso = threading.Lock()
+_ultimo_aviso_em: float | None = None
+_thread_aviso: threading.Thread | None = None
 MSG_JANELA = ("Passou da janela de 24 horas desde a última mensagem desta pessoa. "
               "Nesse período o WhatsApp só aceita um modelo (template), e este painel não envia modelo.")
 MSG_ENVIO = "O envio pelo WhatsApp não está configurado na nuvem."
@@ -344,20 +358,27 @@ def _espelhar_status(db: Session, wamid: str) -> None:
     linha.status_erro = melhor.erro
 
 
-def gravar(db: Session, dados: dict) -> None:
-    """Grava mensagens (idempotente por wamid) e status. Não envia nada."""
+def gravar(db: Session, dados: dict) -> int:
+    """Grava mensagens (idempotente por wamid) e status. Devolve quantas mensagens novas entrou.
+
+    Status e wamid repetido não contam. Não envia nada.
+    """
     if dados.get("object") not in (None, "whatsapp_business_account"):
-        return
+        return 0
     mensagens, statuses = extrair(dados)
     recebido_em = _agora()
     inserir = _inserir(db)
+    novas = 0
     for item in mensagens:
-        db.execute(inserir(WhatsappMensagem).values(
+        comando = inserir(WhatsappMensagem).values(
             wamid=item["wamid"], wa_id=item["wa_id"], nome=item["nome"], tipo=item["tipo"],
             texto=item["texto"], media_id=item["media_id"], timestamp_wa=item["timestamp_wa"],
             ocorrido_em=item["ocorrido_em"], recebido_em=recebido_em, payload=item["payload"],
             status="", status_em="", status_erro="", sentido="entrada", lida=0,
-        ).on_conflict_do_nothing(index_elements=["wamid"]))
+        ).on_conflict_do_nothing(index_elements=["wamid"]).returning(WhatsappMensagem.wamid)
+        linha = db.execute(comando).first()
+        if linha is not None and linha[0]:
+            novas += 1
         _espelhar_status(db, item["wamid"])
     for item in statuses:
         comando = inserir(WhatsappStatus)
@@ -370,6 +391,80 @@ def gravar(db: Session, dados: dict) -> None:
                   "erro": comando.excluded.erro, "payload": comando.excluded.payload},
             where=WhatsappStatus.ocorrido_em < comando.excluded.ocorrido_em))
         _espelhar_status(db, item["wamid"])
+    return novas
+
+
+class _AvisoSemRedirecionamento(urllib.request.HTTPRedirectHandler):
+    """O Bearer do aviso não segue para outro endereço."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise OSError("redirecionamento recusado")
+
+
+def _config_aviso() -> tuple[str, str] | None:
+    """URL e token, ou None se faltar um dos dois ou se a URL não for http(s)."""
+    url = os.environ.get("WHATSAPP_NOTIFY_URL", "").strip()
+    token = os.environ.get("WHATSAPP_NOTIFY_TOKEN", "").strip()
+    if not url or not token:
+        return None
+    if not url.lower().startswith(("http://", "https://")) or any(c in "\r\n\x00" for c in url + token):
+        log.error("Aviso de WhatsApp ignorado: URL ou token inválido.")
+        return None
+    return url, token
+
+
+def _pode_avisar() -> bool:
+    """No máximo um aviso a cada 5 segundos neste processo. O primeiro sempre passa."""
+    global _ultimo_aviso_em
+    agora = time.monotonic()
+    with _trava_aviso:
+        if _ultimo_aviso_em is not None and agora - _ultimo_aviso_em < _INTERVALO_AVISO_S:
+            return False
+        _ultimo_aviso_em = agora
+        return True
+
+
+def _corpo_aviso(quantidade: int, recebido_em: str) -> bytes:
+    return json.dumps({
+        "evento": "whatsapp_mensagem",
+        "quantidade": quantidade,
+        "recebido_em": recebido_em,
+    }, ensure_ascii=False).encode("utf-8")
+
+
+def _abrir_aviso(pedido: urllib.request.Request):
+    return urllib.request.build_opener(_AvisoSemRedirecionamento).open(pedido, timeout=_TIMEOUT_AVISO_S)
+
+
+def _enviar_aviso(url: str, token: str, quantidade: int, recebido_em: str) -> None:
+    pedido = urllib.request.Request(
+        url, data=_corpo_aviso(quantidade, recebido_em), method="POST",
+        headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
+    try:
+        with _abrir_aviso(pedido) as resposta:
+            resposta.read(65536)
+    except Exception as erro:
+        if isinstance(erro, urllib.error.HTTPError):
+            erro.close()
+        log.error("Falha ao avisar mensagem nova do WhatsApp (%s).", type(erro).__name__)
+
+
+def _iniciar_thread(alvo, args) -> None:
+    global _thread_aviso
+    _thread_aviso = threading.Thread(target=alvo, args=args, name="whatsapp-aviso", daemon=True)
+    _thread_aviso.start()
+
+
+def avisar_mensagens_novas(quantidade: int) -> None:
+    """POST em segundo plano. Sem as duas variáveis, ou dentro da janela de 5 segundos, não faz nada."""
+    if quantidade < 1:
+        return
+    config = _config_aviso()
+    if config is None or not _pode_avisar():
+        return
+    url, token = config
+    recebido_em = datetime.now().astimezone().isoformat(timespec="seconds")
+    _iniciar_thread(_enviar_aviso, (url, token, quantidade, recebido_em))
 
 
 def _normalizar_desde(valor: str | None) -> str | None:
@@ -586,12 +681,16 @@ def instalar(app: FastAPI) -> None:
         if not isinstance(dados, dict):
             return {"ok": True}
         try:
-            gravar(db, dados)
+            novas = gravar(db, dados)
             db.commit()
         except Exception as erro:
             db.rollback()
             log.error("Falha ao gravar o webhook do WhatsApp (%s).", type(erro).__name__)
             raise HTTPException(status_code=500, detail="Não foi possível gravar.") from None
+        try:
+            avisar_mensagens_novas(novas)
+        except Exception as erro:
+            log.error("Falha ao avisar mensagem nova do WhatsApp (%s).", type(erro).__name__)
         return {"ok": True}
 
     @router.get("/v1/whatsapp/mensagens")

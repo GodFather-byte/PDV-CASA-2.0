@@ -88,6 +88,19 @@ Como testar com um token de teste:
 6. O retorno cai em `/site/obrigado`, `/site/pagamento-pendente` ou `/site/pagamento-falhou`.
 7. O Mercado Pago chama `/v1/pagamentos/webhook`. A nuvem busca `GET /v1/payments/{id}` e grava o pedido. Reenviar a mesma notificação não duplica a linha.
 
+## Aviso de mensagem nova no WhatsApp
+
+A nuvem recebe o WhatsApp da Meta em `POST /v1/whatsapp/webhook` e grava a conversa. A resposta no WhatsApp continua saindo só quando alguém clica Enviar na central.
+
+Para um assistente externo saber na hora que chegou mensagem de cliente, defina as duas variáveis no serviço `willpdv-nuvem`. As duas juntas: se faltar uma, a nuvem não avisa e não dá erro.
+
+| Variável | Onde | Para quê |
+| --- | --- | --- |
+| `WHATSAPP_NOTIFY_URL` | Servidor (Render) | URL http(s) que recebe um POST quando entra mensagem nova. |
+| `WHATSAPP_NOTIFY_TOKEN` | Servidor (Render) | Valor do cabeçalho `Authorization: Bearer`. Não commitar e não logar. |
+
+O POST não segura a resposta para a Meta: sai em outra thread, com timeout de 5 segundos, no máximo um a cada 5 segundos por processo. O primeiro aviso sai na hora. O corpo é só `evento`, `quantidade` e `recebido_em` (hora local em ISO 8601). Não leva texto, telefone nem nome. Status de entrega ou leitura, e mensagem que a Meta repetir, não avisam. Falha nesse POST não muda o `200` para a Meta. O guia está em [docs/WHATSAPP_WEBHOOK.md](docs/WHATSAPP_WEBHOOK.md).
+
 ## Para quem mexe no programa
 
 O guia de instalação, testes, licença e nuvem ficou em [docs/DESENVOLVIMENTO.md](docs/DESENVOLVIMENTO.md).
