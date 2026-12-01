@@ -554,6 +554,7 @@ class JanelaCaixa(QMainWindow):
         self.ent_qtd.setMaximumWidth(80)
         self.ent_qtd.returnPressed.connect(self.lancar_item)
         self.ent_qtd.textEdited.connect(self._atualizar_achado)
+        self.ent_qtd.installEventFilter(self)           # letra ou Backspace no campo vazio: volta para a busca
         linha_qtd = QHBoxLayout()
         linha_qtd.setSpacing(4)
         self.btn_qtd_menos = QPushButton("−")
@@ -585,6 +586,7 @@ class JanelaCaixa(QMainWindow):
         self.lista_produtos.setWindowFlags(Qt.Popup)
         self.lista_produtos.itemActivated.connect(lambda _item: self.lancar_item())
         self.lista_produtos.hide()
+        self.lista_produtos.installEventFilter(self)     # digitar na lista volta para o campo da busca
         self.tabela = QTableWidget(0, 6)
         self.tabela.setObjectName("itens")
         self.tabela.setAccessibleName("Itens da venda")
@@ -1954,6 +1956,50 @@ class JanelaCaixa(QMainWindow):
         self._achado = None
         self.lbl_achado.hide()
 
+    def voltar_a_busca(self, texto: str | None = None) -> None:
+        """Desiste do produto achado (ou da lista) sem lançar nada e devolve o cursor ao campo da busca.
+        `texto`: o que o operador começou a digitar (substitui a busca); None mantém a busca, toda selecionada."""
+        self._esconder_produtos()
+        self.ent_qtd.setText("1")
+        if texto is not None:
+            self.ent_codigo.setText(texto)
+            self.ent_codigo.setFocus()
+            self.ent_codigo.end(False)
+        else:
+            self.ent_codigo.setFocus()
+            self.ent_codigo.selectAll()
+        self.avisar("Digite outra busca e tecle Enter.", AMBAR)
+
+    def _tecla_na_lista(self, ev) -> bool:
+        """Na lista dos produtos achados: letras, números e Backspace voltam para o campo da busca, já editando."""
+        if ev.modifiers() & (Qt.ControlModifier | Qt.AltModifier):
+            return False
+        if ev.key() == Qt.Key_Backspace:
+            self.voltar_a_busca(self.ent_codigo.text()[:-1])
+            return True
+        if ev.key() == Qt.Key_Escape:
+            self.voltar_a_busca()
+            return True
+        letra = ev.text()
+        if letra and letra.isprintable() and not letra.isspace() or letra == " ":
+            self.voltar_a_busca(self.ent_codigo.text() + letra)
+            return True
+        return False
+
+    def _tecla_na_quantidade(self, ev) -> bool:
+        """Com o produto achado e o cursor na quantidade: digitar uma letra começa outra busca, e Backspace com a
+        quantidade já vazia volta para a busca. Números continuam sendo a quantidade."""
+        if self._achado is None or self.modo_comissao or ev.modifiers() & (Qt.ControlModifier | Qt.AltModifier):
+            return False
+        if ev.key() == Qt.Key_Backspace and not self.ent_qtd.text():
+            self.voltar_a_busca()
+            return True
+        letra = ev.text()
+        if letra and letra.isalpha():
+            self.voltar_a_busca(letra)
+            return True
+        return False
+
     def _mostrar_achado(self, p: dict) -> None:
         """O produto escolhido pelo código, antes do Enter que lança: nome, estoque (se controla) e quantidade x preço."""
         self._achado = p
@@ -2290,7 +2336,7 @@ class JanelaCaixa(QMainWindow):
             self.ent_qtd.setText("1")
             self._mostrar_achado(p)
             self.avisar(f"{p['nome']}  ·  {fmt.fmt_brl(self.ctx.produtos.preco_vigente(p))}.  "
-                        "Digite a quantidade e tecle Enter.", AMBAR)
+                        "Digite a quantidade e tecle Enter. Produto errado? Digite outro nome ou tecle Esc.", AMBAR)
             self.ent_qtd.setFocus()
             self.ent_qtd.selectAll()
             return
@@ -2709,6 +2755,10 @@ class JanelaCaixa(QMainWindow):
                 return True
             if obj is getattr(self, "btn_fechar_venda", None) and tecla in (Qt.Key_Return, Qt.Key_Enter):
                 self.fechar_venda()                                          # no botão de fechar, Enter fecha
+                return True
+            if obj is getattr(self, "lista_produtos", None) and self._tecla_na_lista(ev):
+                return True
+            if obj is getattr(self, "ent_qtd", None) and self._tecla_na_quantidade(ev):
                 return True
         if ev.type() == QEvent.KeyPress and self.com_mesas:
             tecla = ev.key()
