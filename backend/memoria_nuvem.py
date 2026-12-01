@@ -17,6 +17,7 @@ TTL_PEDIDO_SEG = 90
 TTL_TOKEN_NEGATIVO_SEG = 10 * 60
 TTL_CONCLUSAO_SEG = 10 * 60
 TTL_ATUALIZAR_SEG = 6 * 3600     # o botão "Atualizar o caixa agora" da central vale por 6 horas (caixa desligado pega quando ligar)
+TTL_SONDAGEM_SEG = 24 * 3600     # loja calada há mais de um dia não interessa ao vigia dos alertas
 
 
 class MemoriaNuvem:
@@ -28,6 +29,7 @@ class MemoriaNuvem:
         self._conclusoes: dict[str, dict] = {}
         self._tokens_desconhecidos: dict[str, float] = {}
         self._atualizar: dict[str, dict] = {}
+        self._sondagens: dict[str, float] = {}
         self._seq = 0
 
     def zerar(self) -> None:
@@ -38,6 +40,7 @@ class MemoriaNuvem:
             self._conclusoes.clear()
             self._tokens_desconhecidos.clear()
             self._atualizar.clear()
+            self._sondagens.clear()
             self._seq = 0
 
     def lembrar_token(self, token: str, chave: str) -> None:
@@ -125,6 +128,7 @@ class MemoriaNuvem:
             return {"conhecido": False, "pedido": False}
         agora = time.monotonic()
         with self._trava:
+            self._sondagens[chave] = agora
             atualizar = self._atualizacao_pedida(chave, agora)
             extra = {"atualizar": atualizar} if atualizar else {}
             ped = self._pedidos.get(chave)
@@ -132,6 +136,20 @@ class MemoriaNuvem:
                 self._pedidos.pop(chave, None)
                 return {"conhecido": True, "pedido": False, **extra}
             return {"conhecido": True, "pedido": True, "id": ped["id"], **extra}
+
+    def ultima_sondagem(self, chave: str) -> float | None:
+        """Relógio monotônico da última pergunta GET /v1/sync/pedido de um caixa desta loja. None se não houve."""
+        with self._trava:
+            return self._sondagens.get(chave)
+
+    def lojas_caladas(self, silencio_seg: float, agora: float | None = None) -> dict[str, float]:
+        """Lojas que sondavam e pararam há pelo menos `silencio_seg` (e menos de um dia): chave -> última sondagem.
+        Só memória: depois de um deploy fica vazio até os caixas perguntarem de novo."""
+        agora = time.monotonic() if agora is None else agora
+        with self._trava:
+            for chave in [c for c, t in self._sondagens.items() if agora - t > TTL_SONDAGEM_SEG]:
+                self._sondagens.pop(chave, None)
+            return {c: t for c, t in self._sondagens.items() if agora - t >= silencio_seg}
 
     def concluir(self, token: str, momento: str, pedido_id: int | None = None) -> dict:
         chave = self.chave_do_token(token)

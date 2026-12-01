@@ -6,7 +6,7 @@ from unittest import mock
 
 from src.core import formatacao as fmt
 from src.sync.ociosidade import (
-    CHAVE_FLUSH, deve_contato, dentro_do_expediente, lote_seg, pedir_flush,
+    CHAVE_FLUSH, deve_contato, dentro_do_expediente, janela, lote_seg, pedir_flush, virou_janela,
 )
 from src.sync.sincronizador import Sincronizador
 from tests.base import BaseTeste
@@ -39,6 +39,43 @@ class TesteDecisao(BaseTeste):
             self.assertFalse(deve_contato(self.banco, 1000, 1000, False))
             self.assertTrue(deve_contato(self.banco, 1900, 1000, False))
             self.assertTrue(deve_contato(self.banco, 1060, 1000, True))
+
+    def test_lojas_diferentes_enviam_na_mesma_virada_do_relogio(self):
+        """Caixa A falou às 10:01 e caixa B às 10:12: os dois esperam a virada das 10:15 e saem juntos."""
+        base = 1_800_000_000 - 1_800_000_000 % 900        # início de uma janela de 15 min
+        a, b = base + 60, base + 720
+        with mock.patch("src.sync.ociosidade.ha_pendencia", return_value=True), \
+                mock.patch("src.sync.ociosidade.manutencao_devida", return_value=False):
+            for agora in (base + 780, base + 899):
+                self.assertFalse(deve_contato(self.banco, agora, a, False))
+                self.assertFalse(deve_contato(self.banco, agora, b, False))
+            self.assertTrue(deve_contato(self.banco, base + 902, a, False))
+            self.assertTrue(deve_contato(self.banco, base + 902, b, False))
+
+    def test_manutencao_espera_a_virada_e_vai_junto(self):
+        base = 1_800_000_000 - 1_800_000_000 % 900
+        with mock.patch("src.sync.ociosidade.ha_pendencia", return_value=False), \
+                mock.patch("src.sync.ociosidade.manutencao_devida", return_value=True):
+            self.assertFalse(deve_contato(self.banco, base + 600, base + 10, False))
+            self.assertTrue(deve_contato(self.banco, base + 905, base + 10, False))
+
+    def test_batimento_so_na_virada_e_com_movimento(self):
+        base = 1_800_000_000 - 1_800_000_000 % 900
+        with mock.patch("src.sync.ociosidade.ha_pendencia", return_value=False), \
+                mock.patch("src.sync.ociosidade.manutencao_devida", return_value=False):
+            with mock.patch("src.sync.ociosidade.ocioso", return_value=False):
+                self.assertFalse(deve_contato(self.banco, base + 800, base + 5, False))
+                self.assertTrue(deve_contato(self.banco, base + 901, base + 5, False))
+            with mock.patch("src.sync.ociosidade.ocioso", return_value=True):
+                self.assertFalse(deve_contato(self.banco, base + 901, base + 5, False))
+
+    def test_janela_do_relogio(self):
+        self.assertEqual(janela(1799, 900), 1)
+        self.assertEqual(janela(1800, 900), 2)
+        self.assertTrue(virou_janela(1800, 1799, 900))
+        self.assertFalse(virou_janela(1799, 901, 900))
+        self.assertTrue(virou_janela(1000, 0, 900))            # nunca falou
+        self.assertTrue(virou_janela(1000, 5000, 900))         # relógio voltou: não trava o envio
 
     def test_expediente_cruza_a_meia_noite(self):
         self.banco.cfg_set("sync_expediente_de", "18:00")

@@ -8,6 +8,11 @@ Três casos:
 Vai para PDV_CENTRAL_EMAIL, ou para o destino do resumo de vencimentos (PDV_AVISOS_EMAIL / EMAIL_FROM).
 Cada acontecimento sai uma vez só (tabela `fornecedor_alertas`). A varredura roda fora da requisição, no máximo a cada
 10 minutos por processo, e junta tudo num e-mail. E-mail fora do ar: fica no log e tenta na próxima varredura.
+
+A varredura não acorda o Neon sozinha (antes ela rodava a cada 10 min o dia todo e deixava o banco ligado 24 h).
+Ela vai "de carona": só roda quando este processo acabou de usar o banco (um caixa mandou vendas, o painel abriu).
+Para não perder a queda da única loja aberta, há um vigia só de memória: quando uma loja que sondava a nuvem
+(GET /v1/sync/pedido a cada 25 s) fica calada MINUTOS_CAIDO, a varredura roda uma vez por conta própria.
 """
 from __future__ import annotations
 
@@ -29,9 +34,11 @@ HORAS_CAIDO_MAX = 24        # mais velho que isso não é novidade (o PC ficou d
 HORAS_ERRO = 2
 INTERVALO_SEG = 600
 DIAS_GUARDAR = 60
+JANELA_CARONA_SEG = 60      # o banco foi usado há menos de 1 min: ainda está acordado, a varredura não custa nada
 
 _trava = threading.Lock()
 _proxima = 0.0
+_ultima_varredura = 0.0     # relógio monotônico do início da última varredura deste processo
 
 
 class AlertaFornecedor(Base):
@@ -160,12 +167,30 @@ def avisar_pedido_de_ajuda(db, chave_loja: str, nome_loja: str, titulo: str, des
     return True
 
 
+def _loja_calou_desde_a_ultima_varredura(agora: float) -> bool:
+    """Vigia: alguma loja parou de sondar há MINUTOS_CAIDO e ainda não houve varredura depois disso. Só memória."""
+    from backend.memoria_nuvem import memoria
+    silencio = MINUTOS_CAIDO * 60
+    return any(ultima + silencio > _ultima_varredura for ultima in memoria.lojas_caladas(silencio, agora).values())
+
+
+def deve_varrer(agora: float | None = None) -> bool:
+    """Só memória. True quando a varredura pode rodar sem acordar o banco à toa."""
+    from backend.database import banco_acordado
+    agora = time.monotonic() if agora is None else agora
+    if agora < _proxima:
+        return False
+    return banco_acordado(JANELA_CARONA_SEG) or _loja_calou_desde_a_ultima_varredura(agora)
+
+
 def disparar_em_segundo_plano() -> bool:
-    """Chamado em toda requisição: só memória. Roda a varredura no máximo a cada 10 minutos neste processo."""
-    global _proxima
-    if time.monotonic() < _proxima or not destino() or not _trava.acquire(blocking=False):
+    """Chamado em toda requisição: só memória. Roda a varredura no máximo a cada 10 minutos neste processo, e só de
+    carona (banco recém-usado) ou quando uma loja calou."""
+    global _proxima, _ultima_varredura
+    if not destino() or not deve_varrer() or not _trava.acquire(blocking=False):
         return False
     _proxima = time.monotonic() + INTERVALO_SEG
+    _ultima_varredura = time.monotonic()
 
     def rodar():
         try:

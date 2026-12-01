@@ -7,6 +7,11 @@ uma conta que o caixa que acabou de falar já não mostra.
 
 A página em /porteiro/ é a mesma do caixa. No plano grátis o serviço dorme: a primeira abertura depois de um
 tempo parado espera ele acordar.
+
+O retrato vive na memória do Render (`retratos`). O caixa manda um retrato a cada mudança e o celular lê a cada
+minuto: se tudo isso fosse ao Neon, o banco nunca dormiria. O banco só recebe o retrato na hora quando ele traz
+algo que precisa sobreviver a um reinício (caixa novo, PIN ou endereço da rede mudou); o resto vai "de carona",
+quando o banco já foi acordado por um envio de vendas. Depois de um deploy a memória começa do que está no banco.
 """
 from __future__ import annotations
 
@@ -16,6 +21,7 @@ import re
 import secrets
 import threading
 import time
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -44,6 +50,8 @@ _CAMPOS = ("situacao", "titulo", "motivo", "detalhe", "cabecalho", "rotulo", "no
            "comanda", "numero", "devido_cent", "total_cent", "pago_cent", "valor_txt", "itens", "cupom",
            "garota", "aberta_em", "aberta_txt")
 MAX_FALHAS_LOJA = 20
+JANELA_CARONA_SEG = 60      # banco usado há menos de 1 min: ainda acordado, gravar o retrato não custa nada
+INTERVALO_GRAVACAO_SEG = 120
 
 
 def _origem_permitida(request: Request) -> str | None:
@@ -91,6 +99,73 @@ class PorteiroRetrato(Base):
     url_lan = Column(String)
     dados = Column(Text, nullable=False)
     recebido_em = Column(String, nullable=False)
+
+
+@dataclass
+class RetratoMemoria:
+    """Mesmos campos de PorteiroRetrato, guardados no processo. `gravado` diz se o banco já tem esta versão."""
+    chave_loja: str
+    terminal_id: str
+    pin_hash: str
+    momento: str
+    url_lan: str
+    dados: str
+    recebido_em: str
+    gravado: bool = field(default=True)
+
+
+class _Retratos:
+    """Último retrato de cada caixa, por loja. Uma loja só é lida do banco na primeira vez depois do reinício."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._lojas: dict[str, dict[str, RetratoMemoria]] = {}
+
+    def zerar(self) -> None:
+        with self._lock:
+            self._lojas.clear()
+
+    def carregada(self, chave: str) -> bool:
+        with self._lock:
+            return chave in self._lojas
+
+    def carregar(self, chave: str, linhas) -> None:
+        """Põe na memória o que o banco tem, sem passar por cima de um retrato mais novo que já chegou."""
+        with self._lock:
+            loja = self._lojas.setdefault(chave, {})
+            for linha in linhas:
+                if linha.terminal_id not in loja:
+                    loja[linha.terminal_id] = RetratoMemoria(
+                        linha.chave_loja, linha.terminal_id, linha.pin_hash, linha.momento, linha.url_lan or "",
+                        linha.dados, linha.recebido_em, gravado=True)
+
+    def anterior(self, chave: str, terminal: str) -> RetratoMemoria | None:
+        with self._lock:
+            return self._lojas.get(chave, {}).get(terminal)
+
+    def guardar(self, retrato: RetratoMemoria) -> None:
+        with self._lock:
+            self._lojas.setdefault(retrato.chave_loja, {})[retrato.terminal_id] = retrato
+
+    def linhas(self, chave: str) -> list[RetratoMemoria]:
+        with self._lock:
+            return list(self._lojas.get(chave, {}).values())
+
+    def pendentes(self) -> list[RetratoMemoria]:
+        with self._lock:
+            return [r for loja in self._lojas.values() for r in loja.values() if not r.gravado]
+
+    def marcar_gravado(self, retrato: RetratoMemoria) -> None:
+        """Só marca se ninguém trocou o retrato enquanto ele ia para o banco."""
+        with self._lock:
+            atual = self._lojas.get(retrato.chave_loja, {}).get(retrato.terminal_id)
+            if atual is retrato:
+                atual.gravado = True
+
+
+retratos = _Retratos()
+_trava_gravacao = threading.Lock()
+_proxima_gravacao = 0.0
 
 
 class _Sessoes:
@@ -239,16 +314,74 @@ def guardar_retrato(db: Session, chave: str, corpo: dict) -> None:
                 posicoes.append(limpa)
     padrao = corpo.get("posicao_padrao") if corpo.get("posicao_padrao") in ("comanda", "mesa") else "comanda"
     dados = json.dumps({"posicao_padrao": padrao, "posicoes": posicoes}, ensure_ascii=False)
-    linha = db.query(PorteiroRetrato).filter_by(chave_loja=chave, terminal_id=terminal).first()
-    if linha is None:
-        linha = PorteiroRetrato(chave_loja=chave, terminal_id=terminal)
-        db.add(linha)
-    linha.pin_hash = pin_hash
-    linha.momento = momento
-    linha.url_lan = _url_lan(corpo.get("url_lan"))
-    linha.dados = dados
-    linha.recebido_em = fmt.agora()
+    novo = RetratoMemoria(chave, terminal, pin_hash, momento, _url_lan(corpo.get("url_lan")), dados, fmt.agora(),
+                          gravado=False)
+    anterior = retratos.anterior(chave, terminal)
+    urgente = anterior is None or anterior.pin_hash != novo.pin_hash or anterior.url_lan != novo.url_lan
+    retratos.guardar(novo)
+    if urgente:
+        # Caixa novo (ou primeiro envio depois de um reinício), PIN ou endereço novos: o banco precisa ter já,
+        # senão um reinício do servidor esquece o PIN e o porteiro não entra.
+        _gravar(db, [novo])
+        if anterior is None:                    # o banco já está acordado: traz os outros caixas desta loja
+            retratos.carregar(chave, db.query(PorteiroRetrato).filter_by(chave_loja=chave).all())
+
+
+def _gravar(db: Session, lista: list[RetratoMemoria]) -> int:
+    """Grava os retratos no banco (substitui o do mesmo caixa) e marca como gravados."""
+    for r in lista:
+        linha = db.query(PorteiroRetrato).filter_by(chave_loja=r.chave_loja, terminal_id=r.terminal_id).first()
+        if linha is None:
+            linha = PorteiroRetrato(chave_loja=r.chave_loja, terminal_id=r.terminal_id)
+            db.add(linha)
+        linha.pin_hash = r.pin_hash
+        linha.momento = r.momento
+        linha.url_lan = r.url_lan
+        linha.dados = r.dados
+        linha.recebido_em = r.recebido_em
     db.commit()
+    for r in lista:
+        retratos.marcar_gravado(r)
+    return len(lista)
+
+
+def gravar_pendentes(db: Session) -> int:
+    """Leva ao banco os retratos que só estão na memória. Devolve quantos gravou."""
+    lista = retratos.pendentes()
+    return _gravar(db, lista) if lista else 0
+
+
+def disparar_gravacao_de_carona() -> bool:
+    """Chamado em toda requisição: só memória. Se há retrato só na memória e o banco acabou de ser usado por outra
+    coisa (ainda acordado), grava numa thread. Nunca acorda o banco sozinho."""
+    global _proxima_gravacao
+    from backend.database import banco_acordado
+    agora = time.monotonic()
+    if agora < _proxima_gravacao or not banco_acordado(JANELA_CARONA_SEG) or not retratos.pendentes():
+        return False
+    if not _trava_gravacao.acquire(blocking=False):
+        return False
+    _proxima_gravacao = agora + INTERVALO_GRAVACAO_SEG
+
+    def rodar():
+        try:
+            with SessionLocal() as db:
+                gravar_pendentes(db)
+        except Exception:  # noqa: BLE001 - fica na memória e tenta na próxima carona
+            import logging
+            logging.getLogger("pdv.nuvem").error("Gravação do retrato do porteiro falhou (erro interno).")
+        finally:
+            _trava_gravacao.release()
+
+    threading.Thread(target=rodar, name="porteiro-gravacao", daemon=True).start()
+    return True
+
+
+def _linhas(db: Session, chave: str) -> list:
+    """Retratos da loja: da memória; o banco só na primeira leitura depois de um reinício."""
+    if not retratos.carregada(chave):
+        retratos.carregar(chave, db.query(PorteiroRetrato).filter_by(chave_loja=chave).all())
+    return retratos.linhas(chave)
 
 
 def _hashes(linhas: list[PorteiroRetrato]) -> list[str]:
@@ -260,7 +393,7 @@ def _hashes(linhas: list[PorteiroRetrato]) -> list[str]:
 
 
 def consultar_chave(db: Session, chave: str, texto: str) -> dict:
-    linhas = _vigentes(db.query(PorteiroRetrato).filter_by(chave_loja=chave).all())
+    linhas = _vigentes(_linhas(db, chave))
     if not linhas:
         raise HTTPException(status_code=503, detail="O caixa ainda não enviou as comandas.")
     linhas.sort(key=lambda linha: linha.momento or "", reverse=True)
@@ -302,7 +435,7 @@ def consultar_chave(db: Session, chave: str, texto: str) -> dict:
 
 def listar_abertas_chave(db: Session, chave: str) -> dict:
     """Comandas abertas do retrato, sem mesa e sem comanda marcada como garota."""
-    linhas = _vigentes(db.query(PorteiroRetrato).filter_by(chave_loja=chave).all())
+    linhas = _vigentes(_linhas(db, chave))
     if not linhas:
         raise HTTPException(status_code=503, detail="O caixa ainda não enviou as comandas.")
     linhas.sort(key=lambda linha: linha.momento or "", reverse=True)
@@ -365,16 +498,26 @@ def instalar(app: FastAPI, Loja, autenticar) -> APIRouter:
         if achado is None:
             raise HTTPException(status_code=401, detail="Informe o PIN.")
         chave, selo = achado
-        linhas = db.query(PorteiroRetrato).filter_by(chave_loja=chave).all()
+        linhas = _linhas(db, chave)
         if _selo(_hashes(linhas)) != selo:
             raise HTTPException(status_code=401, detail="O PIN mudou. Entre de novo.")
         return chave
 
-    @router.post("/v1/porteiro/retrato")
-    def retrato(corpo: dict = Body(...), acesso=Depends(autenticar), db: Session = Depends(get_db)):
+    def _loja_do_caixa(authorization: str | None = Header(None), db: Session = Depends(get_db)) -> str:
+        """Token de loja já visto (memória, 24 h) não consulta o banco. Senão, a autenticação de sempre."""
+        from backend.memoria_nuvem import memoria, token_do_cabecalho
+        chave = memoria.chave_do_token(token_do_cabecalho(authorization))
+        if chave:
+            return chave
+        acesso = autenticar(authorization, db)
         if acesso.admin:
             raise HTTPException(status_code=403, detail="Use o token da loja para enviar o retrato.")
-        guardar_retrato(db, acesso.loja, corpo)
+        return acesso.loja
+
+    @router.post("/v1/porteiro/retrato")
+    def retrato(corpo: dict = Body(...), chave: str = Depends(_loja_do_caixa), db: Session = Depends(get_db)):
+        guardar_retrato(db, chave, corpo)
+        disparar_gravacao_de_carona()
         return {"ok": True}
 
     def entrar(corpo: dict, request: Request, db: Session):
@@ -387,7 +530,7 @@ def instalar(app: FastAPI, Loja, autenticar) -> APIRouter:
         if espera:
             raise HTTPException(status_code=429, detail="Muitas tentativas. Espere um minuto e tente de novo.",
                                 headers={"Retry-After": str(espera)})
-        linhas = db.query(PorteiroRetrato).filter_by(chave_loja=loja.chave_loja).all()
+        linhas = _linhas(db, loja.chave_loja)
         hashes = _hashes(linhas)
         if not hashes:
             raise HTTPException(status_code=503, detail="O caixa ainda não enviou o PIN do porteiro.")

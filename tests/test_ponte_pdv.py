@@ -286,6 +286,7 @@ class TesteResilienciaEDiagnostico(BasePonte):
                 mock.patch("src.sync.painel_ritmo.enviar_se_preciso"), self.assertLogs("pdv.ponte", "WARNING"):
             for _ in range(4):
                 self.banco.cfg_set(ponte.CHAVE_TENTATIVA, "")          # simula o tempo de espera vencido
+                self.banco.cfg_set("sync_ultima_rodada_epoch", "")     # e a virada da janela do relógio
                 sync.rodada()
             self.assertFalse(licenca_nuvem.renovar(self.banco, forcar=True))   # caminho do login
         legado.assert_not_called()
