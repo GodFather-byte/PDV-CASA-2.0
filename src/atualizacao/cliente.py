@@ -531,15 +531,10 @@ def disparar_instalacao(arquivo: Path):
             log.info("Atualização: não consegui preparar o pedido para a tarefa (%s).", erro)
         else:
             programa = Path(sys.executable).resolve().parent
-            espera = pasta / f"esperar-{ident}.cmd"
-            espera.write_text(tarefa.script_espera(pasta, ident, programa, Path(sys.executable).name),
-                              encoding="utf-8", newline="")
             if tarefa.pedir_ao_windows():
-                subprocess.Popen(["cmd", "/c", str(espera)], close_fds=True,
-                                 creationflags=getattr(subprocess, "DETACHED_PROCESS", 0)
-                                 | getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                tarefa.iniciar_espera(pasta, ident, programa, Path(sys.executable).name, tarefa.titulo_programa(),
+                                      str(pacote.get("versao") or ""))
                 return ident
-            espera.unlink(missing_ok=True)
             for nome in (tarefa.PEDIDO, tarefa.PACOTE):
                 (pasta / nome).unlink(missing_ok=True)
             log.warning("Atualização: sem a tarefa do Windows; o instalador vai pedir permissão de administrador.")
@@ -568,7 +563,8 @@ def _disparar_com_administrador(arquivo: Path) -> Path:
     script = arquivo.parent / "aplicar.cmd"
     script.write_text(script_aplicar(arquivo, programa, backup, exe, esperada), encoding="utf-8", newline="")
     if congelado and _windows():
-        subprocess.Popen(["cmd", "/c", str(script)], creationflags=getattr(subprocess, "DETACHED_PROCESS", 0), close_fds=True)
+        from src.atualizacao.tarefa import SEM_JANELA
+        subprocess.Popen(["cmd", "/c", str(script)], creationflags=SEM_JANELA, close_fds=True)
     return script
 
 

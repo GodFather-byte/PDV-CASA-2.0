@@ -123,15 +123,11 @@ def disparar_troca(pacote: dict, modo: str = "trocar", iniciar=None) -> str:
     """Pede a troca (ou a volta) e deixa o script de espera reabrindo o programa. Devolve o id do pedido."""
     pasta, ident = montar_pedido(modo, pacote if modo == "trocar" else None)
     programa = Path(sys.executable).resolve().parent
-    espera = pasta / f"esperar-{ident}.cmd"
-    espera.write_text(tarefa.script_espera(pasta, ident, programa, Path(sys.executable).name, minutos=10),
-                      encoding="utf-8", newline="")
     if not (iniciar or tarefa.pedir_ao_windows)():
-        espera.unlink(missing_ok=True)
         (pasta / tarefa.PEDIDO).unlink(missing_ok=True)
         raise RuntimeError("A tarefa de atualização do Windows não iniciou.")
-    subprocess.Popen(["cmd", "/c", str(espera)], close_fds=True,
-                     creationflags=getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    versao = str((pacote or {}).get("versao") or "anterior") if modo == "trocar" else "anterior"
+    tarefa.iniciar_espera(pasta, ident, programa, Path(sys.executable).name, tarefa.titulo_programa(), versao, minutos=10)
     return ident
 
 
@@ -311,6 +307,5 @@ def aplicar_como_sistema(modo: str, pasta: Path, programa: Path, exe: str, versa
         resultado.write_text(f"recusada: {type(erro).__name__}\n", encoding="utf-8")
         return 1
     # O script fecha todos os <Programa>.exe, inclusive este: quem copia e confere é o cmd, separado.
-    (executar or subprocess.Popen)(["cmd", "/c", str(script)], creationflags=getattr(subprocess, "DETACHED_PROCESS", 0)
-                                   | getattr(subprocess, "CREATE_NO_WINDOW", 0), close_fds=True)
+    (executar or subprocess.Popen)(["cmd", "/c", str(script)], creationflags=tarefa.SEM_JANELA, close_fds=True)
     return 0
