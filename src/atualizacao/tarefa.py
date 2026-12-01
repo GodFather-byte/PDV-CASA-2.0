@@ -119,6 +119,73 @@ def script_espera(pasta: Path, ident: str, programa: Path, exe: str, minutos: in
     ]) + "\r\n"
 
 
+# Sem DETACHED_PROCESS: com ele o cmd fica sem console e cada "ping" da espera abre uma janela preta própria.
+# Com CREATE_NO_WINDOW o cmd ganha um console escondido, e os comandos de dentro usam o mesmo console (sem janela).
+SEM_JANELA = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+
+
+def script_aviso(pasta: Path, ident: str, titulo: str, versao: str, minutos: int = ESPERA_MINUTOS) -> str:
+    """Janelinha "Atualizando…" (PowerShell + Windows Forms) no lugar do programa fechado. Some sozinha quando a
+    tarefa termina (e o programa reabre) ou no tempo máximo. Se o PowerShell não rodar, nada quebra: quem reabre o
+    programa é o .cmd da espera."""
+    def ps(texto: str) -> str:
+        return str(texto).replace("'", "''")
+    resultado = arquivo_resultado(pasta, ident)
+    return "\r\n".join([
+        "$ErrorActionPreference = 'SilentlyContinue'",
+        "Add-Type -AssemblyName System.Windows.Forms",
+        "Add-Type -AssemblyName System.Drawing",
+        "$f = New-Object Windows.Forms.Form",
+        f"$f.Text = '{ps(titulo)}'",
+        "$f.FormBorderStyle = 'None'; $f.StartPosition = 'CenterScreen'; $f.TopMost = $true; $f.ShowInTaskbar = $true",
+        "$f.Size = New-Object Drawing.Size(560, 190); $f.BackColor = [Drawing.Color]::FromArgb(15, 118, 110)",
+        "$t = New-Object Windows.Forms.Label; $t.ForeColor = 'White'; $t.AutoSize = $false",
+        "$t.Font = New-Object Drawing.Font('Segoe UI', 18, [Drawing.FontStyle]::Bold)",
+        f"$t.Text = 'Atualizando o {ps(titulo)}'; $t.SetBounds(24, 24, 512, 40)",
+        "$m = New-Object Windows.Forms.Label; $m.ForeColor = 'White'; $m.AutoSize = $false",
+        "$m.Font = New-Object Drawing.Font('Segoe UI', 11)",
+        f"$m.Text = 'Versão {ps(versao)}. O caixa volta sozinho em instantes.' + [Environment]::NewLine + "
+        "'As vendas e as comandas ficam guardadas. Não desligue o computador.'",
+        "$m.SetBounds(24, 76, 512, 60)",
+        "$p = New-Object Windows.Forms.ProgressBar; $p.Style = 'Marquee'; $p.SetBounds(24, 146, 512, 14)",
+        "$f.Controls.AddRange(@($t, $m, $p))",
+        "$inicio = Get-Date; $fim = $null",
+        "$r = New-Object Windows.Forms.Timer; $r.Interval = 1000",
+        "$r.Add_Tick({",
+        f"  if (-not $fim -and (Test-Path '{ps(resultado)}')) {{ $script:fim = Get-Date }}",
+        "  if ($fim -and ((Get-Date) - $fim).TotalSeconds -ge 3) { $f.Close() }",
+        f"  if (((Get-Date) - $inicio).TotalMinutes -ge {int(minutos)}) {{ $f.Close() }}",
+        "})",
+        "$r.Start()",
+        "[Windows.Forms.Application]::Run($f)",
+    ]) + "\r\n"
+
+
+def iniciar_espera(pasta: Path, ident: str, programa: Path, exe: str, titulo: str, versao: str,
+                   minutos: int = ESPERA_MINUTOS, abrir=None) -> Path:
+    """Grava e roda, sem janela preta, o .cmd que reabre o programa e o aviso "Atualizando…"."""
+    abrir = abrir or subprocess.Popen
+    espera = pasta / f"esperar-{ident}.cmd"
+    espera.write_text(script_espera(pasta, ident, programa, exe, minutos), encoding="utf-8", newline="")
+    abrir(["cmd", "/c", str(espera)], close_fds=True, creationflags=SEM_JANELA)
+    try:
+        aviso = pasta / f"aviso-{ident}.ps1"
+        aviso.write_text(script_aviso(pasta, ident, titulo, versao, minutos), encoding="utf-8-sig", newline="")
+        abrir(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden",
+               "-File", str(aviso)], close_fds=True, creationflags=SEM_JANELA)
+    except OSError as erro:                          # sem PowerShell: só fica sem o aviso
+        log.info("Atualização: aviso na tela não abriu (%s).", erro)
+    return espera
+
+
+def titulo_programa() -> str:
+    try:
+        from src.core import edicao
+        return edicao.atual().nome
+    except Exception:  # noqa: BLE001
+        return "WillPDV"
+
+
 def pedir_ao_windows(executar=subprocess.run, programa: str | None = None) -> bool:
     """Inicia a tarefa do SISTEMA. Falso se ela não existe (instalação antiga) ou o Windows recusou."""
     try:
@@ -214,6 +281,5 @@ def aplicar_como_sistema(publica_hex: str | None = None) -> int:
         log.exception("A tarefa não conseguiu preparar a atualização.")
         return 1
     # O instalador encerra todos os <Programa>.exe, inclusive este: quem instala e confere é o cmd, separado.
-    subprocess.Popen(["cmd", "/c", str(script)], creationflags=getattr(subprocess, "DETACHED_PROCESS", 0)
-                     | getattr(subprocess, "CREATE_NO_WINDOW", 0), close_fds=True)
+    subprocess.Popen(["cmd", "/c", str(script)], creationflags=SEM_JANELA, close_fds=True)
     return 0

@@ -151,7 +151,9 @@ class TesteDisparo(BasePasta):
                 mock.patch.object(tarefa, "pedir_ao_windows", return_value=True):
             ident = cliente.disparar_instalacao(arquivo)
         self.assertRegex(ident, r"^[a-f0-9]{16}$")
-        self.assertEqual(abertos, [["cmd", "/c", str(self.pasta / f"esperar-{ident}.cmd")]])
+        self.assertEqual(abertos[0], ["cmd", "/c", str(self.pasta / f"esperar-{ident}.cmd")])
+        self.assertEqual(abertos[1][0], "powershell")                 # o aviso "Atualizando…" no lugar da tela
+        del abertos[1]
         self.assertTrue((self.pasta / tarefa.PEDIDO).is_file())
         with mock.patch.object(tarefa, "pasta_pedidos", return_value=self.pasta), \
                 mock.patch("sys.frozen", True, create=True), mock.patch("sys.executable", str(exe)), \

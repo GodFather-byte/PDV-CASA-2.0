@@ -1,3 +1,11 @@
+# Handoff de 01/12/2026: atualização sem janela preta (branch `atualizacao-sem-janela-preta`)
+
+- A janela preta "ping -n 6 127.0.0.1" vinha do `DETACHED_PROCESS`: o cmd ficava sem console e cada ping abria um.
+  Agora todos os scripts do atualizador abrem com `tarefa.SEM_JANELA` (CREATE_NO_WINDOW).
+- `tarefa.iniciar_espera` roda o .cmd que reabre o programa e um aviso "Atualizando o <programa>" (PowerShell +
+  Windows Forms, `script_aviso`) que some 3 s depois do resultado. Sem PowerShell só fica sem o aviso.
+- Testes: `TesteSemJanelaPreta` em `tests/test_atualizacao_rapida.py` (no Windows confere a sintaxe do .ps1).
+
 # Handoff de 30/11/2026: busca de produto no caixa (branch `busca-produto-caixa`)
 
 - Depois de buscar, dá para buscar de novo sem lançar e cancelar: `JanelaCaixa.voltar_a_busca` em `src/ui_qt/caixa.py`.

@@ -353,3 +353,46 @@ class TesteLiberacaoNaNuvem(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TesteSemJanelaPreta(unittest.TestCase):
+    """Durante a atualização não aparece console (o "ping" da espera); aparece o aviso "Atualizando…"."""
+
+    def test_espera_e_aviso_sem_console(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as raiz:
+            pasta = Path(raiz)
+            abrir = Mock()
+            tarefa.iniciar_espera(pasta, "abc123def4567890", pasta / "Prog", "WillPDV.exe", "Will Adega", "1.14.35",
+                                  abrir=abrir)
+            self.assertEqual(abrir.call_count, 2)
+            for chamada in abrir.call_args_list:
+                flags = chamada.kwargs["creationflags"]
+                self.assertEqual(flags & 0x00000008, 0)                    # DETACHED_PROCESS abria janela no ping
+                self.assertEqual(flags, tarefa.SEM_JANELA)
+            self.assertEqual(abrir.call_args_list[1].args[0][0], "powershell")
+            self.assertIn("-WindowStyle", abrir.call_args_list[1].args[0])
+            aviso = (pasta / "aviso-abc123def4567890.ps1").read_text(encoding="utf-8-sig")
+            self.assertIn("Atualizando o Will Adega", aviso)
+            self.assertIn("Versão 1.14.35", aviso)
+            self.assertIn(str(tarefa.arquivo_resultado(pasta, "abc123def4567890")), aviso)
+            self.assertIn("Marquee", aviso)
+            self.assertTrue((pasta / "esperar-abc123def4567890.cmd").is_file())
+            if os.name == "nt":
+                getattr(subprocess, "CREATE_NO_WINDOW")                   # existe no Windows
+
+    def test_aspas_no_titulo_nao_quebram_o_script(self):
+        aviso = tarefa.script_aviso(Path("C:/x"), "abc123def4567890", "Bar d'Ouro", "1.0.0")
+        self.assertIn("Bar d''Ouro", aviso)
+
+    @unittest.skipUnless(os.name == "nt", "PowerShell só no Windows")
+    def test_powershell_entende_o_script(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as raiz:
+            arquivo = Path(raiz) / "aviso.ps1"
+            arquivo.write_text(tarefa.script_aviso(Path(raiz), "abc123def4567890", "WillPDV", "1.0.0"),
+                               encoding="utf-8-sig")
+            r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                                f"$null = [ScriptBlock]::Create((Get-Content -Raw -LiteralPath '{arquivo}')); 'ok'"],
+                               capture_output=True, text=True, timeout=120)
+            self.assertIn("ok", r.stdout, r.stderr)
