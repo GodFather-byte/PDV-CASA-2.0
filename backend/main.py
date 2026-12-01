@@ -173,10 +173,16 @@ async def _cache_de_leitura(request, call_next):
     try:
         _relatorio_diario.disparar_em_segundo_plano()     # só memória; depois das 08:00 manda os relatórios do dia
         _contador.disparar_em_segundo_plano()             # só memória; no dia 1º manda o mês anterior ao contador
-        _alertas_fornecedor.disparar_em_segundo_plano()   # só memória; a cada 10 min, caixa caído e erro novo
+        _alertas_fornecedor.disparar_em_segundo_plano()   # só memória; de carona, caixa caído e erro novo
     except Exception:                                     # noqa: BLE001 - nunca atrapalha a requisição
         log.error("Disparo do relatório diário falhou.")
-    return await tratar(request, call_next)
+    resposta = await tratar(request, call_next)
+    try:
+        from backend.porteiro import disparar_gravacao_de_carona
+        disparar_gravacao_de_carona()                     # só memória; leva o retrato do porteiro com o banco acordado
+    except Exception:                                     # noqa: BLE001
+        log.error("Disparo da gravação do porteiro falhou.")
+    return resposta
 
 
 def get_db():

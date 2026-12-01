@@ -6,10 +6,10 @@ import unittest
 from src.core import seguranca
 
 try:
-    from backend.porteiro import PorteiroRetrato, sessoes
+    from backend.porteiro import PorteiroRetrato, retratos, sessoes
     from tests.test_nuvem import ADMIN, TestClient, cabecalho, nuvem, preparar_lojas
 except (ImportError, RuntimeError):
-    TestClient = nuvem = preparar_lojas = sessoes = PorteiroRetrato = None
+    TestClient = nuvem = preparar_lojas = sessoes = PorteiroRetrato = retratos = None
 
 PIN = "2468"
 
@@ -37,6 +37,7 @@ def _corpo(posicoes, terminal="caixa1", momento="2026-10-31 22:00:00"):
 class TestePorteiroNuvem(unittest.TestCase):
     def setUp(self):
         sessoes.zerar()
+        retratos.zerar()
         preparar_lojas()
         db = nuvem.SessionLocal()
         try:

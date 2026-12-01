@@ -1,3 +1,21 @@
+# Handoff de 01/12/2026: banco Neon dormindo quando não há venda (branch `banco-dorme-neon`)
+
+- Motivo: o Neon (plano Launch, cobra por hora acordado) não dormia nunca. A varredura de alertas acordava o banco
+  a cada 10 min e o porteiro gravava e lia o retrato do caixa a cada minuto.
+- `backend/database.py`: `banco_acordado(60)` diz se alguém usou o banco no último minuto (evento `checkout` do pool).
+- `backend/alertas_fornecedor.py`: a varredura só roda "de carona" (banco já acordado) ou quando a memória mostra
+  loja que calou desde a última varredura (`memoria_nuvem.lojas_caladas`, sondagens guardadas só em memória, 24 h).
+- `backend/porteiro.py`: retratos ficam em memória (`retratos`); PIN ou endereço novo grava na hora; o resto grava
+  de carona no máximo a cada 120 s (`disparar_gravacao_de_carona`, chamado também no middleware de `main.py`).
+  Depois de reiniciar, a primeira leitura de cada loja carrega do banco.
+- `src/sync/ociosidade.py`: lote, batimento e manutenção saem na virada da janela do relógio (:00, :15, :30, :45),
+  então todas as lojas acordam o banco juntas. Só vale nos caixas depois da próxima versão publicada.
+- Testes: `tests/test_banco_dorme.py`, `tests/test_ociosidade_neon.py`; ajustados `test_painel_dono`,
+  `test_ponte_pdv` (simulam a virada da janela) e `test_porteiro_nuvem` (zera a memória).
+- Toca nos mesmos arquivos da correção do alerta falso de "caixa caído" (`alertas_fornecedor.py`,
+  `memoria_nuvem.py`): quem entrar depois precisa de rebase.
+- Próximo passo do dono: medir uma semana no Launch e, se ficar abaixo de 100 CU-h/mês, voltar ao plano Free.
+
 # Handoff de 01/12/2026: atualização sem janela preta (branch `atualizacao-sem-janela-preta`)
 
 - A janela preta "ping -n 6 127.0.0.1" vinha do `DETACHED_PROCESS`: o cmd ficava sem console e cada ping abria um.

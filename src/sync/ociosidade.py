@@ -7,6 +7,11 @@ sem expediente para um batimento, ou fora do horário configurado, não há cham
 
 A sondagem do pedido (GET /v1/sync/pedido) é outra coisa: ela só lê a memória do Render e pode
 acontecer a cada 20–30 s sem acordar o Neon.
+
+Janelas do relógio: o lote, o batimento e a manutenção (licença, versão, central) saem na virada de uma janela
+do relógio (padrão: :00, :15, :30, :45), não "15 min depois do último envio". Assim os caixas de todas as lojas
+acordam o Neon juntos, uma vez por janela, em vez de cada um no seu minuto (com 3 lojas abertas o banco não
+dormia nunca). O relógio do Windows é acertado pela internet; alguns segundos de diferença não importam.
 """
 from __future__ import annotations
 
@@ -145,18 +150,34 @@ def manutencao_devida(banco) -> bool:
                 or programa_precisa(banco) or (ponte.ativa(banco) and ponte.precisa_rodar(banco)))
 
 
+def janela(instante: float, tamanho: int) -> int:
+    """Número da janela do relógio (segundos desde 1970, igual em todo PC) de `tamanho` segundos."""
+    return int(instante // max(int(tamanho), 1))
+
+
+def virou_janela(agora: float, ultimo: float, tamanho: int) -> bool:
+    """Começou uma janela nova desde o último contato. Sem contato anterior (ou relógio voltou), vale como virada."""
+    if not ultimo or agora < ultimo:
+        return True
+    return janela(agora, tamanho) > janela(ultimo, tamanho)
+
+
 def deve_contato(banco, agora: float, ultimo: float, forcar: bool) -> bool:
-    """True só quando alguma chamada vai tocar o Neon. A sondagem do pedido fica de fora."""
+    """True só quando alguma chamada vai tocar o Neon. A sondagem do pedido fica de fora.
+    `agora` e `ultimo` são segundos do relógio (time.time()), para todas as lojas virarem a janela juntas."""
     if not (banco.cfg("api_url") or "").strip():
         return False
     if forcar:
         return True
-    desde = (agora - ultimo) if ultimo else 10 ** 9
+    lote = lote_seg(banco)
+    if not virou_janela(agora, ultimo, lote):
+        return False
     pendente = ha_pendencia(banco)
-    if pendente and desde >= lote_seg(banco):
+    if pendente:
         return True
     if manutencao_devida(banco):
         return True
-    if desde >= max(BATIMENTO_SEG, lote_seg(banco)) and dentro_do_expediente(banco) and not ocioso(banco, pendente):
+    if virou_janela(agora, ultimo, max(BATIMENTO_SEG, lote)) and dentro_do_expediente(banco) \
+            and not ocioso(banco, pendente):
         return True
     return False

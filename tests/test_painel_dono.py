@@ -206,7 +206,9 @@ class TesteEnvioDoPdv(BasePainel):
             self.assertTrue(Sincronizador(self.banco, http=http).rodada())
         self.assertEqual(len(http.chamadas), 1)
         self.venda_fechada((self.agua, 1))  # outra mudança exige rede; caixa parado é tratado nos testes de ritmo
+        proxima_janela = time.time() + 900  # o lote sai na virada da janela do relógio (ociosidade.deve_contato)
         with mock.patch("src.sync.atualizacoes.verificar", return_value=None), \
+                mock.patch("src.sync.sincronizador.time.time", return_value=proxima_janela), \
                 mock.patch("src.sync.licenca_nuvem.renovar"), \
                 mock.patch.object(painel_envio.log, "exception"), \
                 mock.patch("src.sync.sincronizador.log.exception"):

@@ -1,6 +1,7 @@
 import os
+import time
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import declarative_base
 from sqlalchemy.orm import sessionmaker
 
@@ -34,6 +35,28 @@ def argumentos_engine(url: str) -> dict:
 
 
 engine = create_engine(SQLALCHEMY_DATABASE_URL, **argumentos_engine(SQLALCHEMY_DATABASE_URL))
+
+# Quando este processo usou o banco pela última vez (relógio monotônico). Serve para as tarefas "de carona":
+# o Neon dorme 5 min depois da última consulta, então o que não tem pressa espera o banco já estar acordado por
+# um envio de verdade, em vez de acordá-lo sozinho.
+_ultimo_uso = 0.0
+
+
+@event.listens_for(engine, "checkout")
+def _marcar_uso(*_args):
+    global _ultimo_uso
+    _ultimo_uso = time.monotonic()
+
+
+def banco_acordado(janela_seg: float = 60) -> bool:
+    """True se este processo pegou uma conexão do banco nos últimos `janela_seg` segundos. Só memória."""
+    return bool(_ultimo_uso) and time.monotonic() - _ultimo_uso < janela_seg
+
+
+def esquecer_uso() -> None:
+    """Testes: volta ao estado de processo recém-iniciado."""
+    global _ultimo_uso
+    _ultimo_uso = 0.0
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 Base = declarative_base()
