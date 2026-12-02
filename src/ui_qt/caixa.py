@@ -2056,8 +2056,10 @@ class JanelaCaixa(QMainWindow):
 
     def _mostrar_produtos(self, produtos: list[dict]) -> None:
         self.lista_produtos.clear()
+        bandeira = self.ctx.produtos.bandeira2()      # uma leitura para a lista toda (no caixa adicional, cada uma é rede)
         for p in produtos:
-            item = QListWidgetItem(f"{p['codigo']}  ·  {p['nome']}  ·  {fmt.fmt_brl(self.ctx.produtos.preco_vigente(p))}")
+            preco = ProdutoController.regra_preco_vigente(p, bandeira=bandeira)["preco_cent"]
+            item = QListWidgetItem(f"{p['codigo']}  ·  {p['nome']}  ·  {fmt.fmt_brl(preco)}")
             item.setData(Qt.UserRole, int(p["id"]))
             self.lista_produtos.addItem(item)
         ponto = self.ent_codigo.mapToGlobal(QPoint(0, self.ent_codigo.height()))
@@ -2076,7 +2078,12 @@ class JanelaCaixa(QMainWindow):
         texto foi tratado de outro jeito (posição, lista para escolher ou operação bloqueada)."""
         escolhido = self.lista_produtos.currentItem() if self.lista_produtos.isVisible() else None
         if escolhido is not None:
-            return self.ctx.produtos.por_id(int(escolhido.data(Qt.UserRole)))
+            produto_id = int(escolhido.data(Qt.UserRole))
+            # A lista é um popup do Qt: enquanto aberta, prende o teclado e o mouse. Fecha já, antes das perguntas
+            # do lançamento (gelada/natural, partes, opções, cascos, senha), senão a pergunta abre por baixo dela,
+            # não recebe as teclas e o caixa parece travado.
+            self._esconder_produtos()
+            return self.ctx.produtos.por_id(produto_id)
         if not texto:
             self.avisar("Digite o código ou parte do nome do produto.", AMBAR)
             return False
