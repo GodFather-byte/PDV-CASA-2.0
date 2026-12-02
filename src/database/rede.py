@@ -60,16 +60,30 @@ class ErroLigacao(sqlite3.OperationalError):
     """Sem conversa com o caixa principal. É um erro do SQLite para as telas tratarem como falha de banco."""
 
 
+PAUSA_QUEDA_S = 15.0         # depois de uma queda, as atualizações automáticas esperam isto antes de tentar de novo
+_pausa_automaticas_ate = 0.0
+_relogio = time.monotonic       # trocado nos testes
+
+
 def tolerar_queda(funcao, onde: str = ""):
     """Para atualizações automáticas da tela (relógios de 1 s, 15 s...) no caixa adicional: se a ligação com o
-    principal piscar, pula esta rodada em vez de virar erro; a próxima chamada religa sozinha. Versão diferente
-    continua subindo, porque pede ação (o caixa adicional se atualiza)."""
+    principal piscar, pula esta rodada em vez de virar erro. Versão diferente continua subindo, porque pede ação (o
+    caixa adicional se atualiza).
+
+    Depois de uma queda, TODAS as atualizações automáticas ficam paradas por `PAUSA_QUEDA_S`: cada tentativa de religar
+    espera até 4 s por endereço do principal, e com vários relógios (5 s, 15 s...) batendo na porta a tela ficava
+    congelada quase o tempo todo enquanto o principal estava fora. O que o operador faz (lançar, receber) continua
+    tentando na hora."""
     def rodada(*args, **kwargs):
+        global _pausa_automaticas_ate
+        if _relogio() < _pausa_automaticas_ate:
+            return None
         try:
             return funcao(*args, **kwargs)
         except ErroVersaoDiferente:
             raise
         except ErroLigacao as erro:
+            _pausa_automaticas_ate = _relogio() + PAUSA_QUEDA_S
             logging.getLogger("pdv.rede").warning("Atualização automática pulada (%s): %s", onde or "tela", erro)
             return None
     return rodada
