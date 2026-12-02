@@ -59,13 +59,19 @@ class CaixaController(DivisaoContaMixin):
         if not cancelados:
             sql += " AND i.cancelado = 0"
         linhas = [dict(r) for r in self.banco.todos(sql + " ORDER BY i.id", (venda_id,))]
+        # As partes de todos os itens numa consulta só (antes era uma por item: numa comanda de 100 itens, 100 idas ao
+        # banco a cada lançamento; no caixa adicional, cada ida é uma volta pela rede).
+        partes: dict[int, list[str]] = {}
+        if linhas:
+            for r in self.banco.todos(
+                    "SELECT x.item_id, p.nome FROM itens_venda_partes x JOIN produtos_historico p ON p.id = x.produto_id "
+                    "WHERE x.item_id IN (SELECT id FROM itens_venda WHERE venda_id = ?) ORDER BY x.id", (venda_id,)):
+                partes.setdefault(int(r[0]), []).append(r[1])
         for ln in linhas:
             ln["opcoes"] = json.loads(ln.get("opcoes_json") or "[]")
             if ln["opcoes"]:
                 ln["nome"] += " (" + ", ".join(o["nome"] for o in ln["opcoes"]) + ")"
-            ln["partes_nomes"] = [r[0] for r in self.banco.todos(
-                "SELECT p.nome FROM itens_venda_partes x JOIN produtos_historico p ON p.id = x.produto_id "
-                "WHERE x.item_id = ? ORDER BY x.id", (ln["id"],))]
+            ln["partes_nomes"] = partes.get(int(ln["id"]), [])
         return linhas
 
     def pagamentos(self, venda_id: int) -> list[dict]:

@@ -81,3 +81,24 @@ class TesteBuscaDeNovo(BaseCaixaQt):
         self.aplicacao.processEvents()
         self.assertIsNone(self.j._achado)
         self.assertEqual(self.itens(), [])
+
+    def test_lista_fecha_antes_da_pergunta_do_lancamento(self):
+        """A lista é um popup que prende o teclado: se ficasse aberta, a pergunta (gelada/natural, partes, senha) abria
+        por baixo dela sem receber as teclas, e o caixa parecia travado."""
+        self.banco.executar("UPDATE produtos SET preco_gelada_cent = 900 WHERE id = ?", (self.cerveja_lata,))
+        lista_aberta_na_pergunta = []
+        escolher = self.j.dialogos.escolher
+
+        def escolher_conferindo(titulo, rotulo, opcoes):
+            lista_aberta_na_pergunta.append(self.j.lista_produtos.isVisible())
+            return escolher(titulo, rotulo, opcoes)
+
+        self.j.dialogos.escolher = escolher_conferindo
+        self.j.dialogos.escolhas = ["gelada"]
+        self.buscar("cerv")
+        self.assertTrue(self.j.lista_produtos.isVisible())
+        self.j.lista_produtos.setCurrentRow(1)                       # CERVEJA LATA (ordem por nome)
+        QTest.keyClick(self.j.lista_produtos, Qt.Key_Return)
+        self.aplicacao.processEvents()
+        self.assertEqual(lista_aberta_na_pergunta, [False])
+        self.assertEqual([i["produto_id"] for i in self.itens()], [self.cerveja_lata])

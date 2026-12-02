@@ -1347,7 +1347,32 @@ class App:
             self._vigia_principal.setInterval(VIGIA_PRINCIPAL_MS)
             sinais.ligar_metodo(self._vigia_principal.timeout, self, "_vigiar_principal")
             self._vigia_principal.start()
+        if self._servicos_habilitados:
+            self._ligar_vigia_travamento()
         self.entrar()
+
+    def _ligar_vigia_travamento(self) -> None:
+        """Tela congelada vira registro com o lugar onde parou (src/core/vigia_travamento.py). Primeiro registra o
+        travamento de uma sessão anterior que o operador fechou travada."""
+        from src.core import vigia_travamento
+        try:
+            arquivo = registro.pasta_logs() / vigia_travamento.NOME_ARQUIVO
+            vigia_travamento.registrar_pendente(arquivo, self.banco)
+            self._vigia_travamento = vigia_travamento.VigiaTravamento(arquivo)
+            self._batida_tela = QTimer()
+            self._batida_tela.setInterval(int(vigia_travamento.INTERVALO_S * 1000))
+            sinais.ligar_metodo(self._batida_tela.timeout, self, "_tela_viva")
+            self._batida_tela.start()
+            self._vigia_travamento.iniciar()
+        except Exception:  # noqa: BLE001 - o vigia é diagnóstico: sem ele o caixa segue igual
+            logging.getLogger("pdv.qt").exception("Vigia de travamento indisponível.")
+
+    def _tela_viva(self) -> None:
+        vigia = getattr(self, "_vigia_travamento", None)
+        episodio = vigia.bater() if vigia is not None else None
+        if episodio is not None and not self._finalizada:
+            from src.core import vigia_travamento
+            vigia_travamento.registrar_pendente(vigia.arquivo, self.banco, episodio)
 
     def _vigiar_principal(self) -> None:
         if self._finalizada or getattr(self, "_atualizando_adicional", False):
@@ -1479,6 +1504,12 @@ class App:
         vigia = getattr(self, "_vigia_principal", None)
         if vigia is not None:
             vigia.stop()
+        batida = getattr(self, "_batida_tela", None)
+        if batida is not None:
+            batida.stop()
+        travamento = getattr(self, "_vigia_travamento", None)
+        if travamento is not None:
+            travamento.parar()
         if self._gancho is not None and sys.excepthook is self._gancho:
             sys.excepthook = self._gancho_anterior
         try:
