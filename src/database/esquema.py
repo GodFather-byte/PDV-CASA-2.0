@@ -5,7 +5,7 @@ datas em texto ISO local. Booleanos sao INTEGER 0/1.
 """
 
 
-VERSAO_ESQUEMA = 60
+VERSAO_ESQUEMA = 61
 
 PAGAMENTOS_ITENS_DDL = [
     """CREATE TABLE IF NOT EXISTS pagamentos_itens (
@@ -765,7 +765,8 @@ TABELAS = [
         motivo_cancelamento TEXT,
         sincronizado INTEGER NOT NULL DEFAULT 0,
         garota_quarto INTEGER,
-        quarto_pedido INTEGER
+        quarto_pedido INTEGER,
+        origem TEXT
     )""",
     "CREATE UNIQUE INDEX IF NOT EXISTS ix_vendas_cupom ON vendas(cupom) WHERE cupom IS NOT NULL",
     "CREATE INDEX IF NOT EXISTS ix_vendas_status ON vendas(status, modalidade)",
@@ -1320,6 +1321,9 @@ AUDITORIA = [
 # comando SQL ou ("coluna", tabela, nome, definição), que só adiciona a coluna se ela ainda não existir.
 # ("copiar_colunas", origem, destino) copia pelos nomes reais, preservando os defaults de campos novos.
 MIGRACOES = {
+    # v61: venda lançada depois, de um caderno anterior ao sistema (origem = 'caderno'): sem turno, sem cupom, sem baixa
+    # de estoque e sem NFC-e; entra nos relatórios pelo dia em que aconteceu.
+    61: [("coluna", "vendas", "origem", "TEXT")],
     # v60: tamanho do cupom na térmica: largura do papel (58/80 mm; 0 = ainda não escolhido) e letra normal ou pequena.
     60: [("coluna", "maquinas", "impressora_papel_mm", "INTEGER NOT NULL DEFAULT 0"),
          ("coluna", "maquinas", "impressora_letra", "TEXT NOT NULL DEFAULT 'normal'")],

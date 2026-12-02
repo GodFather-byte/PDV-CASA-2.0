@@ -39,7 +39,7 @@ DIAS_HISTORICO = 90
 SECAO_VALIDA = re.compile(r"^(esquema|financeiro|combos|impressora|cadastro:[a-z_]{1,40})$")
 TIPOS_COMANDO = ("cadastro.salvar", "cadastro.excluir", "estoque.movimento", "config.salvar", "produtos.importar",
                  "produtos.desfazer", "produto.foto", "produto.combo", "impressora.ajustar", "conta.incluir",
-                 "conta.alterar", "conta.quitar", "conta.desfazer", "conta.excluir")
+                 "conta.alterar", "conta.quitar", "conta.desfazer", "conta.excluir", "vendas.caderno")
 SITUACOES_FINAIS = ("aplicado", "recusado")
 SO_FORNECEDOR = ("produtos.importar",)      # pela rota genérica, o lote continua serviço do fornecedor
 LIMITE_PLANILHA_BYTES = 3 * 1024 * 1024
@@ -284,6 +284,10 @@ def criar(db: Session, chave_loja: str, corpo: dict, autor: str, *, liberar_impo
         modo = dados.get("modo_quantidade", "substituir")
         if modo not in ("substituir", "somar"):
             raise HTTPException(status_code=422, detail="Modo de quantidade inválido: use substituir ou somar.")
+    if tipo == "vendas.caderno":
+        vendas = dados.get("vendas")
+        if not isinstance(vendas, list) or not 0 < len(vendas) <= 300 or not all(isinstance(v, dict) for v in vendas):
+            raise HTTPException(status_code=422, detail="Envie de 1 a 300 vendas do caderno por vez.")
     if tipo == "produtos.desfazer":
         itens = dados.get("itens")
         if not isinstance(itens, list) or not 0 < len(itens) <= LIMITE_LOTE or not all(isinstance(i, dict) for i in itens):
@@ -498,6 +502,15 @@ def _rotas_de_leitura_e_escrita(router: APIRouter, prefixo: str, loja_da_sessao,
     @router.get(prefixo + "/financeiro")
     def contas(chave_loja: str = Depends(loja_da_sessao), db: Session = Depends(get_db)):
         return financeiro(db, chave_loja)
+
+    @router.post(prefixo + "/caderno/planilha")
+    def caderno_planilha(corpo: dict = Body(...), chave_loja: str = Depends(loja_da_sessao), db: Session = Depends(get_db)):
+        """Prévia das vendas do caderno: lê a planilha e confere os produtos com o cadastro do caixa."""
+        from backend import vendas_caderno
+        lido = vendas_caderno.ler(corpo.get("nome", ""), corpo.get("conteudo", ""))
+        espelho, _ = secao(db, chave_loja, "cadastro:produtos")
+        lido.update(vendas_caderno.conferir_produtos(lido["vendas"], espelho))
+        return lido
 
     @router.get(prefixo + "/comandos")
     def fila(chave_loja: str = Depends(loja_da_sessao), db: Session = Depends(get_db)):

@@ -1,3 +1,14 @@
+# Handoff de 02/12/2026: vendas do caderno (branch `vendas-do-caderno`)
+
+- Retaguarda > Loja > "Vendas do caderno": planilha (uma linha por produto: Data, Hora, Venda, Produto/Código,
+  Quantidade, Preço/Total, Pagamento) → prévia `POST .../caderno/planilha` (`backend/vendas_caderno.py`, confere com o
+  espelho `cadastro:produtos`) → comandos `vendas.caderno` (até 300 vendas / 55 KB cada).
+- Caixa: `RetaguardaController._vendas_caderno` (tudo ou nada; produto por código ou nome, preço do cadastro se vazio,
+  pagamento por nome; uuid5 do comando: não duplica) → `CaixaController.registrar_venda_caderno`.
+- Venda do caderno: `vendas.origem = 'caderno'` (esquema v61), fechada no dia dela, sem turno, sem cupom, sem baixa de
+  estoque, sem NFC-e (`fiscal_controller.registrar_novas` pula). Relatórios mostram "Caderno" no lugar do cupom.
+- Sem "desfazer" ainda: apagar um lote errado é manual. Testes: `tests/test_vendas_caderno.py`.
+
 # Handoff de 02/12/2026: hero 3D impossível de ignorar (branch `cursor/hero-3d-protagonista-849c`)
 
 - No ar, a landing do #204 servia o Three.js, mas `cena.js` recusava a cena com `prefers-reduced-motion`, `saveData`, `deviceMemory <= 2` ou `hardwareConcurrency <= 2`. No Mac do dono (e no celular, se o sistema pede menos movimento) só aparecia a foto. Quando a cena rodava, era um terminal pequeno, com giro de poucos graus.

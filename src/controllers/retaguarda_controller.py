@@ -76,6 +76,9 @@ def _inteiro(valor, nome: str) -> int:
     return valor
 
 
+LIMITE_VENDAS_CADERNO = 300            # por comando; a nuvem divide planilhas maiores
+
+
 class RetaguardaController:
     def __init__(self, banco, operador_id: int | None = None):
         self.banco = banco
@@ -235,6 +238,7 @@ class RetaguardaController:
             return anterior
         tipo = str(comando.get("tipo") or "")
         dados = comando.get("dados") if isinstance(comando.get("dados"), dict) else {}
+        self._comando_id = ident                     # vendas do caderno: o mesmo comando nunca lança duas vezes
         situacao, detalhe, novo_id = "aplicado", "", None
         self.ultimo_detalhe = ""
         try:
@@ -278,7 +282,94 @@ class RetaguardaController:
             return self._criar_combo(dados)
         if tipo == "impressora.ajustar":
             return self._ajustar_impressora(dados)
+        if tipo == "vendas.caderno":
+            return self._vendas_caderno(dados)
         raise ErroNegocio("Este caixa não conhece este tipo de alteração. Atualize o programa da loja.")
+
+    def _vendas_caderno(self, dados: dict) -> int:
+        """Vendas anotadas no caderno antes do sistema, subidas em planilha pela retaguarda. Tudo ou nada: se um
+        produto ou uma forma de pagamento não existir no caixa, recusa o lote inteiro dizendo quais."""
+        import re
+        import unicodedata
+        from uuid import NAMESPACE_URL, uuid5
+        from src.controllers.caixa_controller import CaixaController
+
+        def chave(texto) -> str:
+            texto = unicodedata.normalize("NFKD", str(texto or "")).encode("ascii", "ignore").decode().lower()
+            return re.sub(r"[^a-z0-9]+", " ", texto).strip()
+
+        vendas = dados.get("vendas")
+        if not isinstance(vendas, list) or not 1 <= len(vendas) <= LIMITE_VENDAS_CADERNO:
+            raise ErroNegocio(f"Mande de 1 a {LIMITE_VENDAS_CADERNO} vendas por vez.")
+        por_codigo, por_nome = {}, {}
+        for p in self.banco.todos("SELECT id, codigo, nome, preco_cent FROM produtos"):
+            if p["codigo"]:
+                por_codigo.setdefault(str(p["codigo"]).strip().lower(), dict(p))
+            por_nome.setdefault(chave(p["nome"]), dict(p))
+        formas = [dict(f) for f in self.banco.todos("SELECT id, tipo FROM tipos_pagamento ORDER BY ordem, id")]
+        dinheiro = next((f["id"] for f in formas if "dinheiro" in chave(f["tipo"])), formas[0]["id"] if formas else None)
+
+        def forma(texto) -> int | None:
+            alvo = chave(texto)
+            if not alvo:
+                return dinheiro
+            sinonimos = {"cartao de credito": "credito", "cartao de debito": "debito", "cartao credito": "credito",
+                         "cartao debito": "debito", "especie": "dinheiro"}
+            alvo = sinonimos.get(alvo, alvo)
+            for f in formas:
+                if chave(f["tipo"]) == alvo:
+                    return f["id"]
+            for f in formas:
+                if alvo in chave(f["tipo"]):
+                    return f["id"]
+            return None
+
+        faltas, prontas = [], []
+        for n, venda in enumerate(vendas, start=1):
+            if not isinstance(venda, dict):
+                raise ErroNegocio(f"Venda {n} inválida.")
+            rotulo = f"venda {venda.get('numero') or n} de {venda.get('data') or '?'}"
+            data = str(venda.get("data") or "")
+            hora = str(venda.get("hora") or "12:00")[:5]
+            if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", data) or not re.fullmatch(r"\d{2}:\d{2}", hora):
+                faltas.append(f"{rotulo}: data ou hora inválida")
+                continue
+            tipo_pag = forma(venda.get("pagamento"))
+            if tipo_pag is None:
+                faltas.append(f"{rotulo}: forma de pagamento '{venda.get('pagamento')}' não existe no caixa")
+            itens = []
+            for item in venda.get("itens") or []:
+                if not isinstance(item, dict):
+                    continue
+                produto = por_codigo.get(str(item.get("codigo") or "").strip().lower()) or por_nome.get(chave(item.get("produto")))
+                if produto is None:
+                    faltas.append(f"{rotulo}: produto '{item.get('produto') or item.get('codigo')}' não está cadastrado")
+                    continue
+                preco = item.get("preco_cent")
+                preco = produto["preco_cent"] if preco is None or preco == "" else preco
+                try:
+                    itens.append({"produto_id": produto["id"], "quantidade": float(item.get("quantidade") or 1),
+                                  "preco_cent": int(preco)})
+                except (TypeError, ValueError):
+                    faltas.append(f"{rotulo}: quantidade ou preço inválido")
+            if not itens:
+                faltas.append(f"{rotulo}: sem produtos")
+            prontas.append((venda, f"{data} {hora}:00", itens, tipo_pag))
+        if faltas:
+            mais = f" (e mais {len(faltas) - 5})" if len(faltas) > 5 else ""
+            raise ErroNegocio("Nada foi lançado. Corrija: " + "; ".join(faltas[:5]) + mais + ".")
+        caixa = CaixaController(self.banco, self.banco._operador_auditoria)
+        lancadas = total = 0
+        with self.banco.transacao():
+            for i, (venda, momento, itens, tipo_pag) in enumerate(prontas):
+                uuid = str(uuid5(NAMESPACE_URL, f"willpdv:caderno:{getattr(self, '_comando_id', 0)}:{i}"))
+                novo = caixa.registrar_venda_caderno(momento, itens, tipo_pag, str(venda.get("numero") or "")[:20], uuid)
+                if novo:
+                    lancadas += 1
+                    total += self.banco.valor("SELECT total_cent FROM vendas WHERE id = ?", (novo,), 0)
+        self.banco.log("vendas_caderno", f"{lancadas} vendas do caderno ({fmt.fmt_brl(total)})")
+        self.ultimo_detalhe = f"{lancadas} vendas do caderno lançadas, {fmt.fmt_brl(total)} no total."
+        return lancadas
 
     def _ajustar_impressora(self, dados: dict) -> int:
         """Tamanho do cupom pela retaguarda (papel e letra) no caixa principal; com `testar`, imprime a página de teste."""

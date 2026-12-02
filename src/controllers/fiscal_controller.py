@@ -96,6 +96,7 @@ class FiscalController:
         novas = self.banco.todos(
             """SELECT v.id, v.uuid FROM vendas v LEFT JOIN nfce_notas n ON n.venda_id = v.id
                 WHERE v.status = 'fechada' AND v.fechada_em >= ? AND v.total_cent > 0 AND n.id IS NULL
+                  AND COALESCE(v.origem, '') <> 'caderno'
                 ORDER BY v.id LIMIT 200""", (desde,))
         for venda in novas:
             self.banco.inserir("nfce_notas", {"venda_id": venda["id"], "ref": venda["uuid"], "ambiente": ambiente,
