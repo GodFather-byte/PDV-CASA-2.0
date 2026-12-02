@@ -2,7 +2,10 @@
 
 Páginas: `/`, `/site`, `/site/`, `/site/termos`, `/site/privacidade` e os retornos
 do checkout (`/site/obrigado`, `/site/pagamento-pendente`, `/site/pagamento-falhou`).
-O CSS fica em `/site/estilo.css`. Também publica `/robots.txt` e `/sitemap.xml`.
+O CSS fica em `/site/estilo.css`. A cena 3D (`/site/cena.js`, que só então
+busca `/site/cena-webgl.js`) e o scroll (`/site/movimento.js`) são arquivos
+da própria origem: o CSP não deixa script, fonte nem conexão de fora.
+Também publica `/robots.txt` e `/sitemap.xml`.
 Não monta arquivo estático na raiz, para não encobrir `/v1`, `/porteiro`,
 `/cardapio`, `/painel` e `/central`.
 
@@ -93,6 +96,10 @@ def _preco_html(cent: int, prefixo: str, periodo: str) -> str:
     miudo = f'<small class="prefixo">{html.escape(prefixo)}</small> ' if prefixo else ""
     sufixo = f"<small>/{html.escape(periodo)}</small>" if periodo else ""
     return f"{miudo}{valor}{sufixo}"
+
+
+def faixa_cidades() -> str:
+    return "".join(f"<li>{html.escape(cidade)}</li>" for cidade in precos.CIDADES)
 
 
 def grade_servicos() -> str:
@@ -212,6 +219,7 @@ def _trocas() -> dict[str, str]:
         "{{url_publica}}": html.escape(url_publica().rstrip("/"), quote=True),
         "{{json_ld}}": json_ld(),
         "{{grade_servicos}}": grade_servicos(),
+        "{{cidades_faixa}}": faixa_cidades(),
         "{{adega_mensal}}": adega,
         "{{adega_anual}}": adega_ano,
         "{{boate_mensal}}": boate,
@@ -426,6 +434,34 @@ def instalar(app: FastAPI) -> None:
     @app.get("/site/checkout.js", include_in_schema=False)
     def site_checkout_js():
         return FileResponse(PASTA / "checkout.js", media_type="text/javascript", headers=cabecalho_html)
+
+    extras = {
+        "cena.js": "text/javascript; charset=utf-8",
+        "cena-webgl.js": "text/javascript; charset=utf-8",
+        "movimento.js": "text/javascript; charset=utf-8",
+        "vendor/gsap.min.js": "text/javascript; charset=utf-8",
+        "vendor/ScrollTrigger.min.js": "text/javascript; charset=utf-8",
+        "vendor/lenis.min.js": "text/javascript; charset=utf-8",
+        "fontes/instrument-sans-400.woff2": "font/woff2",
+        "fontes/instrument-sans-500.woff2": "font/woff2",
+        "fontes/instrument-sans-600.woff2": "font/woff2",
+        "fontes/instrument-serif-400.woff2": "font/woff2",
+        "fontes/instrument-serif-italic.woff2": "font/woff2",
+    }
+
+    def arquivo_site(relativo: str) -> Path:
+        raiz = PASTA.resolve()
+        caminho = (raiz / relativo).resolve()
+        if raiz not in caminho.parents or not caminho.is_file():
+            raise RuntimeError("Arquivo do site ausente.")
+        return caminho
+
+    for relativo, tipo in extras.items():
+        def entregar(relativo: str = relativo, tipo: str = tipo):
+            return FileResponse(arquivo_site(relativo), media_type=tipo, headers=cabecalho_css)
+
+        entregar.__name__ = "site_extra_" + relativo.replace("/", "_").replace(".", "_").replace("-", "_")
+        app.add_api_route("/site/" + relativo, entregar, methods=["GET"], include_in_schema=False)
 
     @app.get("/site/obrigado", include_in_schema=False)
     @app.get("/site/obrigado/", include_in_schema=False)

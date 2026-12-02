@@ -191,6 +191,35 @@ class TesteSite(unittest.TestCase):
         with mock.patch.dict(os.environ, {site.VAR_WHATSAPP: "abc"}):
             self.assertEqual(site.numero_whatsapp(), site_precos.WHATSAPP_PADRAO)
 
+    def test_landing_carrega_cena_local_e_a_foto_de_reserva(self):
+        with _sem_whatsapp_no_ambiente():
+            texto = self.http.get("/").text
+        self.assertIn('id="hero-canvas"', texto)
+        self.assertIn('class="foto-balcao"', texto)
+        self.assertIn("Terminal de caixa no balcão de madeira de um bistrô.", texto)
+        self.assertIn('src="/site/cena.js"', texto)
+        self.assertIn('src="/site/movimento.js"', texto)
+        self.assertIn('src="/site/teste.js"', texto)
+        self.assertIn('src="/site/checkout.js"', texto)
+        self.assertIn("prefers-reduced-motion", self.http.get("/site/estilo.css").text)
+        for proibido in ("fonts.googleapis.com", "fonts.gstatic.com", "cdn.jsdelivr.net",
+                         "unpkg.com", "cdnjs.cloudflare.com", "googletagmanager", "google-analytics"):
+            self.assertNotIn(proibido, texto)
+        for caminho, tipo in (
+                ("/site/cena.js", "javascript"),
+                ("/site/cena-webgl.js", "javascript"),
+                ("/site/movimento.js", "javascript"),
+                ("/site/vendor/gsap.min.js", "javascript"),
+                ("/site/vendor/ScrollTrigger.min.js", "javascript"),
+                ("/site/vendor/lenis.min.js", "javascript"),
+                ("/site/fontes/instrument-serif-400.woff2", "font/woff2"),
+                ("/site/fontes/instrument-sans-400.woff2", "font/woff2")):
+            resposta = self.http.get(caminho)
+            self.assertEqual(resposta.status_code, 200, caminho)
+            self.assertIn(tipo, resposta.headers["content-type"])
+        for caminho in ("/site/cena.js", "/site/cena-webgl.js", "/site/movimento.js"):
+            self.assertNotIn("fonts.googleapis.com", self.http.get(caminho).text)
+
     def test_css_e_as_rotas_antigas_continuam(self):
         css = self.http.get("/site/estilo.css")
         self.assertEqual(css.status_code, 200)
@@ -279,7 +308,9 @@ class TesteSite(unittest.TestCase):
             self.assertEqual(
                 volta.headers["location"],
                 "https://willpdv.com.br/site/obrigado?payment_id=42&collection_id=99&status=approved")
-            for caminho in ("/site/estilo.css", "/site/balcao.webp", "/site/teste.js", "/site/checkout.js"):
+            for caminho in ("/site/estilo.css", "/site/balcao.webp", "/site/teste.js", "/site/checkout.js",
+                            "/site/cena.js", "/site/cena-webgl.js", "/site/movimento.js",
+                            "/site/vendor/gsap.min.js", "/site/fontes/instrument-sans-400.woff2"):
                 self.assertEqual(antigo.get(caminho, follow_redirects=False).status_code, 200, caminho)
             for caminho in ("/health", "/v1/saude"):
                 self.assertEqual(antigo.get(caminho, follow_redirects=False).json(), {"status": "ok"})

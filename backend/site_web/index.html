@@ -14,11 +14,15 @@
   <meta property="og:site_name" content="WillPDV">
   <meta property="og:image" content="{{url_publica}}/site/balcao.webp">
   <meta property="og:image:alt" content="Terminal de caixa no balcão de um bistrô.">
-  <meta name="theme-color" content="#102322">
+  <meta name="theme-color" content="#07110e">
+  <link rel="preload" href="/site/fontes/instrument-serif-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/site/fontes/instrument-serif-italic.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/site/fontes/instrument-sans-400.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/site/estilo.css">
   <script type="application/ld+json">{{json_ld}}</script>
 </head>
-<body>
+<body class="vitrine">
+  <a class="pular" href="#inicio">Pular para o conteúdo</a>
   <header class="topo">
     <a class="marca" href="#inicio"><span class="logo" aria-hidden="true">W</span>WillPDV</a>
     <nav aria-label="Seções">
@@ -30,284 +34,321 @@
     <a class="botao pequeno" href="#teste">Testar grátis</a>
   </header>
 
-  <main id="inicio">
-    <section class="hero">
+  <main id="inicio" tabindex="-1">
+    <section class="hero" aria-labelledby="hero-titulo">
       <div class="hero-texto">
         <p class="selo">Sistema de caixa para Windows</p>
-        <h1>O caixa da sua casa, <em>mesmo sem internet.</em></h1>
+        <h1 id="hero-titulo">O caixa da sua casa, <em>mesmo sem internet.</em></h1>
         <p class="lead">Cuide das vendas, do estoque e do fechamento no balcão. Acompanhe o movimento da loja pelo celular.</p>
+        <ul class="hero-fatos">
+          <li>A partir de {{adega_mensal}} por mês</li>
+          <li>{{meses_gratis}} meses grátis no anual</li>
+          <li>Instalação grátis</li>
+        </ul>
         <div class="acoes">
           <a class="botao" href="#teste">Testar por {{dias_teste}} dias <span aria-hidden="true">→</span></a>
           <a class="zap" href="{{zap_contato}}">Falar no WhatsApp</a>
         </div>
       </div>
-      <img class="foto-balcao" src="/site/balcao.webp" alt="Terminal de caixa no balcão de madeira de um bistrô." width="1024" height="1280" fetchpriority="high">
-    </section>
-
-    <section id="edicoes">
-      <h2>Um caixa para cada tipo de negócio</h2>
-      <div class="troca-periodo" role="group" aria-label="Período do plano">
-        <button type="button" class="ativo" aria-pressed="true" data-periodo="mensal">Mensal</button>
-        <button type="button" aria-pressed="false" data-periodo="anual">Anual <span class="selo-gratis">2 meses grátis</span></button>
-      </div>
-      <div class="edicoes cinco">
-        <article class="cartao boate">
-          <span class="icone" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></span>
-          <p class="olho">Boate e bar</p>
-          <h3>WillPDV</h3>
-          <p>Casa com mesas, comandas e portaria. O cardápio no celular é só consulta: o pedido é feito no caixa. Não há pedido online.</p>
-          <div class="precos-plano">
-            <p class="preco preco-mes">{{boate_mensal}}<small>/mês</small></p>
-            <p class="preco preco-ano">{{boate_anual}}<small>/ano</small> <span class="selo-gratis">2 meses grátis</span></p>
-            <p class="linha-ano"><span class="selo-gratis">2 meses grátis</span><span>{{boate_anual}} no ano</span></p>
-            <p class="linha-mes">ou {{boate_mensal}} por mês</p>
-          </div>
-          <a class="botao" href="{{download_willpdv}}">Baixar instalador</a>
-          {{compra_boate}}
-        </article>
-        <article class="cartao adega">
-          <span class="icone" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 22h8M12 15v7M7 2h10l-1 7a4 4 0 0 1-8 0z"/></svg></span>
-          <p class="olho">Adega</p>
-          <h3>Will Adega</h3>
-          <p>Pedido online pelo cardápio QR, entrega ou retirada na loja, e o pedido cai no caixa. Gelada, casco e quantidade fracionada quando o produto tem.</p>
-          <div class="precos-plano">
-            <p class="preco preco-mes">{{adega_mensal}}<small>/mês</small></p>
-            <p class="preco preco-ano">{{adega_anual}}<small>/ano</small> <span class="selo-gratis">2 meses grátis</span></p>
-            <p class="linha-ano"><span class="selo-gratis">2 meses grátis</span><span>{{adega_anual}} no ano</span></p>
-            <p class="linha-mes">ou {{adega_mensal}} por mês</p>
-          </div>
-          <a class="botao" href="{{download_willadega}}">Baixar instalador</a>
-          {{compra_adega}}
-        </article>
-        <article class="cartao restaurante">
-          <span class="icone" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 2v8a3 3 0 0 0 6 0V2M7 2v20M17 2c-2 2-3 5-3 8h3v12"/></svg></span>
-          <p class="olho">Restaurante, pizzaria e lanchonete</p>
-          <h3>Will Restaurante</h3>
-          <p>Mesas, cozinha e cardápio digital. Pedido online com entrega e retirada caindo direto no caixa, delivery com taxa por bairro.</p>
-          <div class="precos-plano">
-            <p class="preco preco-mes">{{restaurante_mensal}}<small>/mês</small></p>
-            <p class="preco preco-ano">{{restaurante_anual}}<small>/ano</small> <span class="selo-gratis">2 meses grátis</span></p>
-            <p class="linha-ano"><span class="selo-gratis">2 meses grátis</span><span>{{restaurante_anual}} no ano</span></p>
-            <p class="linha-mes">ou {{restaurante_mensal}} por mês</p>
-          </div>
-          <a class="botao" href="{{download_willrestaurante}}">Baixar instalador</a>
-          {{compra_restaurante}}
-        </article>
-        <article class="cartao variedades">
-          <span class="icone" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4zM3 6h18M16 10a4 4 0 0 1-8 0"/></svg></span>
-          <p class="olho">Eletrônicos, utilidades e presentes</p>
-          <h3>Will Variedades</h3>
-          <p>Para loja de eletrônicos, utilidades e presentes: muitos produtos, código de barras, estoque e venda rápida no balcão.</p>
-          <div class="precos-plano">
-            <p class="preco preco-mes">{{variedades_mensal}}<small>/mês</small></p>
-            <p class="preco preco-ano">{{variedades_anual}}<small>/ano</small> <span class="selo-gratis">2 meses grátis</span></p>
-            <p class="linha-ano"><span class="selo-gratis">2 meses grátis</span><span>{{variedades_anual}} no ano</span></p>
-            <p class="linha-mes">ou {{variedades_mensal}} por mês</p>
-          </div>
-          <a class="botao" href="{{download_willvariedades}}">Baixar instalador</a>
-          {{compra_variedades}}
-        </article>
-        <article class="cartao hotel">
-          <span class="icone" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2 4v16M2 8h18a2 2 0 0 1 2 2v10M2 17h20M6 8v9"/></svg></span>
-          <p class="olho">Hotel e pousada</p>
-          <h3>Will Hotel</h3>
-          <p>Feito para hotéis e pousadas. Acompanhe a hospedagem e os quartos, lance o consumo do frigobar e do restaurante na conta do hóspede e feche o caixa com os relatórios do movimento.</p>
-          <div class="precos-plano">
-            <p class="preco preco-mes">{{hotel_mensal}}<small>/mês</small></p>
-            <p class="preco preco-ano">{{hotel_anual}}<small>/ano</small> <span class="selo-gratis">2 meses grátis</span></p>
-            <p class="linha-ano"><span class="selo-gratis">2 meses grátis</span><span>{{hotel_anual}} no ano</span></p>
-            <p class="linha-mes">ou {{hotel_mensal}} por mês</p>
-          </div>
-          <a class="botao" href="{{download_willhotel}}">Baixar instalador</a>
-          {{compra_hotel}}
-        </article>
+      <div class="palco">
+        <canvas id="hero-canvas" aria-hidden="true"></canvas>
+        <img class="foto-balcao" src="/site/balcao.webp" alt="Terminal de caixa no balcão de madeira de um bistrô." width="1024" height="1280" fetchpriority="high" decoding="async">
       </div>
     </section>
 
-    <section id="recursos">
-      <p class="olho">No balcão</p>
-      <h2>O que o caixa faz</h2>
-      <ul class="grade recursos">
-        <li><span class="icone" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M7 22h10M12 18v4"/></svg></span><strong>Balcão, mesa e comanda</strong><span>Lançamento rápido, pagamento e fechamento do turno.</span></li>
-        <li><span class="icone" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 8 12 3 3 8v8l9 5 9-5zM3 8l9 5 9-5M12 13v8"/></svg></span><strong>Estoque e impressora</strong><span>Baixa na venda, gaveta e cupom na térmica.</span></li>
-        <li><span class="icone" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2 2l20 20M8.5 16.5a5 5 0 0 1 7 0M2 8.8a15 15 0 0 1 4.2-2.7M22 8.8a15 15 0 0 0-7.6-3.7M5 12.6a10 10 0 0 1 3.5-2.2M12 20h.01"/></svg></span><strong>Sem internet na venda</strong><span>O caixa vende offline. A nuvem entra no painel, no cardápio e na atualização.</span></li>
-        <li><span class="icone" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5z"/><path d="m9 12 2 2 4-4"/></svg></span><strong>Licença da loja</strong><span>Cada casa com a própria licença, no programa certo para o negócio.</span></li>
-      </ul>
-    </section>
+    <div class="faixa" aria-label="Cidades atendidas">
+      <ul class="faixa-lista">{{cidades_faixa}}</ul>
+    </div>
 
-    <section id="celular" class="duas">
-      <div>
-        <p class="olho">Longe da loja</p>
-        <h2>Dono e porteiro no celular</h2>
-        <p class="lead">Sem instalar aplicativo: abre no navegador do celular.</p>
-      </div>
-      <div class="edicoes">
-        <article class="cartao">
-          <h3>Painel do dono</h3>
-          <p>Vendas do dia, caixa, estoque baixo e o movimento da casa, em tempo real.</p>
-        </article>
-        <article class="cartao">
-          <h3>Porteiro</h3>
-          <p>Na porta, o celular consulta a comanda: liberada ou devendo. Na rede da casa ou pelo 4G.</p>
-        </article>
-        <article class="cartao">
-          <h3>Atualização automática</h3>
-          <p>O Windows busca a versão nova, confere a assinatura e instala quando não há venda aberta. Os dados ficam no computador.</p>
-        </article>
-      </div>
-    </section>
+    <div class="miolo">
+      <section class="sinais" aria-label="O que acompanha o plano">
+        <ul>
+          <li><strong>Instalação grátis</strong><span>Alguém vai até a casa, instala o caixa e deixa a primeira venda saindo.</span></li>
+          <li><strong>{{dias_teste}} dias de teste</strong><span>Sem cartão. O cupom desse período é não fiscal. Os dados ficam no computador da loja.</span></li>
+          <li><strong>{{meses_gratis}} meses grátis</strong><span>No anual você usa 12 meses e paga {{meses_cobrados}}. No mensal não há fidelidade.</span></li>
+          <li><strong>Venda sem internet</strong><span>O caixa vende, imprime e fecha o turno sem rede. A nuvem entra quando ela volta.</span></li>
+        </ul>
+      </section>
 
-    <section id="planos">
-      <h2>Preço simples, sem fidelidade</h2>
-      <p class="lead">Teste grátis de {{dias_teste}} dias. No plano anual, {{meses_gratis}} meses saem grátis: você paga {{meses_cobrados}}.</p>
-      <div class="troca-periodo" role="group" aria-label="Período do plano">
-        <button type="button" class="ativo" aria-pressed="true" data-periodo="mensal">Mensal</button>
-        <button type="button" aria-pressed="false" data-periodo="anual">Anual <span class="selo-gratis">2 meses grátis</span></button>
-      </div>
-      <div class="edicoes cinco">
-        <article class="cartao boate">
-          <h3>WillPDV · boate e bar</h3>
-          <p>Mesas, comandas e portaria. O cardápio no celular é só consulta.</p>
-          <div class="precos-plano">
-            <p class="preco preco-mes">{{boate_mensal}}<small>/mês</small></p>
-            <p class="preco preco-ano">{{boate_anual}}<small>/ano</small> <span class="selo-gratis">2 meses grátis</span></p>
-            <p class="linha-ano"><span class="selo-gratis">2 meses grátis</span><span>{{boate_anual}} no ano</span></p>
-            <p class="linha-mes">ou {{boate_mensal}} por mês</p>
-          </div>
-          {{compra_boate}}
-          <a class="zap" href="{{zap_boate}}">Assinar</a>
-        </article>
-        <article class="cartao adega">
-          <h3>Will Adega</h3>
-          <p>Adega, depósito e conveniência, com pedido online pelo cardápio.</p>
-          <div class="precos-plano">
-            <p class="preco preco-mes">{{adega_mensal}}<small>/mês</small></p>
-            <p class="preco preco-ano">{{adega_anual}}<small>/ano</small> <span class="selo-gratis">2 meses grátis</span></p>
-            <p class="linha-ano"><span class="selo-gratis">2 meses grátis</span><span>{{adega_anual}} no ano</span></p>
-            <p class="linha-mes">ou {{adega_mensal}} por mês</p>
-          </div>
-          {{compra_adega}}
-          <a class="zap" href="{{zap_adega}}">Assinar</a>
-        </article>
-        <article class="cartao restaurante">
-          <h3>Will Restaurante</h3>
-          <p>Restaurante, pizzaria e lanchonete, com mesas, cozinha e cardápio.</p>
-          <div class="precos-plano">
-            <p class="preco preco-mes">{{restaurante_mensal}}<small>/mês</small></p>
-            <p class="preco preco-ano">{{restaurante_anual}}<small>/ano</small> <span class="selo-gratis">2 meses grátis</span></p>
-            <p class="linha-ano"><span class="selo-gratis">2 meses grátis</span><span>{{restaurante_anual}} no ano</span></p>
-            <p class="linha-mes">ou {{restaurante_mensal}} por mês</p>
-          </div>
-          {{compra_restaurante}}
-          <a class="zap" href="{{zap_restaurante}}">Assinar</a>
-        </article>
-        <article class="cartao variedades">
-          <h3>Will Variedades</h3>
-          <p>Eletrônicos, utilidades e presentes, com código de barras e venda no balcão.</p>
-          <div class="precos-plano">
-            <p class="preco preco-mes">{{variedades_mensal}}<small>/mês</small></p>
-            <p class="preco preco-ano">{{variedades_anual}}<small>/ano</small> <span class="selo-gratis">2 meses grátis</span></p>
-            <p class="linha-ano"><span class="selo-gratis">2 meses grátis</span><span>{{variedades_anual}} no ano</span></p>
-            <p class="linha-mes">ou {{variedades_mensal}} por mês</p>
-          </div>
-          {{compra_variedades}}
-          <a class="zap" href="{{zap_variedades}}">Assinar</a>
-        </article>
-        <article class="cartao hotel">
-          <h3>Will Hotel</h3>
-          <p>Feito para hotéis e pousadas: hospedagem, consumo do hóspede na conta e o caixa da casa.</p>
-          <div class="precos-plano">
-            <p class="preco preco-mes">{{hotel_mensal}}<small>/mês</small></p>
-            <p class="preco preco-ano">{{hotel_anual}}<small>/ano</small> <span class="selo-gratis">2 meses grátis</span></p>
-            <p class="linha-ano"><span class="selo-gratis">2 meses grátis</span><span>{{hotel_anual}} no ano</span></p>
-            <p class="linha-mes">ou {{hotel_mensal}} por mês</p>
-          </div>
-          {{compra_hotel}}
-          <a class="zap" href="{{zap_hotel}}">Assinar</a>
-        </article>
-      </div>
-      <p class="miudo">Assinar agora paga com Pix ou cartão. No anual, o cartão pode ser em até 10 vezes. Se o pagamento online não estiver disponível, esse botão abre o WhatsApp. Assinar continua abrindo o WhatsApp. A instalação na loja é grátis: alguém vai até a casa, instala o caixa e deixa a primeira venda saindo. <a href="{{zap_instalacao}}">Pedir instalação</a></p>
-    </section>
-
-    <section id="teste" class="duas">
-      <div>
-        <p class="olho">Sem cartão</p>
-        <h2>Teste grátis de {{dias_teste}} dias</h2>
-        <p class="lead">Preencha e receba na hora o instalador, o código que configura o caixa e a senha do painel do dono.</p>
-      </div>
-      <div>
-        <form id="form-teste" class="form-teste cartao" novalidate>
-          <label>Programa
-            <select name="edicao">
-              <option value="willadega">Will Adega (adega, depósito, conveniência)</option>
-              <option value="willrestaurante">Will Restaurante (restaurante, pizzaria, lanchonete)</option>
-              <option value="willvariedades">Will Variedades (eletrônicos, utilidades e presentes)</option>
-              <option value="willhotel">Will Hotel (hotel e pousada)</option>
-              <option value="willpdv">WillPDV (boate e bar)</option>
-            </select>
-          </label>
-          <label>Nome da loja <input name="nome_loja" required minlength="3" maxlength="80" autocomplete="organization"></label>
-          <label>Seu nome <input name="responsavel" required minlength="3" maxlength="80" autocomplete="name"></label>
-          <label>WhatsApp com DDD <input name="whatsapp" required inputmode="tel" autocomplete="tel" placeholder="11 91234-5678"></label>
-          <label>Cidade <input name="cidade" maxlength="60" autocomplete="address-level2"></label>
-          <label class="isca" aria-hidden="true">Não preencha <input name="site" tabindex="-1" autocomplete="off"></label>
-          <label class="aceite"><input type="checkbox" name="aceite" required> Entendi: o teste dura {{dias_teste}} dias, o cupom é não fiscal e meus dados ficam no computador da loja.</label>
-          <button class="botao" type="submit">Criar meu teste</button>
-          <p id="teste-aviso" class="miudo" role="status"></p>
-          <p class="consentimento">Ao enviar, você concorda com os <a href="/site/termos">Termos de Uso</a> e a <a href="/site/privacidade">Política de Privacidade</a>.</p>
-        </form>
-        <div id="teste-pronto" class="cartao" hidden>
-          <h3>Pronto! Seu teste vai até <span data-campo="validade"></span>.</h3>
-          <ol>
-            <li>Baixe e instale o programa no computador do caixa: <a data-campo="instalador" class="botao">Baixar o <span data-campo="programa"></span></a></li>
-            <li>Abra o programa, clique em "Ativar licença ou instalar loja" e cole o código abaixo (ou leia o QR):
-              <textarea data-campo="codigo_instalacao" rows="3" readonly></textarea>
-              <button type="button" class="fantasma" id="copiar-codigo">Copiar código</button>
-              <div data-campo="qr_instalacao" class="qr"></div></li>
-            <li>No celular, o painel do dono: <a data-campo="painel"></a> · loja <strong data-campo="loja"></strong> · senha <strong data-campo="senha_painel"></strong>
-              <br><span class="miudo">Anote a senha: ela aparece só agora.</span></li>
-          </ol>
-          <a class="zap" data-campo="zap_ajuda">Quero ajuda para instalar</a>
+      <section id="edicoes">
+        <p class="olho">Cinco edições</p>
+        <h2>Um caixa para cada tipo de negócio</h2>
+        <div class="troca-periodo" role="group" aria-label="Período do plano">
+          <button type="button" class="ativo" aria-pressed="true" data-periodo="mensal">Mensal</button>
+          <button type="button" aria-pressed="false" data-periodo="anual">Anual <span class="selo-gratis">2 meses grátis</span></button>
         </div>
+        <div class="edicoes cinco">
+          <article class="cartao boate">
+            <span class="icone" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></span>
+            <p class="olho">Boate e bar</p>
+            <h3>WillPDV</h3>
+            <p>Casa com mesas, comandas e portaria. O cardápio no celular é só consulta: o pedido é feito no caixa. Não há pedido online.</p>
+            <div class="precos-plano">
+              <p class="preco preco-mes">{{boate_mensal}}<small>/mês</small></p>
+              <p class="preco preco-ano">{{boate_anual}}<small>/ano</small> <span class="selo-gratis">2 meses grátis</span></p>
+              <p class="linha-ano"><span class="selo-gratis">2 meses grátis</span><span>{{boate_anual}} no ano</span></p>
+              <p class="linha-mes">ou {{boate_mensal}} por mês</p>
+            </div>
+            <a class="botao contorno" href="{{download_willpdv}}">Baixar instalador</a>
+            {{compra_boate}}
+          </article>
+          <article class="cartao adega">
+            <span class="icone" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 22h8M12 15v7M7 2h10l-1 7a4 4 0 0 1-8 0z"/></svg></span>
+            <p class="olho">Adega</p>
+            <h3>Will Adega</h3>
+            <p>Pedido online pelo cardápio QR, entrega ou retirada na loja, e o pedido cai no caixa. Gelada, casco e quantidade fracionada quando o produto tem.</p>
+            <div class="precos-plano">
+              <p class="preco preco-mes">{{adega_mensal}}<small>/mês</small></p>
+              <p class="preco preco-ano">{{adega_anual}}<small>/ano</small> <span class="selo-gratis">2 meses grátis</span></p>
+              <p class="linha-ano"><span class="selo-gratis">2 meses grátis</span><span>{{adega_anual}} no ano</span></p>
+              <p class="linha-mes">ou {{adega_mensal}} por mês</p>
+            </div>
+            <a class="botao contorno" href="{{download_willadega}}">Baixar instalador</a>
+            {{compra_adega}}
+          </article>
+          <article class="cartao restaurante">
+            <span class="icone" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 2v8a3 3 0 0 0 6 0V2M7 2v20M17 2c-2 2-3 5-3 8h3v12"/></svg></span>
+            <p class="olho">Restaurante, pizzaria e lanchonete</p>
+            <h3>Will Restaurante</h3>
+            <p>Mesas, cozinha e cardápio digital. Pedido online com entrega e retirada caindo direto no caixa, delivery com taxa por bairro.</p>
+            <div class="precos-plano">
+              <p class="preco preco-mes">{{restaurante_mensal}}<small>/mês</small></p>
+              <p class="preco preco-ano">{{restaurante_anual}}<small>/ano</small> <span class="selo-gratis">2 meses grátis</span></p>
+              <p class="linha-ano"><span class="selo-gratis">2 meses grátis</span><span>{{restaurante_anual}} no ano</span></p>
+              <p class="linha-mes">ou {{restaurante_mensal}} por mês</p>
+            </div>
+            <a class="botao contorno" href="{{download_willrestaurante}}">Baixar instalador</a>
+            {{compra_restaurante}}
+          </article>
+          <article class="cartao variedades">
+            <span class="icone" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4zM3 6h18M16 10a4 4 0 0 1-8 0"/></svg></span>
+            <p class="olho">Eletrônicos, utilidades e presentes</p>
+            <h3>Will Variedades</h3>
+            <p>Para loja de eletrônicos, utilidades e presentes: muitos produtos, código de barras, estoque e venda rápida no balcão.</p>
+            <div class="precos-plano">
+              <p class="preco preco-mes">{{variedades_mensal}}<small>/mês</small></p>
+              <p class="preco preco-ano">{{variedades_anual}}<small>/ano</small> <span class="selo-gratis">2 meses grátis</span></p>
+              <p class="linha-ano"><span class="selo-gratis">2 meses grátis</span><span>{{variedades_anual}} no ano</span></p>
+              <p class="linha-mes">ou {{variedades_mensal}} por mês</p>
+            </div>
+            <a class="botao contorno" href="{{download_willvariedades}}">Baixar instalador</a>
+            {{compra_variedades}}
+          </article>
+          <article class="cartao hotel">
+            <span class="icone" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2 4v16M2 8h18a2 2 0 0 1 2 2v10M2 17h20M6 8v9"/></svg></span>
+            <p class="olho">Hotel e pousada</p>
+            <h3>Will Hotel</h3>
+            <p>Feito para hotéis e pousadas. Acompanhe a hospedagem e os quartos, lance o consumo do frigobar e do restaurante na conta do hóspede e feche o caixa com os relatórios do movimento.</p>
+            <div class="precos-plano">
+              <p class="preco preco-mes">{{hotel_mensal}}<small>/mês</small></p>
+              <p class="preco preco-ano">{{hotel_anual}}<small>/ano</small> <span class="selo-gratis">2 meses grátis</span></p>
+              <p class="linha-ano"><span class="selo-gratis">2 meses grátis</span><span>{{hotel_anual}} no ano</span></p>
+              <p class="linha-mes">ou {{hotel_mensal}} por mês</p>
+            </div>
+            <a class="botao contorno" href="{{download_willhotel}}">Baixar instalador</a>
+            {{compra_hotel}}
+          </article>
+        </div>
+      </section>
+
+      <section id="recursos">
+        <p class="olho">No balcão</p>
+        <h2>O que o caixa faz</h2>
+        <ul class="grade recursos">
+          <li><span class="icone" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M7 22h10M12 18v4"/></svg></span><strong>Balcão, mesa e comanda</strong><span>Lançamento rápido, pagamento e fechamento do turno.</span></li>
+          <li><span class="icone" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 8 12 3 3 8v8l9 5 9-5zM3 8l9 5 9-5M12 13v8"/></svg></span><strong>Estoque e impressora</strong><span>Baixa na venda, gaveta e cupom na térmica.</span></li>
+          <li><span class="icone" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2 2l20 20M8.5 16.5a5 5 0 0 1 7 0M2 8.8a15 15 0 0 1 4.2-2.7M22 8.8a15 15 0 0 0-7.6-3.7M5 12.6a10 10 0 0 1 3.5-2.2M12 20h.01"/></svg></span><strong>Sem internet na venda</strong><span>O caixa vende offline. A nuvem entra no painel, no cardápio e na atualização.</span></li>
+          <li><span class="icone" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5z"/><path d="m9 12 2 2 4-4"/></svg></span><strong>Licença da loja</strong><span>Cada casa com a própria licença, no programa certo para o negócio.</span></li>
+        </ul>
+      </section>
+
+      <section id="celular" class="duas">
+        <div>
+          <p class="olho">Longe da loja</p>
+          <h2>Dono e porteiro no celular</h2>
+          <p class="lead">Sem instalar aplicativo: abre no navegador do celular.</p>
+        </div>
+        <div class="edicoes">
+          <article class="cartao">
+            <h3>Painel do dono</h3>
+            <p>Vendas do dia, caixa, estoque baixo e o movimento da casa, em tempo real.</p>
+          </article>
+          <article class="cartao">
+            <h3>Porteiro</h3>
+            <p>Na porta, o celular consulta a comanda: liberada ou devendo. Na rede da casa ou pelo 4G.</p>
+          </article>
+          <article class="cartao">
+            <h3>Atualização automática</h3>
+            <p>O Windows busca a versão nova, confere a assinatura e instala quando não há venda aberta. Os dados ficam no computador.</p>
+          </article>
+        </div>
+      </section>
+
+      <section id="planos">
+        <p class="olho">Preço publicado</p>
+        <h2>Preço simples, sem fidelidade</h2>
+        <p class="lead">Teste grátis de {{dias_teste}} dias. No plano anual, {{meses_gratis}} meses saem grátis: você paga {{meses_cobrados}}.</p>
+        <div class="troca-periodo" role="group" aria-label="Período do plano">
+          <button type="button" class="ativo" aria-pressed="true" data-periodo="mensal">Mensal</button>
+          <button type="button" aria-pressed="false" data-periodo="anual">Anual <span class="selo-gratis">2 meses grátis</span></button>
+        </div>
+        <div class="edicoes cinco">
+          <article class="cartao boate">
+            <h3>WillPDV · boate e bar</h3>
+            <p>Mesas, comandas e portaria. O cardápio no celular é só consulta.</p>
+            <div class="precos-plano">
+              <p class="preco preco-mes">{{boate_mensal}}<small>/mês</small></p>
+              <p class="preco preco-ano">{{boate_anual}}<small>/ano</small> <span class="selo-gratis">2 meses grátis</span></p>
+              <p class="linha-ano"><span class="selo-gratis">2 meses grátis</span><span>{{boate_anual}} no ano</span></p>
+              <p class="linha-mes">ou {{boate_mensal}} por mês</p>
+            </div>
+            {{compra_boate}}
+            <a class="zap" href="{{zap_boate}}">Assinar</a>
+          </article>
+          <article class="cartao adega">
+            <h3>Will Adega</h3>
+            <p>Adega, depósito e conveniência, com pedido online pelo cardápio.</p>
+            <div class="precos-plano">
+              <p class="preco preco-mes">{{adega_mensal}}<small>/mês</small></p>
+              <p class="preco preco-ano">{{adega_anual}}<small>/ano</small> <span class="selo-gratis">2 meses grátis</span></p>
+              <p class="linha-ano"><span class="selo-gratis">2 meses grátis</span><span>{{adega_anual}} no ano</span></p>
+              <p class="linha-mes">ou {{adega_mensal}} por mês</p>
+            </div>
+            {{compra_adega}}
+            <a class="zap" href="{{zap_adega}}">Assinar</a>
+          </article>
+          <article class="cartao restaurante">
+            <h3>Will Restaurante</h3>
+            <p>Restaurante, pizzaria e lanchonete, com mesas, cozinha e cardápio.</p>
+            <div class="precos-plano">
+              <p class="preco preco-mes">{{restaurante_mensal}}<small>/mês</small></p>
+              <p class="preco preco-ano">{{restaurante_anual}}<small>/ano</small> <span class="selo-gratis">2 meses grátis</span></p>
+              <p class="linha-ano"><span class="selo-gratis">2 meses grátis</span><span>{{restaurante_anual}} no ano</span></p>
+              <p class="linha-mes">ou {{restaurante_mensal}} por mês</p>
+            </div>
+            {{compra_restaurante}}
+            <a class="zap" href="{{zap_restaurante}}">Assinar</a>
+          </article>
+          <article class="cartao variedades">
+            <h3>Will Variedades</h3>
+            <p>Eletrônicos, utilidades e presentes, com código de barras e venda no balcão.</p>
+            <div class="precos-plano">
+              <p class="preco preco-mes">{{variedades_mensal}}<small>/mês</small></p>
+              <p class="preco preco-ano">{{variedades_anual}}<small>/ano</small> <span class="selo-gratis">2 meses grátis</span></p>
+              <p class="linha-ano"><span class="selo-gratis">2 meses grátis</span><span>{{variedades_anual}} no ano</span></p>
+              <p class="linha-mes">ou {{variedades_mensal}} por mês</p>
+            </div>
+            {{compra_variedades}}
+            <a class="zap" href="{{zap_variedades}}">Assinar</a>
+          </article>
+          <article class="cartao hotel">
+            <h3>Will Hotel</h3>
+            <p>Feito para hotéis e pousadas: hospedagem, consumo do hóspede na conta e o caixa da casa.</p>
+            <div class="precos-plano">
+              <p class="preco preco-mes">{{hotel_mensal}}<small>/mês</small></p>
+              <p class="preco preco-ano">{{hotel_anual}}<small>/ano</small> <span class="selo-gratis">2 meses grátis</span></p>
+              <p class="linha-ano"><span class="selo-gratis">2 meses grátis</span><span>{{hotel_anual}} no ano</span></p>
+              <p class="linha-mes">ou {{hotel_mensal}} por mês</p>
+            </div>
+            {{compra_hotel}}
+            <a class="zap" href="{{zap_hotel}}">Assinar</a>
+          </article>
+        </div>
+        <p class="miudo">Assinar agora paga com Pix ou cartão. No anual, o cartão pode ser em até 10 vezes. Se o pagamento online não estiver disponível, esse botão abre o WhatsApp. Assinar continua abrindo o WhatsApp. A instalação na loja é grátis: alguém vai até a casa, instala o caixa e deixa a primeira venda saindo. <a href="{{zap_instalacao}}">Pedir instalação</a></p>
+      </section>
+
+      <section id="teste" class="duas">
+        <div>
+          <p class="olho">Sem cartão</p>
+          <h2>Teste grátis de {{dias_teste}} dias</h2>
+          <p class="lead">Preencha e receba na hora o instalador, o código que configura o caixa e a senha do painel do dono.</p>
+        </div>
+        <div>
+          <form id="form-teste" class="form-teste cartao" novalidate>
+            <label>Programa
+              <select name="edicao">
+                <option value="willadega">Will Adega (adega, depósito, conveniência)</option>
+                <option value="willrestaurante">Will Restaurante (restaurante, pizzaria, lanchonete)</option>
+                <option value="willvariedades">Will Variedades (eletrônicos, utilidades e presentes)</option>
+                <option value="willhotel">Will Hotel (hotel e pousada)</option>
+                <option value="willpdv">WillPDV (boate e bar)</option>
+              </select>
+            </label>
+            <label>Nome da loja <input name="nome_loja" required minlength="3" maxlength="80" autocomplete="organization"></label>
+            <label>Seu nome <input name="responsavel" required minlength="3" maxlength="80" autocomplete="name"></label>
+            <label>WhatsApp com DDD <input name="whatsapp" required inputmode="tel" autocomplete="tel" placeholder="11 91234-5678"></label>
+            <label>Cidade <input name="cidade" maxlength="60" autocomplete="address-level2"></label>
+            <label class="isca" aria-hidden="true">Não preencha <input name="site" tabindex="-1" autocomplete="off"></label>
+            <label class="aceite"><input type="checkbox" name="aceite" required> Entendi: o teste dura {{dias_teste}} dias, o cupom é não fiscal e meus dados ficam no computador da loja.</label>
+            <button class="botao" type="submit">Criar meu teste</button>
+            <p id="teste-aviso" class="miudo" role="status"></p>
+            <p class="consentimento">Ao enviar, você concorda com os <a href="/site/termos">Termos de Uso</a> e a <a href="/site/privacidade">Política de Privacidade</a>.</p>
+          </form>
+          <div id="teste-pronto" class="cartao" hidden data-lenis-prevent>
+            <h3>Pronto! Seu teste vai até <span data-campo="validade"></span>.</h3>
+            <ol>
+              <li>Baixe e instale o programa no computador do caixa: <a data-campo="instalador" class="botao">Baixar o <span data-campo="programa"></span></a></li>
+              <li>Abra o programa, clique em "Ativar licença ou instalar loja" e cole o código abaixo (ou leia o QR):
+                <textarea data-campo="codigo_instalacao" rows="3" readonly></textarea>
+                <button type="button" class="fantasma" id="copiar-codigo">Copiar código</button>
+                <div data-campo="qr_instalacao" class="qr"></div></li>
+              <li>No celular, o painel do dono: <a data-campo="painel"></a> · loja <strong data-campo="loja"></strong> · senha <strong data-campo="senha_painel"></strong>
+                <br><span class="miudo">Anote a senha: ela aparece só agora.</span></li>
+            </ol>
+            <a class="zap" data-campo="zap_ajuda">Quero ajuda para instalar</a>
+          </div>
+        </div>
+      </section>
+
+      <section id="servicos">
+        <span id="sob-medida"></span>
+        <p class="olho">WB SISTEMAS</p>
+        <h2>Serviços</h2>
+        <p class="lead">Além do caixa, estes serviços começam pelos valores abaixo. Cada botão abre o WhatsApp.</p>
+        <ul class="grade servicos">
+          {{grade_servicos}}
+        </ul>
+      </section>
+
+      <section id="faq">
+        <p class="olho">Dúvidas</p>
+        <h2>Perguntas frequentes</h2>
+        <details>
+          <summary>A venda para se a internet cair?</summary>
+          <p>Não. O caixa vende, imprime e fecha o turno sem rede. O painel, o cardápio e a atualização usam a internet quando ela volta.</p>
+        </details>
+        <details>
+          <summary>Qual programa é o meu?</summary>
+          <p>Boate e bar: WillPDV. Adega, depósito e conveniência: Will Adega. Restaurante, pizzaria e lanchonete: Will Restaurante. Loja de eletrônicos, utilidades e presentes: Will Variedades. Hotel e pousada: Will Hotel.</p>
+        </details>
+        <details>
+          <summary>A boate recebe pedido pelo celular?</summary>
+          <p>Não. No WillPDV o cardápio é só consulta. Pedido online, entrega e retirada são do Will Adega e do Will Restaurante.</p>
+        </details>
+        <details>
+          <summary>Onde ficam as vendas?</summary>
+          <p>No computador da loja. Atualizar ou reinstalar o programa não apaga o banco.</p>
+        </details>
+        <details>
+          <summary>Vocês fazem só o caixa?</summary>
+          <p>Não. Também fazemos software sob medida, site, bot e atendimento com IA, automações, delivery, WhatsApp Business, logo e currículo. Os valores estão em Serviços. Chame no WhatsApp e diga o que você precisa.</p>
+        </details>
+        <details>
+          <summary>Como pago?</summary>
+          <p>No botão Assinar agora: Pix ou cartão. No plano anual, o cartão pode ser em até 10 vezes. A instalação é grátis. O número do cartão é digitado no Mercado Pago, não aqui. Se preferir, chame no WhatsApp {{telefone}}.</p>
+        </details>
+      </section>
+    </div>
+
+    <section class="fecho">
+      <p class="olho">WillPDV — Willyan Neres, Osasco-SP</p>
+      <h2>O caixa da casa, pronto para a primeira venda.</h2>
+      <p class="lead">Teste grátis de {{dias_teste}} dias, sem cartão. A instalação na loja é grátis.</p>
+      <div class="acoes">
+        <a class="botao" href="#teste">Testar por {{dias_teste}} dias <span aria-hidden="true">→</span></a>
+        <a class="zap" href="{{zap_contato}}">Falar no WhatsApp</a>
       </div>
-    </section>
-
-    <section id="servicos">
-      <span id="sob-medida"></span>
-      <p class="olho">WB SISTEMAS</p>
-      <h2>Serviços</h2>
-      <p class="lead">Além do caixa, estes serviços começam pelos valores abaixo. Cada botão abre o WhatsApp.</p>
-      <ul class="grade servicos">
-        {{grade_servicos}}
-      </ul>
-    </section>
-
-    <section id="faq">
-      <h2>Perguntas frequentes</h2>
-      <details>
-        <summary>A venda para se a internet cair?</summary>
-        <p>Não. O caixa vende, imprime e fecha o turno sem rede. O painel, o cardápio e a atualização usam a internet quando ela volta.</p>
-      </details>
-      <details>
-        <summary>Qual programa é o meu?</summary>
-        <p>Boate e bar: WillPDV. Adega, depósito e conveniência: Will Adega. Restaurante, pizzaria e lanchonete: Will Restaurante. Loja de eletrônicos, utilidades e presentes: Will Variedades. Hotel e pousada: Will Hotel.</p>
-      </details>
-      <details>
-        <summary>A boate recebe pedido pelo celular?</summary>
-        <p>Não. No WillPDV o cardápio é só consulta. Pedido online, entrega e retirada são do Will Adega e do Will Restaurante.</p>
-      </details>
-      <details>
-        <summary>Onde ficam as vendas?</summary>
-        <p>No computador da loja. Atualizar ou reinstalar o programa não apaga o banco.</p>
-      </details>
-      <details>
-        <summary>Vocês fazem só o caixa?</summary>
-        <p>Não. Também fazemos software sob medida, site, bot e atendimento com IA, automações, delivery, WhatsApp Business, logo e currículo. Os valores estão em Serviços. Chame no WhatsApp e diga o que você precisa.</p>
-      </details>
-      <details>
-        <summary>Como pago?</summary>
-        <p>No botão Assinar agora: Pix ou cartão. No plano anual, o cartão pode ser em até 10 vezes. A instalação é grátis. O número do cartão é digitado no Mercado Pago, não aqui. Se preferir, chame no WhatsApp {{telefone}}.</p>
-      </details>
+      <p class="miudo telefone">{{telefone}}</p>
     </section>
   </main>
 
@@ -324,7 +365,7 @@
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.04 2C6.58 2 2.15 6.4 2.15 11.83c0 1.74.46 3.44 1.34 4.94L2 22l5.39-1.41a10 10 0 0 0 4.65 1.18h.01c5.46 0 9.89-4.4 9.89-9.83C21.94 6.4 17.5 2 12.04 2zm5.76 14.15c-.24.68-1.4 1.25-1.94 1.33-.5.07-1.12.1-1.81-.11-.42-.13-.95-.3-1.64-.6-2.88-1.25-4.76-4.15-4.9-4.34-.14-.2-1.16-1.54-1.16-2.94s.73-2.08 1-2.37c.24-.28.64-.41 1.02-.41h.73c.23 0 .55-.09.86.65.32.77 1.08 2.64 1.18 2.83.1.2.16.42.03.68-.13.26-.2.42-.39.65-.2.22-.41.5-.59.67-.2.2-.4.4-.17.77.23.38 1.03 1.7 2.21 2.75 1.52 1.35 2.8 1.77 3.2 1.97.39.2.62.17.85-.1.23-.26.98-1.14 1.24-1.53.26-.39.52-.32.86-.19.35.13 2.2 1.04 2.58 1.23.38.19.63.28.72.44.1.16.1.94-.14 1.62z"/></svg>
     <span>WhatsApp</span>
   </a>
-  <dialog id="checkout" class="checkout" aria-labelledby="checkout-titulo">
+  <dialog id="checkout" class="checkout" aria-labelledby="checkout-titulo" data-lenis-prevent>
     <form id="form-checkout" class="form-teste" method="post" action="#checkout">
       <h2 id="checkout-titulo">Assinar</h2>
       <p class="preco" id="checkout-preco"></p>
@@ -343,5 +384,7 @@
   </dialog>
   <script src="/site/teste.js" defer></script>
   <script src="/site/checkout.js" defer></script>
+  <script src="/site/cena.js" defer></script>
+  <script src="/site/movimento.js" defer></script>
 </body>
 </html>
