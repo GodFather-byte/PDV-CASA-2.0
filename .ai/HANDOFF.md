@@ -1,4 +1,4 @@
-# Handoff de 02/12/2026: caixa mais leve e vigia de travamento (branch `caixa-leve-vigia-travamento`)
+# Handoff de 02/12/2026: versão 1.14.37, caixa mais leve e vigia de travamento (branch `caixa-leve-vigia-travamento`)
 
 - Queixa do dono: às vezes o caixa trava nos produtos e é preciso fechar e abrir de novo. Os erros da nuvem não mostram
   nada: travamento não vira exceção. Por isso a primeira peça é o vigia.
