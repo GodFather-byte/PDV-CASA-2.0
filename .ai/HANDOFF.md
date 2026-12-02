@@ -1,3 +1,9 @@
+# Handoff de 02/12/2026: busca de rascunho com --paginate (branch `corrige-busca-rascunho`)
+
+- Os workflows de instalador procuravam o rascunho em `releases?per_page=100` do willpdv-downloads; com mais de 100
+  publicações o rascunho novo ficava fora da 1ª página e a 1.14.39 falhou com "rascunho não encontrado". Agora toda
+  busca usa `gh api --paginate`. Teste em `tests/test_apps_desktop.py` (TesteBuscaDeRascunhos).
+
 # Handoff de 02/12/2026: Copiloto (IA) na central, retaguarda, painel do dono e caixa (branch `copiloto`)
 
 - Nuvem: `backend/copiloto.py`. Conversa com ferramentas (Claude via API; modelo `COPILOTO_MODELO`, padrão Haiku).

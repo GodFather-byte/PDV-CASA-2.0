@@ -51,3 +51,16 @@ class TesteAppsDesktop(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TesteBuscaDeRascunhos(unittest.TestCase):
+    def test_busca_de_publicacao_percorre_todas_as_paginas(self):
+        """Com mais de 100 publicações no repositório de downloads, o rascunho novo saía da primeira página e a
+        publicação falhava com "rascunho não encontrado"."""
+        import re
+        from pathlib import Path
+        pasta = Path(__file__).resolve().parents[1] / ".github" / "workflows"
+        for arquivo in pasta.glob("*.yml"):
+            texto = arquivo.read_text(encoding="utf-8")
+            for linha in re.findall(r".*/releases\?per_page=100.*", texto):
+                self.assertIn("--paginate", linha, f"{arquivo.name}: {linha.strip()}")
