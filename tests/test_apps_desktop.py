@@ -64,3 +64,6 @@ class TesteBuscaDeRascunhos(unittest.TestCase):
             texto = arquivo.read_text(encoding="utf-8")
             for linha in re.findall(r".*/releases\?per_page=100.*", texto):
                 self.assertIn("--paginate", linha, f"{arquivo.name}: {linha.strip()}")
+            # A lista REST deixou de trazer os rascunhos: quem busca o rascunho também pergunta pelo GraphQL.
+            for linha in re.findall(r"id=\$\(.*select\(\.tag_name == env\.TAG\).*", texto):
+                self.assertIn("gh api graphql", linha, f"{arquivo.name}: {linha.strip()}")
