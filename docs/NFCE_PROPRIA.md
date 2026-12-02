@@ -89,5 +89,5 @@ banco:
 
 - **IBS/CBS:** só CST 000 (tributação integral), 400 e 410. Redução de alíquota (200 etc.), diferimento e
   monofásico ainda não.
-- **Primeiro teste real em homologação.** Se aparecer erro de SSL, é preciso incluir a cadeia de certificados
-  ICP-Brasil para conferir o servidor da SEFAZ.
+- **Primeiro teste real em homologação** (DeliciOz): a cadeia ICP-Brasil já vai no programa
+  (`src/fiscal/sefaz/cadeia_icp.py`, atualizar com o ACcompactado.zip do ITI quando sair raiz nova).

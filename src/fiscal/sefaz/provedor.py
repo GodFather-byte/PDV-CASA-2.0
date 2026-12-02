@@ -50,7 +50,8 @@ class EmissaoPropria:
     # ------------------------------------------------------------ configuração
     def certificado(self) -> Certificado:
         if self._certificado is None:
-            caminho = (self.banco.cfg("nfce_certificado_arquivo") or "").strip()
+            # "Copiar como caminho" do Windows põe aspas em volta: tira para achar o arquivo.
+            caminho = (self.banco.cfg("nfce_certificado_arquivo") or "").strip().strip('"').strip()
             if not caminho or not Path(caminho).is_file():
                 raise ErroCertificado("Certificado A1 não encontrado (Configurações > Integrações > NFC-e).")
             self._certificado = Certificado.do_arquivo(caminho, self.banco.cfg("nfce_certificado_senha") or "")

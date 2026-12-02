@@ -246,6 +246,10 @@ class TestCliente(unittest.TestCase):
         self.assertIn('action="http://www.portalfiscal.inf.br/nfe/wsdl/NFeAutorizacao4/nfeAutorizacaoLote"',
                       kw["headers"]["Content-Type"])
         self.assertEqual(len(kw["cert"]), 2)
+        # O servidor da SEFAZ é conferido com a cadeia ICP-Brasil (além das autoridades do certifi).
+        cadeia = Path(kw["verify"]).read_text(encoding="utf-8")
+        self.assertIn("Autoridade Certificadora Raiz Brasileira v10", cadeia)
+        self.assertGreater(cadeia.count("BEGIN CERTIFICATE"), 150)
         envi = etree.fromstring(kw["data"]).find(f".//{{{NS}}}enviNFe")
         self.assertTrue(esquema("enviNFe_v4.00.xsd").validate(envi), esquema("enviNFe_v4.00.xsd").error_log)
         proc = etree.fromstring(cliente.nfe_proc(self.nfe, ret.xml_protocolo))
@@ -485,7 +489,7 @@ class TestEmissaoPropriaNaFila(BaseNfce):
         self.assertEqual(fiscal.provedor(), "propria")
         caminho = Path(self.pasta) / "loja.pfx"
         caminho.write_bytes(certificado_teste())
-        self.banco.cfg_set("nfce_certificado_arquivo", str(caminho))
+        self.banco.cfg_set("nfce_certificado_arquivo", f'"{caminho}"')     # "Copiar como caminho" do Windows
         self.banco.cfg_set("nfce_certificado_senha", "1234")
         self.banco.cfg_set("nfce_cod_municipio", "")
         with self.assertRaisesRegex(ErroNegocio, "código do município"):

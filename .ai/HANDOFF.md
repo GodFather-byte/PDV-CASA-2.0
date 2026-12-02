@@ -1,3 +1,12 @@
+# Handoff de 02/12/2026: NFC-e própria confia na cadeia ICP-Brasil (branch `nfce-cadeia-icp`)
+
+- Primeiro teste real (DeliciOz, homologação): certificado abriu, "Testar SEFAZ" deu SSLError (servidor da SEFAZ-SP
+  é ICP-Brasil, fora do certifi). `src/fiscal/sefaz/cadeia_icp.py` traz 184 certificados (raízes v5–v12 e ACs, só os
+  que sobem por assinatura até uma raiz; fonte ITI ACcompactado.zip). `cliente.cadeia_confiavel()` junta certifi +
+  ICP num .pem na pasta temporária e vai em `verify=`.
+- Caminho do .pfx aceita aspas ("Copiar como caminho"); senha do certificado e tokens (`tipo == "segredo"`) ficam
+  ocultos na tela de configurações.
+
 # Handoff de 02/12/2026: busca de rascunho com --paginate (branch `corrige-busca-rascunho`)
 
 - Os workflows de instalador procuravam o rascunho em `releases?per_page=100` do willpdv-downloads; com mais de 100
