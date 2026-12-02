@@ -207,7 +207,7 @@ jobs:
           DESTINO: ${{ vars.DOWNLOADS_REPO || github.repository }}
           TAG: rascunho-willpdv-${{ github.sha }}
         run: |
-          $antigo = gh api "repos/$env:DESTINO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | .id'
+          $antigo = gh api --paginate "repos/$env:DESTINO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | .id'
           foreach ($id in @($antigo | Where-Object { $_ })) { gh api -X DELETE "repos/$env:DESTINO/releases/$id" | Out-Null }
           $arquivos = @((Get-ChildItem instalador\saida\WillPDV-Setup-*.exe).FullName) + @((Resolve-Path WillPDV-Portatil.zip).Path)
           gh release create $env:TAG --repo $env:DESTINO --draft --title "Rascunho WillPDV $env:GITHUB_SHA" `
@@ -470,7 +470,7 @@ jobs:
           DESTINO: ${{ vars.DOWNLOADS_REPO || github.repository }}
           TAG: rascunho-willadega-${{ github.sha }}
         run: |
-          $antigo = gh api "repos/$env:DESTINO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | .id'
+          $antigo = gh api --paginate "repos/$env:DESTINO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | .id'
           foreach ($id in @($antigo | Where-Object { $_ })) { gh api -X DELETE "repos/$env:DESTINO/releases/$id" | Out-Null }
           $arquivos = @((Get-ChildItem instalador\saida\WillAdega-Setup-*.exe).FullName) + @((Resolve-Path WillAdega-Portatil.zip).Path)
           gh release create $env:TAG --repo $env:DESTINO --draft --title "Rascunho Will Adega $env:GITHUB_SHA" `
@@ -524,7 +524,7 @@ jobs:
           TAG: rascunho-willpdv-${{ github.sha }}
           PASTA: publicar
         run: |
-          id=$(gh api "repos/$DESTINO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | .id' | head -1)
+          id=$(gh api --paginate "repos/$DESTINO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | .id' | head -1)
           [ -n "$id" ] || { echo "Rascunho $TAG não encontrado: o build não entregou o instalador."; exit 1; }
           mkdir -p "$PASTA"
           gh api "repos/$DESTINO/releases/$id/assets" --jq '.[] | "\(.id) \(.name)"' | while read -r aid nome; do
@@ -541,7 +541,7 @@ jobs:
           DESTINO: ${{ vars.DOWNLOADS_REPO || github.repository }}
           TAG: rascunho-willpdv-${{ github.sha }}
         run: |
-          for id in $(gh api "repos/$DESTINO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | .id'); do
+          for id in $(gh api --paginate "repos/$DESTINO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | .id'); do
             gh api -X DELETE "repos/$DESTINO/releases/$id"
           done
 
@@ -568,7 +568,7 @@ jobs:
           TAG: rascunho-willpdv-${{ github.sha }}
           PASTA: publicar
         run: |
-          id=$(gh api "repos/$DESTINO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | .id' | head -1)
+          id=$(gh api --paginate "repos/$DESTINO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | .id' | head -1)
           [ -n "$id" ] || { echo "Rascunho $TAG não encontrado: o build não entregou o instalador."; exit 1; }
           mkdir -p "$PASTA"
           gh api "repos/$DESTINO/releases/$id/assets" --jq '.[] | "\(.id) \(.name)"' | while read -r aid nome; do
@@ -616,7 +616,7 @@ jobs:
           TAG: rascunho-willadega-${{ github.sha }}
           PASTA: publicar
         run: |
-          id=$(gh api "repos/$DESTINO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | .id' | head -1)
+          id=$(gh api --paginate "repos/$DESTINO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | .id' | head -1)
           [ -n "$id" ] || { echo "Rascunho $TAG não encontrado: o build não entregou o instalador."; exit 1; }
           mkdir -p "$PASTA"
           gh api "repos/$DESTINO/releases/$id/assets" --jq '.[] | "\(.id) \(.name)"' | while read -r aid nome; do
@@ -680,7 +680,7 @@ jobs:
         run: |
           for TAG in "rascunho-willpdv-$GITHUB_SHA" "rascunho-willadega-$GITHUB_SHA"; do
             export TAG
-            for id in $(gh api "repos/$DESTINO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | .id'); do
+            for id in $(gh api --paginate "repos/$DESTINO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | .id'); do
               gh api -X DELETE "repos/$DESTINO/releases/$id"
             done
           done

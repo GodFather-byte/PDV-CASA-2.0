@@ -86,7 +86,7 @@ jobs:
           DESTINO: ${{ vars.DOWNLOADS_REPO || github.repository }}
           TAG: rascunho-willvariedades-${{ github.sha }}
         run: |
-          $antigo = gh api "repos/$env:DESTINO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | .id'
+          $antigo = gh api --paginate "repos/$env:DESTINO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | .id'
           foreach ($id in @($antigo | Where-Object { $_ })) { gh api -X DELETE "repos/$env:DESTINO/releases/$id" | Out-Null }
           $arquivos = @((Get-ChildItem instalador\saida\WillVariedades-Setup-*.exe).FullName) + @((Resolve-Path instalador\saida\WillVariedades-Portatil.zip).Path)
           gh release create $env:TAG --repo $env:DESTINO --draft --title "Rascunho Will Variedades $env:GITHUB_SHA" `
@@ -118,7 +118,7 @@ jobs:
           TAG: rascunho-willvariedades-${{ github.sha }}
           PASTA: release
         run: |
-          id=$(gh api "repos/$DESTINO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | .id' | head -1)
+          id=$(gh api --paginate "repos/$DESTINO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | .id' | head -1)
           [ -n "$id" ] || { echo "Rascunho $TAG não encontrado: o build não entregou o instalador."; exit 1; }
           mkdir -p "$PASTA"
           gh api "repos/$DESTINO/releases/$id/assets" --jq '.[] | "\(.id) \(.name)"' | while read -r aid nome; do
@@ -178,7 +178,7 @@ jobs:
         run: |
           for TAG in "rascunho-willvariedades-$GITHUB_SHA"; do
             export TAG
-            for id in $(gh api "repos/$DESTINO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | .id'); do
+            for id in $(gh api --paginate "repos/$DESTINO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | .id'); do
               gh api -X DELETE "repos/$DESTINO/releases/$id"
             done
           done
