@@ -369,6 +369,12 @@ class JanelaPrincipal(QMainWindow):
         cabecalho.addWidget(tema.texto("Visão geral", "titulo_painel"), 1)
         self.data_painel = tema.texto("", "suave", quebra=False)
         cabecalho.addWidget(self.data_painel)
+        self.btn_copiloto = QPushButton("✦ Copiloto")         # IA da loja: consulta e propõe; nada grava sem Confirmar
+        self.btn_copiloto.setObjectName("primario")
+        self.btn_copiloto.setToolTip("Converse com o copiloto da loja: vendas, estoque, preços e cadastro de produtos.")
+        self.btn_copiloto.setAccessibleName("Abrir o copiloto da loja")
+        self.btn_copiloto.clicked.connect(self.abrir_copiloto)
+        cabecalho.addWidget(self.btn_copiloto)
         conteudo.addLayout(cabecalho)
         self.recado_nuvem = tema.texto("", "aviso")      # recado do fornecedor (manutenção, aviso): some ao vencer
         self.recado_nuvem.setObjectName("recado_nuvem")
@@ -1009,6 +1015,10 @@ class JanelaPrincipal(QMainWindow):
         janela = JanelaContagem(self.ctx, self)
         janela.exec()
         return janela
+
+    def abrir_copiloto(self):
+        from src.ui_qt.copiloto import JanelaCopiloto
+        return self._unica("copiloto", lambda: JanelaCopiloto(self.ctx, self))
 
     def abrir_whatsapp(self):
         return self.abrir_configuracoes()

@@ -1,0 +1,682 @@
+"""Copiloto: a IA que conversa com o dono, o caixa e o fornecedor e mexe na loja pela retaguarda.
+
+- Ele consulta o que a nuvem já tem da loja (espelho da retaguarda, vendas do painel, caixas) e responde em português.
+- Ele não grava nada sozinho: as alterações viram propostas assinadas. A tela mostra cada uma com "Confirmar"; só a
+  confirmação vira comando da retaguarda, que o caixa aplica como qualquer outra alteração feita de longe.
+- Fica de fora de propósito o que mexe com dinheiro e fisco no balcão: vender, cancelar, turno, sangria e NFC-e.
+- Custo: cada pergunta conta um uso na cota de IA da loja (central do fornecedor). O uso do fornecedor na central
+  conta numa cota própria, "CENTRAL".
+- A chave da Anthropic fica só na nuvem (ANTHROPIC_API_KEY). O modelo é COPILOTO_MODELO (padrão: o mais barato).
+"""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import os
+import re
+import unicodedata
+from datetime import date, datetime, timedelta
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+
+from pathlib import Path
+
+from fastapi import APIRouter, Body, Depends, FastAPI, HTTPException
+from fastapi.staticfiles import StaticFiles
+from sqlalchemy.orm import Session
+
+from backend import ia
+from backend.database import get_db
+
+PASTA_WEB = Path(__file__).resolve().parent / "copiloto_web"
+MODELO_PADRAO = "claude-haiku-5-5"
+CHAVE_CENTRAL = "CENTRAL"
+MAX_MENSAGENS = 24
+MAX_TEXTO = 4000
+MAX_RODADAS = 8
+MAX_ALTERACOES = 60
+TIPOS_PERMITIDOS = ("cadastro.salvar", "estoque.movimento", "produtos.importar")
+CAMPOS_PRODUTO = {"nome": str, "preco_cent": int, "custo_medio_cent": int, "preco_gelada_cent": int,
+                  "estoque_minimo": float, "cbarra": str, "ativo": int, "controla_estoque": int}
+TIPOS_ESTOQUE = ("entrada", "saida", "contagem", "quebra", "descarte")
+
+
+# ------------------------------------------------------------------ utilidades
+def _norm(texto) -> str:
+    t = unicodedata.normalize("NFKD", str(texto or "")).encode("ascii", "ignore").decode().lower()
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", t).split())
+
+
+def reais(cent) -> str:
+    try:
+        cent = int(cent or 0)
+    except (TypeError, ValueError):
+        cent = 0
+    sinal = "-" if cent < 0 else ""
+    inteiro, resto = divmod(abs(cent), 100)
+    return f"{sinal}R$ {inteiro:,}".replace(",", ".") + f",{resto:02d}"
+
+
+def _qtd(valor) -> str:
+    try:
+        n = float(valor or 0)
+    except (TypeError, ValueError):
+        n = 0.0
+    return (f"{n:.4f}".rstrip("0").rstrip(".") or "0").replace(".", ",")
+
+
+def _segredo() -> bytes:
+    base = os.environ.get("COPILOTO_SEGREDO") or os.environ.get("PDV_API_TOKEN") or "copiloto-sem-segredo"
+    return hashlib.sha256(("copiloto:" + base).encode("utf-8")).digest()
+
+
+def assinar(chave_loja: str, comandos: list) -> str:
+    corpo = json.dumps({"loja": chave_loja, "comandos": comandos}, ensure_ascii=False, sort_keys=True,
+                       separators=(",", ":"))
+    return hmac.new(_segredo(), corpo.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+# ------------------------------------------------------------------ o que o copiloto lê da loja
+class Loja:
+    """O que a nuvem sabe de uma loja, lido sob demanda pelas ferramentas."""
+
+    def __init__(self, db: Session, chave: str, nome: str):
+        self.db, self.chave, self.nome = db, chave, nome
+        self._produtos = None
+
+    def produtos(self) -> list[dict]:
+        if self._produtos is None:
+            from backend.retaguarda import secao
+            dados, _ = secao(self.db, self.chave, "cadastro:produtos")
+            if not dados:
+                self._produtos = []
+            else:
+                campos = dados.get("campos") or []
+                self._produtos = [dict(zip(campos, l)) for l in dados.get("linhas") or []]
+        return self._produtos
+
+    def produto(self, ident) -> dict | None:
+        return next((p for p in self.produtos() if p.get("id") == ident), None)
+
+
+def _produto_publico(p: dict) -> dict:
+    return {"id": p.get("id"), "codigo": p.get("codigo"), "nome": p.get("nome"), "preco": reais(p.get("preco_cent")),
+            "preco_cent": p.get("preco_cent"), "custo": reais(p.get("custo_medio_cent")),
+            "estoque": p.get("qt_atual"), "estoque_minimo": p.get("estoque_minimo"),
+            "controla_estoque": bool(p.get("controla_estoque")), "ativo": bool(p.get("ativo", 1)),
+            "codigo_barras": p.get("cbarra") or ""}
+
+
+def buscar_produtos(loja: Loja, termo: str = "", filtro: str = "", limite: int = 25) -> dict:
+    from backend.retaguarda import FILTROS_PRODUTO
+    lista = loja.produtos()
+    if not lista:
+        return {"erro": "A loja ainda não mandou o cadastro de produtos para a nuvem (ligar a retaguarda no caixa)."}
+    if filtro:
+        teste = FILTROS_PRODUTO.get(filtro)
+        if teste is None:
+            return {"erro": "Filtro desconhecido. Use: " + ", ".join(FILTROS_PRODUTO)}
+        lista = [p for p in lista if teste(p)]
+    palavras = _norm(termo).split()
+    if palavras:
+        def nota(p):
+            alvo = _norm(" ".join(str(p.get(c) or "") for c in ("nome", "codigo", "cbarra", "atalho")))
+            return sum(1 for w in palavras if w in alvo)
+        com_nota = [(nota(p), p) for p in lista]
+        maximo = max((n for n, _ in com_nota), default=0)
+        lista = [p for n, p in com_nota if n and n == maximo] if maximo else []
+    limite = max(1, min(int(limite or 25), 80))
+    return {"encontrados": len(lista), "produtos": [_produto_publico(p) for p in lista[:limite]],
+            "mostrando": min(len(lista), limite)}
+
+
+def _dias(de: str, ate: str) -> list[str]:
+    try:
+        ini = date.fromisoformat(de)
+        fim = date.fromisoformat(ate)
+    except (TypeError, ValueError):
+        raise ValueError("Datas no formato AAAA-MM-DD.") from None
+    if fim < ini:
+        ini, fim = fim, ini
+    if (fim - ini).days > 62:
+        raise ValueError("Consulte no máximo 62 dias por vez.")
+    return [(ini + timedelta(days=n)).isoformat() for n in range((fim - ini).days + 1)]
+
+
+def resumo_vendas(loja: Loja, de: str = "", ate: str = "") -> dict:
+    from backend.painel import _vendas_do_dia, resumo_do_dia
+    hoje = date.today().isoformat()
+    try:
+        dias = _dias(de or hoje, ate or de or hoje)
+    except ValueError as e:
+        return {"erro": str(e)}
+    vendas = []
+    for dia in dias:
+        vendas.extend(_vendas_do_dia(loja.db, loja.chave, dia))
+    r = resumo_do_dia(vendas)
+    v = r["vendas"]
+    return {"periodo": f"{dias[0]} a {dias[-1]}", "vendas_fechadas": v["quantidade"],
+            "faturamento": reais(v["faturamento_cent"]), "ticket_medio": reais(v["ticket_medio_cent"]),
+            "descontos": reais(v["desconto_cent"]), "canceladas": v["canceladas"],
+            "canceladas_valor": reais(v["canceladas_cent"]),
+            "formas_pagamento": [{"forma": f["tipo"], "valor": reais(f["valor_cent"])} for f in r["formas"]],
+            "mais_vendidos": [{"produto": p["nome"], "quantidade": _qtd(p["quantidade"]), "valor": reais(p["valor_cent"])}
+                              for p in r["produtos"]],
+            "aviso": "" if vendas else "Nenhuma venda chegou à nuvem nesse período (o painel do dono precisa estar "
+                                       "ligado no caixa para as vendas subirem)."}
+
+
+def situacao_caixas(loja: Loja) -> dict:
+    from backend.painel import _ler_caixas
+    saida = []
+    for linha, dados in _ler_caixas(loja.db, loja.chave):
+        turno = dados.get("caixa") if isinstance(dados.get("caixa"), dict) else None
+        saida.append({"terminal": linha.terminal, "versao": dados.get("versao_programa") or "",
+                      "ultimo_contato": linha.recebido_em, "turno_aberto": bool(turno),
+                      "operador": (turno or {}).get("operador") or ""})
+    return {"caixas": saida} if saida else {"erro": "Nenhum caixa desta loja mandou dados para a nuvem ainda."}
+
+
+def contas_a_pagar(loja: Loja) -> dict:
+    from backend.retaguarda import secao
+    dados, quando = secao(loja.db, loja.chave, "financeiro")
+    contas = [c for c in (dados or {}).get("contas") or [] if not c.get("dt_quitacao")]
+    contas.sort(key=lambda c: str(c.get("dt_vencimento") or "9999"))
+    return {"atualizado_em": quando, "em_aberto": len(contas),
+            "total": reais(sum(int(c.get("valor_cent") or 0) for c in contas)),
+            "contas": [{"descricao": c.get("descricao"), "valor": reais(c.get("valor_cent")),
+                        "vencimento": c.get("dt_vencimento")} for c in contas[:40]],
+            "devedores_caderneta": [{"nome": d.get("nome"), "deve": reais(-int(d.get("saldo_cent") or 0))}
+                                    for d in ((dados or {}).get("devedores") or [])[:40]]}
+
+
+def alteracoes_recentes(loja: Loja) -> dict:
+    from backend.retaguarda import historico
+    itens = historico(loja.db, loja.chave)["comandos"][:20]
+    return {"alteracoes": [{"resumo": c["resumo"], "situacao": c["situacao"], "pedido_em": c["criado_em"],
+                            "detalhe": c["detalhe"]} for c in itens]}
+
+
+# ------------------------------------------------------------------ propostas (o usuário confirma na tela)
+class Propostas:
+    def __init__(self, loja: Loja):
+        self.loja = loja
+        self.itens: list[dict] = []
+
+    def _nova(self, titulo: str, linhas: list[str], comandos: list[dict]) -> dict:
+        proposta = {"id": f"P{len(self.itens) + 1}", "loja": self.loja.chave, "titulo": titulo[:160],
+                    "linhas": [l[:200] for l in linhas][:MAX_ALTERACOES], "comandos": comandos}
+        proposta["assinatura"] = assinar(self.loja.chave, comandos)
+        self.itens.append(proposta)
+        return {"proposta": proposta["id"], "situacao": "aguardando o usuário confirmar na tela",
+                "resumo": linhas[:10]}
+
+    def alterar_produtos(self, alteracoes: list) -> dict:
+        if not isinstance(alteracoes, list) or not alteracoes:
+            return {"erro": "Nenhuma alteração informada."}
+        if len(alteracoes) > MAX_ALTERACOES:
+            return {"erro": f"No máximo {MAX_ALTERACOES} produtos por proposta."}
+        comandos, linhas, erros = [], [], []
+        for alt in alteracoes:
+            if not isinstance(alt, dict):
+                continue
+            p = self.loja.produto(alt.get("produto_id"))
+            if p is None:
+                erros.append(f"produto {alt.get('produto_id')} não existe (busque antes)")
+                continue
+            valores, partes = {}, []
+            for campo, tipo in CAMPOS_PRODUTO.items():
+                if campo not in alt or alt[campo] is None:
+                    continue
+                valor = alt[campo]
+                try:
+                    valor = tipo(valor) if tipo is not str else " ".join(str(valor).split())[:50]
+                except (TypeError, ValueError):
+                    erros.append(f"{p['nome']}: {campo} inválido")
+                    continue
+                if tipo is int and campo.endswith("_cent") and not 0 <= valor <= 100_000_000:
+                    erros.append(f"{p['nome']}: valor fora do limite")
+                    continue
+                if campo == "nome" and not valor:
+                    continue
+                if campo in ("ativo", "controla_estoque"):
+                    valor = 1 if valor else 0
+                valores[campo] = valor
+                antes = p.get(campo)
+                if campo.endswith("_cent"):
+                    partes.append(f"{campo.replace('_cent', '').replace('_medio', '').replace('_', ' ')}: "
+                                  f"{reais(antes)} → {reais(valor)}")
+                elif campo in ("ativo", "controla_estoque"):
+                    partes.append(f"{campo.replace('_', ' ')}: {'sim' if valor else 'não'}")
+                else:
+                    partes.append(f"{campo.replace('_', ' ')}: {antes or '—'} → {valor}")
+            if not valores:
+                continue
+            comandos.append({"tipo": "cadastro.salvar",
+                             "dados": {"entidade": "produtos", "id": p["id"], "valores": valores},
+                             "resumo": f"Copiloto: {p['nome']} ({', '.join(valores)})"[:200]})
+            linhas.append(f"{p['nome']}: " + "; ".join(partes))
+        if not comandos:
+            return {"erro": "Nada para alterar. " + "; ".join(erros[:5])}
+        titulo = "Alterar " + (linhas[0].split(":")[0] if len(linhas) == 1 else f"{len(linhas)} produtos")
+        r = self._nova(titulo, linhas, comandos)
+        if erros:
+            r["ignorados"] = erros[:10]
+        return r
+
+    def ajustar_estoque(self, ajustes: list) -> dict:
+        if not isinstance(ajustes, list) or not ajustes:
+            return {"erro": "Nenhum ajuste informado."}
+        if len(ajustes) > MAX_ALTERACOES:
+            return {"erro": f"No máximo {MAX_ALTERACOES} ajustes por proposta."}
+        comandos, linhas, erros = [], [], []
+        nomes = {"entrada": "entrada de", "saida": "saída de", "contagem": "contagem: fica com",
+                 "quebra": "quebra de", "descarte": "descarte de"}
+        for a in ajustes:
+            if not isinstance(a, dict):
+                continue
+            p = self.loja.produto(a.get("produto_id"))
+            tipo = str(a.get("tipo") or "")
+            try:
+                quantidade = round(float(a.get("quantidade")), 4)
+            except (TypeError, ValueError):
+                quantidade = -1
+            if p is None or tipo not in TIPOS_ESTOQUE or quantidade < 0 or quantidade > 1_000_000 \
+                    or (quantidade == 0 and tipo != "contagem"):
+                erros.append(f"ajuste inválido para o produto {a.get('produto_id')}")
+                continue
+            motivo = " ".join(str(a.get("motivo") or "").split())[:60] or "Ajuste pelo copiloto"
+            comandos.append({"tipo": "estoque.movimento",
+                             "dados": {"produto_id": p["id"], "tipo": tipo, "quantidade": quantidade,
+                                       "descricao": motivo},
+                             "resumo": f"Copiloto: estoque de {p['nome']} ({tipo} {_qtd(quantidade)})"[:200]})
+            linhas.append(f"{p['nome']}: {nomes[tipo]} {_qtd(quantidade)} (hoje {_qtd(p.get('qt_atual'))})")
+        if not comandos:
+            return {"erro": "Nenhum ajuste válido. " + "; ".join(erros[:5])}
+        r = self._nova("Estoque de " + (linhas[0].split(":")[0] if len(linhas) == 1 else f"{len(linhas)} produtos"),
+                       linhas, comandos)
+        if erros:
+            r["ignorados"] = erros[:10]
+        return r
+
+    def cadastrar_produtos(self, produtos: list) -> dict:
+        if not isinstance(produtos, list) or not produtos:
+            return {"erro": "Nenhum produto informado."}
+        if len(produtos) > MAX_ALTERACOES:
+            return {"erro": f"No máximo {MAX_ALTERACOES} produtos por proposta."}
+        limpos = ia.limpar_produtos({"produtos": produtos})
+        existentes = {_norm(p.get("nome")) for p in self.loja.produtos()}
+        repetidos = [p["nome"] for p in limpos if _norm(p["nome"]) in existentes]
+        if repetidos:
+            return {"erro": "Já existe produto com este nome: " + ", ".join(repetidos[:5])
+                            + ". Para mudar preço ou estoque de um produto existente use as outras ferramentas."}
+        if not limpos:
+            return {"erro": "Informe ao menos o nome de cada produto."}
+        sem_preco = [p["nome"] for p in limpos if not p["preco_cent"]]
+        if sem_preco:
+            return {"erro": "Falta o preço de venda de: " + ", ".join(sem_preco[:5]) + ". Pergunte ao usuário."}
+        linhas = [f"{p['nome']}: {reais(p['preco_cent'])}"
+                  + (f", custo {reais(p['custo_cent'])}" if p["custo_cent"] else "")
+                  + (f", estoque inicial {_qtd(p['quantidade'])}" if p["quantidade"] else "")
+                  + (f", grupo {p['grupo']}" if p["grupo"] else "") for p in limpos]
+        comandos = [{"tipo": "produtos.importar",
+                     "dados": {"linhas": ia.linhas_para_importar(limpos), "modo_quantidade": "somar",
+                               "atualizar_existentes": False, "casar_barras": True},
+                     "resumo": f"Copiloto: cadastro de {len(limpos)} produto(s)"}]
+        return self._nova("Cadastrar " + (limpos[0]["nome"] if len(limpos) == 1 else f"{len(limpos)} produtos"),
+                          linhas, comandos)
+
+
+# ------------------------------------------------------------------ ferramentas que o modelo enxerga
+def _ferramentas(central: bool) -> list[dict]:
+    loja = {"loja": {"type": "string", "description": "Chave da loja (veja listar_lojas)."}} if central else {}
+    req = ["loja"] if central else []
+
+    def f(nome, descricao, props=None, obrig=None):
+        return {"name": nome, "description": descricao,
+                "input_schema": {"type": "object", "properties": {**loja, **(props or {})},
+                                 "required": req + (obrig or [])}}
+
+    numero_produto = {"type": "integer", "description": "id do produto (de buscar_produtos)."}
+    lista = [
+        f("buscar_produtos", "Procura produtos da loja por nome, código ou código de barras, ou por filtro. "
+                             "Devolve id, preço, custo e estoque. Use antes de propor qualquer alteração.",
+          {"termo": {"type": "string"},
+           "filtro": {"type": "string", "enum": ["", "estoque_baixo", "sem_estoque", "sem_preco", "abaixo_custo",
+                                                 "sem_ncm", "sem_codigo_barras", "sem_foto"]},
+           "limite": {"type": "integer"}}),
+        f("resumo_vendas", "Vendas fechadas que chegaram à nuvem num período: faturamento, ticket, formas de "
+                           "pagamento e mais vendidos. Datas AAAA-MM-DD; sem datas = hoje. Máximo 62 dias.",
+          {"de": {"type": "string"}, "ate": {"type": "string"}}),
+        f("situacao_caixas", "Caixas da loja: versão do programa, último contato com a nuvem e turno aberto."),
+        f("contas_a_pagar", "Contas a pagar em aberto e quem deve na caderneta."),
+        f("alteracoes_recentes", "Últimas alterações pedidas pela retaguarda/copiloto e se o caixa já aplicou."),
+        f("propor_alterar_produtos", "Prepara a alteração de produtos existentes (preço, custo, nome, estoque "
+                                     "mínimo, código de barras, ativo). Não grava: o usuário confirma na tela. Valores "
+                                     "em centavos inteiros (R$ 5,50 = 550).",
+          {"alteracoes": {"type": "array", "items": {"type": "object", "properties": {
+              "produto_id": numero_produto, "nome": {"type": "string"}, "preco_cent": {"type": "integer"},
+              "custo_medio_cent": {"type": "integer"}, "preco_gelada_cent": {"type": "integer"},
+              "estoque_minimo": {"type": "number"}, "cbarra": {"type": "string"}, "ativo": {"type": "boolean"},
+              "controla_estoque": {"type": "boolean"}}, "required": ["produto_id"]}}}, ["alteracoes"]),
+        f("propor_ajuste_estoque", "Prepara movimentos de estoque: entrada (chegou mercadoria), saida, contagem "
+                                   "(o estoque passa a ser exatamente a quantidade), quebra ou descarte. Não grava: o "
+                                   "usuário confirma na tela.",
+          {"ajustes": {"type": "array", "items": {"type": "object", "properties": {
+              "produto_id": numero_produto, "tipo": {"type": "string", "enum": list(TIPOS_ESTOQUE)},
+              "quantidade": {"type": "number"}, "motivo": {"type": "string"}},
+              "required": ["produto_id", "tipo", "quantidade"]}}}, ["ajustes"]),
+        f("propor_cadastrar_produtos", "Prepara o cadastro de produtos novos (nome completo, preço de venda, custo, "
+                                       "estoque inicial, grupo, unidade, código de barras). Não grava: o usuário "
+                                       "confirma na tela. Centavos inteiros.",
+          {"produtos": {"type": "array", "items": {"type": "object", "properties": {
+              "nome": {"type": "string"}, "preco_cent": {"type": "integer"}, "custo_cent": {"type": "integer"},
+              "quantidade": {"type": "number"}, "grupo": {"type": "string"}, "unidade": {"type": "string"},
+              "codigo_barras": {"type": "string"}}, "required": ["nome", "preco_cent"]}}}, ["produtos"]),
+    ]
+    if central:
+        lista.insert(0, {"name": "listar_lojas", "description": "Todas as lojas do fornecedor: chave, nome, programa, "
+                                                                "licença, versão e último contato dos caixas.",
+                         "input_schema": {"type": "object", "properties": {}}})
+    return lista
+
+
+def _sistema(nome: str, central: bool, origem: str) -> str:
+    hoje = datetime.now().strftime("%Y-%m-%d (%A) %H:%M")
+    quem = {"caixa": "o operador no caixa da loja", "dono": "o dono da loja pelo celular ou computador",
+            "fornecedor": "o fornecedor do sistema (WB Sistemas), dono do WillPDV"}.get(origem, "o usuário")
+    escopo = ("Você atende todas as lojas do fornecedor: use listar_lojas para achar a chave e passe 'loja' em cada "
+              "ferramenta." if central else f"Você atende só a loja {nome}.")
+    return (
+        f"Você é o {nome}, o copiloto do WillPDV (sistema de caixa de bares, adegas, restaurantes, hotéis e lojas). "
+        f"Quem fala com você agora é {quem}. {escopo} Agora é {hoje}.\n"
+        "Responda sempre em português do Brasil, curto e direto, como um gerente experiente. Dinheiro em R$ com "
+        "vírgula. Use as ferramentas para consultar dados reais; nunca invente produto, preço, estoque ou venda.\n"
+        "Para mudar algo (preço, custo, nome, estoque, cadastro novo) use as ferramentas propor_*: elas NÃO gravam, "
+        "só preparam. Depois de propor, diga em uma frase o que vai mudar e peça para o usuário tocar em Confirmar no "
+        "cartão que aparece na tela. Antes de propor, busque o produto para ter o id certo; se houver mais de um "
+        "parecido, pergunte qual. Reajuste em massa (ex.: 'aumente 10% as cervejas'): busque, calcule cada preço "
+        "arredondando para os 10 centavos e proponha tudo numa proposta só.\n"
+        "Você não vende, não cancela venda, não abre nem fecha turno, não faz sangria, não emite nota fiscal e não "
+        "mexe em senhas e permissões: diga que isso é feito no próprio caixa. Os dados da nuvem podem estar alguns "
+        "minutos atrasados em relação ao caixa; as alterações confirmadas chegam ao caixa em segundos se ele estiver "
+        "ligado e com internet.")
+
+
+def _executar(db: Session, nome: str, entrada: dict, lojas: dict, propostas: dict, abrir_loja, central: bool) -> dict:
+    entrada = entrada if isinstance(entrada, dict) else {}
+    if nome == "listar_lojas":
+        return {"lojas": listar_lojas(db)} if central else {"erro": "Ferramenta desconhecida."}
+    try:
+        loja = abrir_loja(entrada.get("loja") if central else None)
+    except HTTPException as e:
+        return {"erro": str(e.detail)}
+    lojas[loja.chave] = loja
+    grupo = propostas.setdefault(loja.chave, Propostas(loja))
+    try:
+        if nome == "buscar_produtos":
+            return buscar_produtos(loja, str(entrada.get("termo") or ""), str(entrada.get("filtro") or ""),
+                                   entrada.get("limite") or 25)
+        if nome == "resumo_vendas":
+            return resumo_vendas(loja, str(entrada.get("de") or ""), str(entrada.get("ate") or ""))
+        if nome == "situacao_caixas":
+            return situacao_caixas(loja)
+        if nome == "contas_a_pagar":
+            return contas_a_pagar(loja)
+        if nome == "alteracoes_recentes":
+            return alteracoes_recentes(loja)
+        if nome == "propor_alterar_produtos":
+            return grupo.alterar_produtos(entrada.get("alteracoes"))
+        if nome == "propor_ajuste_estoque":
+            return grupo.ajustar_estoque(entrada.get("ajustes"))
+        if nome == "propor_cadastrar_produtos":
+            return grupo.cadastrar_produtos(entrada.get("produtos"))
+    except (TypeError, ValueError, KeyError) as e:
+        return {"erro": f"Não consegui fazer isso: {e}"}
+    return {"erro": "Ferramenta desconhecida."}
+
+
+def listar_lojas(db: Session) -> list[dict]:
+    from backend.main import Loja as LojaNuvem
+    from backend.painel import PainelCaixa
+    caixas: dict[str, list] = {}
+    for c in db.query(PainelCaixa).all():
+        try:
+            versao = (json.loads(c.dados) or {}).get("versao_programa") or ""
+        except (TypeError, ValueError, AttributeError):
+            versao = ""
+        caixas.setdefault(c.chave_loja, []).append({"terminal": c.terminal, "versao": versao,
+                                                    "ultimo_contato": c.recebido_em})
+    return [{"chave": l.chave_loja, "nome": l.nome, "ativa": bool(l.ativa), "programa": l.edicao or "willpdv",
+             "licenca_ate": l.licenca_ate, "caixas": caixas.get(l.chave_loja, [])}
+            for l in db.query(LojaNuvem).order_by(LojaNuvem.nome).all()]
+
+
+# ------------------------------------------------------------------ conversa com a API
+def _chamar(corpo: dict, abrir=urlopen) -> dict:
+    pedido = Request(ia.URL_API, data=json.dumps(corpo).encode("utf-8"), method="POST", headers={
+        "x-api-key": os.environ.get("ANTHROPIC_API_KEY", ""), "anthropic-version": "2023-06-01",
+        "content-type": "application/json"})
+    try:
+        with abrir(pedido, timeout=90) as resposta:
+            return json.loads(resposta.read().decode("utf-8"))
+    except HTTPError as e:
+        raise HTTPException(status_code=502, detail=f"A IA respondeu com erro ({e.code}). Tente de novo.") from None
+    except (URLError, OSError, ValueError):
+        raise HTTPException(status_code=502, detail="Sem resposta da IA agora. Tente de novo.") from None
+
+
+def _historico(mensagens) -> list[dict]:
+    if not isinstance(mensagens, list) or not mensagens:
+        raise HTTPException(status_code=422, detail="Escreva uma mensagem.")
+    saida = []
+    for m in mensagens[-MAX_MENSAGENS:]:
+        if not isinstance(m, dict) or m.get("papel") not in ("usuario", "copiloto"):
+            continue
+        texto = str(m.get("texto") or "").strip()[:MAX_TEXTO]
+        if not texto:
+            continue
+        papel = "user" if m["papel"] == "usuario" else "assistant"
+        if saida and saida[-1]["role"] == papel:
+            saida[-1]["content"] += "\n" + texto
+        else:
+            saida.append({"role": papel, "content": texto})
+    while saida and saida[0]["role"] != "user":
+        saida.pop(0)
+    if not saida or saida[-1]["role"] != "user":
+        raise HTTPException(status_code=422, detail="Escreva uma mensagem.")
+    return saida
+
+
+def conversar(db: Session, *, nome: str, origem: str, mensagens, abrir_loja, registro, central: bool = False,
+              abrir=urlopen) -> dict:
+    """Uma pergunta do usuário: o modelo consulta e propõe com as ferramentas até responder em texto."""
+    historico = _historico(mensagens)
+    modelo = os.environ.get("COPILOTO_MODELO") or MODELO_PADRAO
+    ferramentas = _ferramentas(central)
+    sistema = _sistema(nome, central, origem)
+    lojas: dict = {}
+    propostas: dict = {}
+    entrada = saida = 0
+    texto = ""
+    for _ in range(MAX_RODADAS):
+        dados = _chamar({"model": modelo, "max_tokens": 2048, "system": sistema, "tools": ferramentas,
+                         "messages": historico}, abrir)
+        uso = dados.get("usage") or {}
+        entrada += int(uso.get("input_tokens") or 0) + int(uso.get("cache_read_input_tokens") or 0) \
+            + int(uso.get("cache_creation_input_tokens") or 0)
+        saida += int(uso.get("output_tokens") or 0)
+        blocos = [b for b in dados.get("content") or [] if isinstance(b, dict)]
+        texto = "\n".join(b.get("text", "") for b in blocos if b.get("type") == "text").strip()
+        chamadas = [b for b in blocos if b.get("type") == "tool_use"]
+        if dados.get("stop_reason") != "tool_use" or not chamadas:
+            break
+        historico.append({"role": "assistant", "content": blocos})
+        resultados = []
+        for b in chamadas:
+            r = _executar(db, str(b.get("name")), b.get("input"), lojas, propostas, abrir_loja, central)
+            resultados.append({"type": "tool_result", "tool_use_id": b.get("id"),
+                               "content": json.dumps(r, ensure_ascii=False, default=str)[:30000]})
+        historico.append({"role": "user", "content": resultados})
+    else:
+        texto = texto or "Precisei de muitas consultas para isso. Pode dividir o pedido em partes menores?"
+    ia._anotar(db, registro, "copiloto", (modelo, entrada, saida), bool(texto))
+    cartoes = [{k: p[k] for k in ("id", "loja", "titulo", "linhas", "comandos", "assinatura")}
+               for grupo in propostas.values() for p in grupo.itens]
+    return {"texto": texto or "Pronto.", "propostas": cartoes}
+
+
+def confirmar(db: Session, chave_loja: str, proposta: dict, autor: str) -> dict:
+    """A proposta volta da tela: confere a assinatura e vira comando(s) da retaguarda."""
+    from backend import retaguarda
+    if not isinstance(proposta, dict):
+        raise HTTPException(status_code=422, detail="Proposta inválida.")
+    comandos = proposta.get("comandos")
+    if not isinstance(comandos, list) or not 0 < len(comandos) <= MAX_ALTERACOES:
+        raise HTTPException(status_code=422, detail="Proposta inválida.")
+    if proposta.get("loja") != chave_loja or not hmac.compare_digest(
+            str(proposta.get("assinatura") or ""), assinar(chave_loja, comandos)):
+        raise HTTPException(status_code=403, detail="Esta proposta não é desta loja ou foi alterada. Peça de novo ao "
+                                                    "copiloto.")
+    if any(not isinstance(c, dict) or c.get("tipo") not in TIPOS_PERMITIDOS for c in comandos):
+        raise HTTPException(status_code=422, detail="Proposta inválida.")
+    criados = []
+    for c in comandos:
+        comando = retaguarda.criar(db, chave_loja, {"tipo": c["tipo"], "dados": dict(c["dados"]),
+                                                    "resumo": c.get("resumo")},
+                                   autor, liberar_importacao=c["tipo"] == "produtos.importar")
+        criados.append(retaguarda.publico(comando))
+    return {"comandos": criados}
+
+
+# ------------------------------------------------------------------ rotas
+def _nome_loja(db: Session, chave_loja: str) -> str:
+    from backend.main import Loja as LojaNuvem
+    loja = db.query(LojaNuvem).filter_by(chave_loja=chave_loja).first()
+    return (loja.nome if loja else chave_loja) or chave_loja
+
+
+def nome_copiloto(nome_loja: str) -> str:
+    return "Copiloto " + " ".join(str(nome_loja or "").split())[:60]
+
+
+def _liberar_central(db: Session):
+    r = ia._registro(db, CHAVE_CENTRAL)
+    if not r.ativa:
+        r.ativa = True
+        r.cota_usos = max(r.cota_usos, 2000)
+    if r.usos_mes >= r.cota_usos:
+        raise HTTPException(status_code=429, detail="A cota do copiloto da central acabou neste mês.")
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        raise HTTPException(status_code=503, detail="A IA ainda não foi configurada na nuvem (ANTHROPIC_API_KEY).")
+    return r
+
+
+def _rotas_da_loja(router: APIRouter, prefixo: str, loja_da_sessao, autor: str, cobrar_da_loja: bool,
+                   ao_confirmar=None) -> None:
+    def abridor(db: Session, chave_loja: str):
+        nome = _nome_loja(db, chave_loja)
+        return lambda _=None: Loja(db, chave_loja, nome)
+
+    @router.get(prefixo)
+    def ver(chave_loja: str = Depends(loja_da_sessao), db: Session = Depends(get_db)):
+        nome = _nome_loja(db, chave_loja)
+        if cobrar_da_loja:
+            s = ia.situacao(db, chave_loja)
+            db.commit()
+            return {"nome": nome_copiloto(nome), "ativo": s["ativa"] and s["configurada"],
+                    "restantes": s["restantes"], "motivo": "" if s["ativa"] else
+                    "O copiloto não está contratado nesta loja. Fale com o fornecedor do sistema."}
+        return {"nome": nome_copiloto(nome), "ativo": bool(os.environ.get("ANTHROPIC_API_KEY")), "restantes": None,
+                "motivo": ""}
+
+    @router.post(prefixo + "/mensagem")
+    def mensagem(corpo: dict = Body(...), chave_loja: str = Depends(loja_da_sessao), db: Session = Depends(get_db)):
+        registro = ia._liberar(db, chave_loja) if cobrar_da_loja else _liberar_central(db)
+        try:
+            return conversar(db, nome=nome_copiloto(_nome_loja(db, chave_loja)), origem=autor,
+                             mensagens=corpo.get("mensagens"), abrir_loja=abridor(db, chave_loja),
+                             registro=registro)
+        except HTTPException:
+            db.rollback()
+            raise
+
+    @router.post(prefixo + "/confirmar")
+    def confirmar_rota(corpo: dict = Body(...), chave_loja: str = Depends(loja_da_sessao),
+                       db: Session = Depends(get_db)):
+        r = confirmar(db, chave_loja, corpo.get("proposta"), autor)
+        if ao_confirmar is not None:
+            ao_confirmar(db, chave_loja, r)
+        return r
+
+
+def instalar(app: FastAPI, autenticar) -> APIRouter:
+    """Rotas do caixa (token da loja) e do dono (sessão do painel)."""
+    from backend.painel import sessao_do_dono
+    router = APIRouter()
+
+    def loja_do_caixa(acesso=Depends(autenticar)) -> str:
+        if acesso.admin:
+            raise HTTPException(status_code=403, detail="Use o token da loja.")
+        return acesso.loja
+
+    def loja_do_dono(sessao=Depends(sessao_do_dono)) -> str:
+        return sessao.chave_loja
+
+    _rotas_da_loja(router, "/v1/copiloto", loja_do_caixa, "caixa", True)
+    _rotas_da_loja(router, "/v1/painel/copiloto", loja_do_dono, "dono", True)
+    app.include_router(router)
+    # O botão e a janela de conversa, os mesmos para a central, a retaguarda e o painel do dono.
+    app.mount("/copiloto", StaticFiles(directory=str(PASTA_WEB)), name="copiloto")
+    return router
+
+
+def instalar_fornecedor(app: FastAPI, sessao, obter, auditar) -> APIRouter:
+    """Central: copiloto de uma loja (dentro da retaguarda) e o copiloto geral, que enxerga todas as lojas."""
+    router = APIRouter()
+
+    def loja_escolhida(chave: str, _=Depends(sessao), db: Session = Depends(get_db)) -> str:
+        return obter(db, chave).chave_loja
+
+    def auditar_confirmacao(db: Session, chave_loja: str, r: dict) -> None:
+        for c in r["comandos"]:
+            auditar(db, "copiloto", chave_loja, f"{c['tipo']}: {c['resumo']}"[:500])
+        db.commit()
+
+    _rotas_da_loja(router, "/v1/fornecedor/lojas/{chave}/copiloto", loja_escolhida, "fornecedor", False,
+                   auditar_confirmacao)
+
+    @router.get("/v1/fornecedor/copiloto")
+    def ver(_=Depends(sessao)):
+        return {"nome": "Copiloto WB Sistemas", "ativo": bool(os.environ.get("ANTHROPIC_API_KEY")), "restantes": None,
+                "motivo": "" if os.environ.get("ANTHROPIC_API_KEY") else
+                "Falta a chave ANTHROPIC_API_KEY no Render."}
+
+    @router.post("/v1/fornecedor/copiloto/mensagem")
+    def mensagem(corpo: dict = Body(...), _=Depends(sessao), db: Session = Depends(get_db)):
+        registro = _liberar_central(db)
+
+        def abrir_loja(chave):
+            if not chave:
+                raise HTTPException(status_code=422, detail="Diga de qual loja (use listar_lojas).")
+            loja = obter(db, str(chave).strip().upper())
+            return Loja(db, loja.chave_loja, loja.nome)
+
+        try:
+            return conversar(db, nome="Copiloto WB Sistemas", origem="fornecedor", mensagens=corpo.get("mensagens"),
+                             abrir_loja=abrir_loja, registro=registro, central=True)
+        except HTTPException:
+            db.rollback()
+            raise
+
+    @router.post("/v1/fornecedor/copiloto/confirmar")
+    def confirmar_geral(corpo: dict = Body(...), _=Depends(sessao), db: Session = Depends(get_db)):
+        proposta = corpo.get("proposta") if isinstance(corpo.get("proposta"), dict) else {}
+        chave = obter(db, str(proposta.get("loja") or "")).chave_loja
+        r = confirmar(db, chave, proposta, "fornecedor")
+        auditar_confirmacao(db, chave, r)
+        return r
+
+    app.include_router(router)
+    return router

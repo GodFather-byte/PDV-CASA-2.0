@@ -58,6 +58,8 @@ QLabel[tom="perigo"] { color: $perigo; }
 QLabel#aviso, QLabel[tom="alerta"] { color: $alerta; }
 QLabel#kpi_valor, QLabel#kpi_alerta { font-size: 24px; font-weight: 700; color: $destaque; }
 QLabel#kpi_alerta { color: $alerta; }
+QLabel#copiloto_meu { background: $selecao; color: $texto_selecao; border-radius: 10px; padding: 8px 10px; }
+QLabel#copiloto_dele { background: $painel; border: 1px solid $borda; border-radius: 10px; padding: 8px 10px; }
 QLabel#foto_titulo { color: #ffffff; font-size: 29px; font-weight: 700; }
 QLabel#foto_marca { color: #ffffff; font-size: 19px; font-weight: 800; }
 QLabel#foto_detalhe { color: #ddf6e9; font-size: 13px; font-weight: 600; }

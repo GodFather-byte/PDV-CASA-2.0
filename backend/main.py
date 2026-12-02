@@ -622,6 +622,10 @@ _vendas_teste.instalar(app, Loja)
 from backend import ia as _ia  # noqa: E402
 _ia.instalar(app, autenticar)
 
+# Copiloto (conversa com IA que consulta a loja e propõe alterações confirmadas na tela): backend/copiloto.py.
+from backend import copiloto as _copiloto  # noqa: E402
+_copiloto.instalar(app, autenticar)
+
 # Insta-BDelivery ligado pela central (implantação e liberação da IA da vitrine): backend/insta.py.
 from backend import insta as _insta  # noqa: E402
 _insta.instalar(app)

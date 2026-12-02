@@ -1,3 +1,18 @@
+# Handoff de 02/12/2026: Copiloto (IA) na central, retaguarda, painel do dono e caixa (branch `copiloto`)
+
+- Nuvem: `backend/copiloto.py`. Conversa com ferramentas (Claude via API; modelo `COPILOTO_MODELO`, padrão Haiku).
+  Consulta: produtos (espelho `cadastro:produtos`), vendas (`painel_vendas`), caixas, contas, alterações recentes; na
+  central também `listar_lojas`. Altera só por proposta assinada (HMAC com `PDV_API_TOKEN`): preço/custo/nome/estoque
+  mínimo (`cadastro.salvar`), estoque (`estoque.movimento`) e produto novo (`produtos.importar`). Nada grava sem a rota
+  `/confirmar`. Fora de propósito: vender, cancelar, turno, sangria, NFC-e, senhas.
+- Rotas: caixa `/v1/copiloto*` (token da loja), dono `/v1/painel/copiloto*`, central da loja
+  `/v1/fornecedor/lojas/{chave}/copiloto*`, central geral `/v1/fornecedor/copiloto*` (audita "copiloto").
+- Cobrança: loja usa a cota de IA da central (`ia_lojas`, precisa estar ativa); fornecedor conta em `CENTRAL`.
+- Telas: widget único `backend/copiloto_web/` (servido em `/copiloto/`), montado por `central_web`, `retaguarda_web` e
+  `painel_web` (sw `painel-v28`). Caixa: botão "✦ Copiloto" no cabeçalho da Visão geral → `src/ui_qt/copiloto.py`
+  (exige o acesso do cadastro de produtos), rede em `src/sync/copiloto.py`.
+- Precisa de `ANTHROPIC_API_KEY` no Render. Testes: `tests/test_copiloto.py`.
+
 # Handoff de 02/12/2026: vendas do caderno (branch `vendas-do-caderno`)
 
 - Retaguarda > Loja > "Vendas do caderno": planilha (uma linha por produto: Data, Hora, Venda, Produto/Código,
