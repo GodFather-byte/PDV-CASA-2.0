@@ -366,6 +366,7 @@
   }
 
   function mostrarLogin() {
+    if (window.CopilotoWill) window.CopilotoWill.desmontar();
     $("tela-app").hidden = true;
     $("tela-login").hidden = false;
     mostrarCartaoLogin("form-login");
@@ -382,6 +383,18 @@
     $("tela-rede").hidden = true;
     mostrarFaixaDaRede();
     atualizarLinkCardapio();
+    montarCopiloto();
+  }
+
+  /** Copiloto (IA) da loja aberta: botão no canto. As alterações só vão ao caixa depois do "Confirmar". */
+  function montarCopiloto() {
+    if (!window.CopilotoWill) return;
+    window.CopilotoWill.montar({
+      chave: "dono:" + ((estado.loja && estado.loja.chave) || ""),
+      info: () => chamarApi("/copiloto"),
+      enviar: (mensagens) => chamarApi("/copiloto/mensagem", { metodo: "POST", corpo: { mensagens: mensagens } }),
+      confirmar: (proposta) => chamarApi("/copiloto/confirmar", { metodo: "POST", corpo: { proposta: proposta } }),
+    });
   }
 
   function atualizarLinkCardapio() {

@@ -168,6 +168,7 @@
     $("loja-nome").textContent = (e.loja || lojaDaCentral || "Loja") + (e.programa ? " · " + e.programa : "");
     $("espelho-quando").textContent = visao.atualizado_em ? "caixa enviou em " + quando(visao.atualizado_em) : "";
     montarMenu();
+    montarCopiloto();
     const existe = estado.secao && (estado.secao.indexOf("cadastro:") !== 0 || entidade(estado.secao.slice(9)));
     await abrir(existe ? estado.secao : "cadastro:produtos", true);
   }
@@ -1773,6 +1774,25 @@
     return raiz;
   }
 
+  /** Copiloto (IA) da loja: mesmas credenciais da retaguarda, na rota irmã `/copiloto`. */
+  async function apiCopiloto(caminho, metodo, corpo) {
+    const base = estado.base;
+    estado.base = base.replace(/\/retaguarda$/, "/copiloto");
+    try { return await api(caminho, metodo, corpo); } finally { estado.base = base; }
+  }
+  function montarCopiloto() {
+    if (!window.CopilotoWill) return;
+    window.CopilotoWill.montar({
+      chave: estado.base,
+      info: () => apiCopiloto(""),
+      enviar: (mensagens) => apiCopiloto("/mensagem", "POST", { mensagens: mensagens }),
+      confirmar: async (proposta) => {
+        const r = await apiCopiloto("/confirmar", "POST", { proposta: proposta });
+        recado("Alteração do copiloto enviada. O caixa aplica na próxima sincronização.");
+        return r;
+      },
+    });
+  }
   async function apiCentral(caminho, metodo, corpo) {
     const base = estado.base;
     estado.base = "/v1/fornecedor/servicos";
