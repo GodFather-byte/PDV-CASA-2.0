@@ -202,6 +202,11 @@ class TesteSite(unittest.TestCase):
         self.assertIn('src="/site/teste.js"', texto)
         self.assertIn('src="/site/checkout.js"', texto)
         self.assertIn("prefers-reduced-motion", self.http.get("/site/estilo.css").text)
+        carregador = self.http.get("/site/cena.js").text
+        self.assertNotIn("deviceMemory", carregador)
+        self.assertNotIn("hardwareConcurrency", carregador)
+        self.assertIn("webgl2", carregador)
+        self.assertIn("cena-webgl.js", carregador)
         for proibido in ("fonts.googleapis.com", "fonts.gstatic.com", "cdn.jsdelivr.net",
                          "unpkg.com", "cdnjs.cloudflare.com", "googletagmanager", "google-analytics"):
             self.assertNotIn(proibido, texto)

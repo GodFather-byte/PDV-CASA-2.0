@@ -1,27 +1,31 @@
-// Cena do hero (Three.js r170). O arquivo servido é cena-webgl.js, gerado assim
-// (com three@0.170.0 instalado e node_modules ao lado deste fonte):
+// Cena do hero (Three.js r170). O arquivo servido é cena-webgl.js.
+// Reempacotar, com three@0.170.0 instalado ao lado deste fonte:
 //   esbuild cena.mjs --bundle --format=esm --minify --outfile=../cena-webgl.js
 import {
   ACESFilmicToneMapping,
+  AdditiveBlending,
   AmbientLight,
-  BoxGeometry,
-  BufferGeometry,
   CanvasTexture,
+  CircleGeometry,
+  Color,
   DirectionalLight,
-  Float32BufferAttribute,
+  DoubleSide,
   Group,
   HemisphereLight,
   Mesh,
   MeshBasicMaterial,
-  MeshStandardMaterial,
+  MeshPhysicalMaterial,
   PerspectiveCamera,
   PlaneGeometry,
-  Points,
-  PointsMaterial,
+  PMREMGenerator,
+  PointLight,
   Scene,
   SRGBColorSpace,
+  TorusGeometry,
   WebGLRenderer,
 } from "three";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 
 function texturaTela() {
   const tela = document.createElement("canvas");
@@ -31,93 +35,98 @@ function texturaTela() {
   const textura = new CanvasTexture(tela);
   textura.colorSpace = SRGBColorSpace;
 
-  function pintar() {
-    const g = ctx.createLinearGradient(0, 0, 0, 640);
-    g.addColorStop(0, "#163028");
-    g.addColorStop(1, "#0c1b16");
+  function pintar(aceso) {
+    const g = ctx.createLinearGradient(0, 0, 1024, 640);
+    g.addColorStop(0, "#1a3a2e");
+    g.addColorStop(1, "#0b1914");
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, 1024, 640);
-
     ctx.fillStyle = "#d7f5c8";
-    ctx.font = "400 54px 'Instrument Serif', Georgia, serif";
-    ctx.fillText("WillPDV", 56, 92);
-
-    ctx.fillStyle = "#9aab9f";
-    ctx.font = "500 22px 'Instrument Sans', sans-serif";
-    const estado = "sem rede";
-    const largura = ctx.measureText(estado).width;
+    ctx.font = "400 58px Georgia, serif";
+    ctx.fillText("WillPDV", 56, 96);
     ctx.beginPath();
-    ctx.fillStyle = "#d7f5c8";
-    ctx.arc(900 - largura, 84, 6, 0, Math.PI * 2);
+    ctx.fillStyle = aceso ? "#d7f5c8" : "#3d5c4e";
+    ctx.arc(780, 84, 8, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = "#c5d5ce";
-    ctx.fillText(estado, 918 - largura, 92);
-
-    ctx.strokeStyle = "rgba(243,239,230,0.16)";
+    ctx.font = "600 24px sans-serif";
+    ctx.fillText("sem rede", 800, 92);
+    ctx.strokeStyle = "rgba(243,239,230,0.2)";
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(56, 128);
-    ctx.lineTo(968, 128);
+    ctx.moveTo(56, 132);
+    ctx.lineTo(968, 132);
     ctx.stroke();
-
     const itens = [
       ["Long neck", "2", "24,00"],
       ["Água com gás", "1", "6,00"],
       ["Amendoim", "1", "8,00"],
     ];
     itens.forEach((item, i) => {
-      const y = 200 + i * 72;
-      ctx.fillStyle = "#f3efe6";
-      ctx.font = "500 32px 'Instrument Sans', sans-serif";
+      const y = 210 + i * 78;
+      ctx.fillStyle = "#f6f3ec";
+      ctx.font = "600 34px sans-serif";
+      ctx.textAlign = "left";
       ctx.fillText(item[0], 56, y);
       ctx.fillStyle = "#b7c2ba";
-      ctx.font = "500 28px 'Instrument Sans', sans-serif";
       ctx.textAlign = "right";
       ctx.fillText(item[1], 760, y);
-      ctx.fillStyle = "#f3efe6";
+      ctx.fillStyle = "#f6f3ec";
       ctx.fillText(item[2], 968, y);
-      ctx.textAlign = "left";
     });
-
-    ctx.strokeStyle = "rgba(243,239,230,0.16)";
+    ctx.strokeStyle = "rgba(243,239,230,0.2)";
     ctx.beginPath();
-    ctx.moveTo(56, 430);
-    ctx.lineTo(968, 430);
+    ctx.moveTo(56, 450);
+    ctx.lineTo(968, 450);
     ctx.stroke();
-
     ctx.fillStyle = "#9aab9f";
-    ctx.font = "500 22px 'Instrument Sans', sans-serif";
-    ctx.fillText("Total", 56, 500);
-    ctx.fillStyle = "#f6f3ec";
-    ctx.font = "400 72px 'Instrument Serif', Georgia, serif";
-    ctx.textAlign = "right";
-    ctx.fillText("R$ 38,00", 968, 512);
+    ctx.font = "600 22px sans-serif";
     ctx.textAlign = "left";
-
+    ctx.fillText("Total", 56, 520);
+    ctx.fillStyle = "#f6f3ec";
+    ctx.font = "400 78px Georgia, serif";
+    ctx.textAlign = "right";
+    ctx.fillText("R$ 38,00", 968, 530);
+    ctx.textAlign = "left";
     ctx.fillStyle = "#d7f5c8";
-    ctx.font = "500 24px 'Instrument Sans', sans-serif";
-    ctx.fillText("Pix  ·  turno aberto", 56, 580);
+    ctx.font = "600 26px sans-serif";
+    ctx.fillText("Pix   ·   turno aberto", 56, 590);
     textura.needsUpdate = true;
   }
 
-  pintar();
-  if (document.fonts && document.fonts.load) {
-    Promise.all([
-      document.fonts.load("400 54px 'Instrument Serif'"),
-      document.fonts.load("500 32px 'Instrument Sans'"),
-    ]).then(pintar).catch(() => {});
-  }
+  pintar(true);
+  return { textura, pintar };
+}
+
+function etiqueta(titulo, cor) {
+  const c = document.createElement("canvas");
+  c.width = 512;
+  c.height = 288;
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#10211a";
+  ctx.fillRect(0, 0, 512, 288);
+  ctx.strokeStyle = cor;
+  ctx.lineWidth = 10;
+  ctx.strokeRect(12, 12, 488, 264);
+  ctx.fillStyle = cor;
+  ctx.font = "700 54px sans-serif";
+  ctx.fillText(titulo, 40, 130);
+  ctx.fillStyle = "#f4f1ea";
+  ctx.font = "500 28px sans-serif";
+  ctx.fillText("plano WillPDV", 40, 190);
+  const textura = new CanvasTexture(c);
+  textura.colorSpace = SRGBColorSpace;
   return textura;
 }
 
-function texturaSombra() {
+function brilho() {
   const c = document.createElement("canvas");
   c.width = 256;
   c.height = 256;
   const ctx = c.getContext("2d");
-  const g = ctx.createRadialGradient(128, 128, 12, 128, 128, 122);
-  g.addColorStop(0, "rgba(0,0,0,0.55)");
-  g.addColorStop(1, "rgba(0,0,0,0)");
+  const g = ctx.createRadialGradient(128, 128, 10, 128, 128, 120);
+  g.addColorStop(0, "rgba(215,245,200,0.9)");
+  g.addColorStop(1, "rgba(215,245,200,0)");
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 256, 256);
   const textura = new CanvasTexture(c);
@@ -125,184 +134,245 @@ function texturaSombra() {
   return textura;
 }
 
-function materialCorpo() {
-  return new MeshStandardMaterial({
-    color: 0x1a211e,
-    metalness: 0.62,
-    roughness: 0.32,
-  });
-}
-
-export function iniciar(canvas, palco) {
+export function iniciar(canvas, palco, opcoes) {
+  const reduzido = !!(opcoes && opcoes.reduzido);
+  const movel = Math.min(window.innerWidth, window.innerHeight) < 760;
   let renderer;
   try {
     renderer = new WebGLRenderer({
       canvas,
-      alpha: true,
-      antialias: window.devicePixelRatio < 2,
+      alpha: false,
+      antialias: !movel,
       powerPreference: "high-performance",
     });
   } catch (erro) {
     palco.classList.add("sem-cena");
     return;
   }
-  renderer.setClearColor(0x000000, 0);
+  renderer.setClearColor(new Color("#07110e"), 1);
   renderer.outputColorSpace = SRGBColorSpace;
   renderer.toneMapping = ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.08;
+  renderer.toneMappingExposure = 1.15;
+
+  const pmrem = new PMREMGenerator(renderer);
+  const ambiente = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  pmrem.dispose();
 
   const cena = new Scene();
-  const camera = new PerspectiveCamera(30, 1, 0.1, 50);
+  cena.environment = ambiente;
+  const camera = new PerspectiveCamera(30, 1, 0.1, 40);
 
-  const corpo = materialCorpo();
-  const madeira = new MeshStandardMaterial({ color: 0x4a301f, roughness: 0.62, metalness: 0.08 });
-  const azulejo = new MeshStandardMaterial({ color: 0x1a4a3a, roughness: 0.4, metalness: 0.12 });
+  const metal = new MeshPhysicalMaterial({
+    color: 0x232c28,
+    metalness: 0.88,
+    roughness: 0.18,
+    clearcoat: 0.55,
+    clearcoatRoughness: 0.25,
+    envMapIntensity: 1.15,
+  });
+  const madeira = new MeshPhysicalMaterial({
+    color: 0x6b4328,
+    metalness: 0.08,
+    roughness: 0.48,
+    clearcoat: 0.2,
+  });
+  const azulejo = new MeshPhysicalMaterial({
+    color: 0x1c5a46,
+    metalness: 0.22,
+    roughness: 0.22,
+    clearcoat: 0.7,
+    clearcoatRoughness: 0.18,
+  });
 
   const mundo = new Group();
+  mundo.rotation.y = 0.62;
   cena.add(mundo);
 
-  const tampo = new Mesh(new BoxGeometry(5.6, 0.14, 2.35), madeira);
-  tampo.position.y = -0.07;
-  const frente = new Mesh(new BoxGeometry(5.6, 0.92, 0.14), azulejo);
-  frente.position.set(0, -0.58, 1.12);
-  const filete = new Mesh(
-    new BoxGeometry(5.6, 0.025, 0.16),
-    new MeshStandardMaterial({ color: 0xc4a574, roughness: 0.35, metalness: 0.2 }),
+  const chao = new Mesh(
+    new CircleGeometry(7.5, 72),
+    new MeshPhysicalMaterial({
+      color: 0x0c1914,
+      metalness: 0.72,
+      roughness: 0.38,
+      envMapIntensity: 1.3,
+      clearcoat: 1,
+      clearcoatRoughness: 0.08,
+    }),
   );
-  filete.position.set(0, -0.11, 1.12);
-  mundo.add(tampo, frente, filete);
+  chao.rotation.x = -Math.PI / 2;
+  cena.add(chao);
 
-  const sombra = new Mesh(
-    new PlaneGeometry(2.3, 1.15),
-    new MeshBasicMaterial({ map: texturaSombra(), transparent: true, depthWrite: false }),
-  );
-  sombra.rotation.x = -Math.PI / 2;
-  sombra.position.set(0, 0.005, 0.05);
-  mundo.add(sombra);
+  const balcao = new Group();
+  const tampo = new Mesh(new RoundedBoxGeometry(2.6, 0.14, 1.45, 3, 0.04), madeira);
+  tampo.position.y = 0.1;
+  const frente = new Mesh(new RoundedBoxGeometry(2.6, 0.42, 0.1, 2, 0.03), azulejo);
+  frente.position.set(0, -0.14, 0.68);
+  balcao.add(tampo, frente);
+  mundo.add(balcao);
 
   const terminal = new Group();
-  const mapaTela = texturaTela();
-  mapaTela.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-  const base = new Mesh(new BoxGeometry(1.42, 0.07, 0.86), corpo);
-  base.position.y = 0.035;
-  const rasgo = new Mesh(
-    new BoxGeometry(0.46, 0.012, 0.01),
-    new MeshStandardMaterial({ color: 0x070908, roughness: 0.9, metalness: 0 }),
-  );
-  rasgo.position.set(0.22, 0.055, 0.43);
-  const haste = new Mesh(new BoxGeometry(0.46, 0.16, 0.32), corpo);
-  haste.position.y = 0.14;
-
+  const base = new Mesh(new RoundedBoxGeometry(1.42, 0.1, 0.82, 3, 0.04), metal);
+  base.position.y = 0.22;
+  const haste = new Mesh(new RoundedBoxGeometry(0.42, 0.2, 0.32, 3, 0.04), metal);
+  haste.position.y = 0.36;
   const visor = new Group();
-  const moldura = new Mesh(new BoxGeometry(1.82, 1.16, 0.05), corpo);
+  const moldura = new Mesh(new RoundedBoxGeometry(1.92, 1.22, 0.1, 4, 0.07), metal);
+  const telaInfo = texturaTela();
+  telaInfo.textura.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   const tela = new Mesh(
-    new PlaneGeometry(1.7, 1.04),
-    new MeshBasicMaterial({ map: mapaTela, toneMapped: false }),
+    new PlaneGeometry(1.72, 1.04),
+    new MeshBasicMaterial({ map: telaInfo.textura, toneMapped: false }),
   );
-  tela.position.z = 0.028;
-  visor.add(moldura, tela);
-  visor.position.y = 0.78;
-  visor.rotation.x = -0.2;
-  terminal.add(base, rasgo, haste, visor);
+  tela.position.z = 0.056;
+  const aura = new Mesh(
+    new PlaneGeometry(2.5, 1.7),
+    new MeshBasicMaterial({
+      map: brilho(),
+      transparent: true,
+      blending: AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+    }),
+  );
+  aura.position.z = -0.02;
+  visor.add(moldura, tela, aura);
+  visor.position.y = 1.05;
+  visor.rotation.x = -0.22;
+  terminal.add(base, haste, visor);
   mundo.add(terminal);
 
-  const poeiraGeo = new BufferGeometry();
-  const n = 70;
-  const pos = new Float32Array(n * 3);
-  for (let i = 0; i < n; i += 1) {
-    pos[i * 3] = (Math.random() - 0.5) * 4.6;
-    pos[i * 3 + 1] = Math.random() * 2.2 + 0.15;
-    pos[i * 3 + 2] = (Math.random() - 0.5) * 2.2;
-  }
-  poeiraGeo.setAttribute("position", new Float32BufferAttribute(pos, 3));
-  const poeira = new Points(
-    poeiraGeo,
-    new PointsMaterial({ color: 0xf3efe6, size: 0.018, transparent: true, opacity: 0.45, depthWrite: false }),
+  const anel = new Mesh(
+    new TorusGeometry(1.15, 0.012, 12, 80),
+    new MeshBasicMaterial({ color: 0xd7f5c8, toneMapped: false }),
   );
-  mundo.add(poeira);
+  anel.position.y = 0.19;
+  anel.rotation.x = Math.PI / 2;
+  mundo.add(anel);
 
-  cena.add(new HemisphereLight(0xf0e2c4, 0x0c241c, 0.55));
-  cena.add(new AmbientLight(0xf6f3ec, 0.18));
-  const chave = new DirectionalLight(0xffd7a1, 3.1);
-  chave.position.set(-3.4, 4.6, 2.4);
-  const frio = new DirectionalLight(0x8fd0b0, 0.7);
-  frio.position.set(2.6, 1.4, -2.2);
-  cena.add(chave, frio);
-
-  function enquadrar() {
-    const caixa = palco.getBoundingClientRect();
-    const largura = Math.max(1, caixa.width);
-    const altura = Math.max(1, caixa.height);
-    const movel = largura < 700;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, movel ? 1.25 : 1.6));
-    renderer.setSize(largura, altura, false);
-    camera.aspect = largura / altura;
-    const z = camera.aspect < 0.85 ? 4.15 : camera.aspect < 1.2 ? 3.55 : 3.15;
-    camera.position.set(z * 0.2, z * 0.22, z);
-    camera.lookAt(0, 0.46, 0.08);
-    camera.updateProjectionMatrix();
+  const nomes = [
+    ["Adega", "#f0b7c6"],
+    ["Restaurante", "#f0b089"],
+    ["Hotel", "#e2c09a"],
+    ["Boate", "#9eb6e8"],
+    ["Variedades", "#9ad9c4"],
+    ["Caixa", "#d7f5c8"],
+  ];
+  const quantidade = movel ? 3 : nomes.length;
+  const orbitas = [];
+  const geoCartao = new PlaneGeometry(0.78, 0.44);
+  for (let i = 0; i < quantidade; i += 1) {
+    const [nome, cor] = nomes[i];
+    const cartao = new Mesh(
+      geoCartao,
+      new MeshBasicMaterial({ map: etiqueta(nome, cor), side: DoubleSide, toneMapped: false }),
+    );
+    cartao.userData.angulo = (i / quantidade) * Math.PI * 2;
+    mundo.add(cartao);
+    orbitas.push(cartao);
   }
 
+  cena.add(new HemisphereLight(0xf3efe6, 0x0c241c, 0.45));
+  cena.add(new AmbientLight(0xf6f3ec, 0.2));
+  const chave = new DirectionalLight(0xffd2a1, 3.4);
+  chave.position.set(-4.2, 6.2, 3.2);
+  const frio = new DirectionalLight(0x9ddec0, 1.35);
+  frio.position.set(3.4, 2.2, -2.6);
+  const ponto = new PointLight(0xd7f5c8, 8, 7, 2);
+  ponto.position.set(0.2, 1.2, 1.4);
+  cena.add(chave, frio, ponto);
+
+  const hero = palco.closest(".hero") || palco;
   let alvoX = 0;
   let alvoY = 0;
   let atualX = 0;
   let atualY = 0;
   let ativo = true;
-  let rodando = false;
-  let quadro = 0;
-  const fino = window.matchMedia("(pointer: fine)").matches;
+  let agendado = false;
+  let quadroId = 0;
+  const t0 = performance.now();
 
-  function noPonteiro(ev) {
-    if (!fino || ev.pointerType === "touch") return;
-    const r = palco.getBoundingClientRect();
-    alvoX = ((ev.clientX - r.left) / r.width - 0.5) * 2;
-    alvoY = ((ev.clientY - r.top) / r.height - 0.5) * 2;
+  function enquadrar() {
+    const caixa = palco.getBoundingClientRect();
+    const largura = Math.max(1, caixa.width);
+    const altura = Math.max(1, caixa.height);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, largura < 760 ? 1.35 : 1.7));
+    renderer.setSize(largura, altura, false);
+    camera.aspect = largura / altura;
+    if (camera.aspect < 0.9) {
+      mundo.scale.setScalar(0.92);
+      camera.position.set(0.12, 1.02, 4.55);
+      camera.lookAt(0, 0.22, 0);
+    } else {
+      mundo.scale.setScalar(1);
+      camera.position.set(-0.35, 1.12, 5.25);
+      camera.lookAt(-1.15, 0.55, 0);
+    }
+    camera.updateProjectionMatrix();
   }
 
-  function progressoScroll() {
-    const r = palco.getBoundingClientRect();
-    const meio = (r.top + r.height * 0.5) / Math.max(1, window.innerHeight);
-    return Math.max(-1, Math.min(1, (0.45 - meio) * 1.4));
+  function progresso() {
+    const r = hero.getBoundingClientRect();
+    return Math.max(0, Math.min(1, -r.top / Math.max(1, r.height)));
   }
 
-  function desenhar() {
-    const t = performance.now() * 0.001;
-    atualX += (alvoX - atualX) * 0.06;
-    atualY += (alvoY - atualY) * 0.06;
-    const scroll = progressoScroll();
-    terminal.rotation.y = atualX * 0.28 + Math.sin(t * 0.35) * 0.08;
-    terminal.rotation.x = -atualY * 0.05 + scroll * 0.08;
-    terminal.position.y = Math.sin(t * 0.8) * 0.018 - scroll * 0.12;
-    poeira.rotation.y = t * 0.03;
+  function desenhar(agora) {
+    const t = reduzido ? 0 : (agora - t0) * 0.001;
+    atualX += (alvoX - atualX) * 0.08;
+    atualY += (alvoY - atualY) * 0.08;
+    const p = progresso();
+    mundo.rotation.y = 0.62 + Math.sin(t * 0.55) * 0.48 + atualX * 0.42;
+    mundo.rotation.x = atualY * 0.12;
+    visor.position.y = 1.05 + p * 0.42 + Math.sin(t * 1.3) * 0.025;
+    visor.rotation.x = -0.22 - p * 0.2;
+    visor.rotation.z = p * 0.18;
+    base.position.y = 0.22 - p * 0.08;
+    anel.rotation.z = t * 0.8;
+    anel.position.y = 0.19 + Math.sin(t * 1.4) * 0.02;
+    orbitas.forEach((cartao) => {
+      const a = cartao.userData.angulo + t * 0.62;
+      cartao.position.set(
+        1.05 + Math.cos(a) * 0.38,
+        0.95 + Math.sin(a * 2 + t) * 0.28 + p * 0.2,
+        Math.sin(a) * 0.85,
+      );
+      cartao.lookAt(camera.position);
+    });
     renderer.render(cena, camera);
   }
 
   function pedir() {
-    if (rodando || !ativo) return;
-    rodando = true;
-    quadro = window.requestAnimationFrame(() => {
-      rodando = false;
+    if (!ativo || reduzido || agendado) return;
+    agendado = true;
+    quadroId = window.requestAnimationFrame((agora) => {
+      agendado = false;
       if (!ativo) return;
-      desenhar();
+      desenhar(agora);
+      if (Math.floor(agora / 700) !== Math.floor((agora - 16) / 700)) {
+        telaInfo.pintar(Math.floor(agora / 700) % 2 === 0);
+      }
       pedir();
     });
   }
 
+  function noPonteiro(ev) {
+    if (ev.pointerType === "touch") return;
+    const r = hero.getBoundingClientRect();
+    alvoX = ((ev.clientX - r.left) / r.width - 0.5) * 2;
+    alvoY = ((ev.clientY - r.top) / r.height - 0.5) * 2;
+    if (reduzido) desenhar(performance.now());
+  }
+
   const observado = new IntersectionObserver((entradas) => {
     const visivel = entradas.some((e) => e.isIntersecting);
-    if (visivel && !document.hidden) {
-      ativo = true;
-      pedir();
-    } else {
-      ativo = false;
-    }
-  }, { rootMargin: "80px" });
+    ativo = visivel && !document.hidden;
+    if (ativo) pedir();
+  }, { rootMargin: "120px" });
 
   function soltar() {
     ativo = false;
-    window.cancelAnimationFrame(quadro);
+    window.cancelAnimationFrame(quadroId);
     observado.disconnect();
-    palco.removeEventListener("pointermove", noPonteiro);
+    hero.removeEventListener("pointermove", noPonteiro);
     window.removeEventListener("resize", enquadrar);
     renderer.dispose();
   }
@@ -314,19 +384,16 @@ export function iniciar(canvas, palco) {
     soltar();
   }, { once: true });
 
-  palco.addEventListener("pointermove", noPonteiro);
+  hero.addEventListener("pointermove", noPonteiro);
   window.addEventListener("resize", enquadrar);
   window.addEventListener("pagehide", soltar, { once: true });
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) ativo = false;
-    else {
-      ativo = true;
-      pedir();
-    }
+    ativo = !document.hidden;
+    if (ativo) pedir();
   });
 
   enquadrar();
-  desenhar();
+  desenhar(performance.now());
   palco.classList.add("cena-pronta");
   const foto = palco.querySelector(".foto-balcao");
   if (foto) foto.setAttribute("aria-hidden", "true");
