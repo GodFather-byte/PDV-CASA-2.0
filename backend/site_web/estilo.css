@@ -423,6 +423,60 @@ dialog.checkout .preco { margin: .25rem 0 .35rem; }
     }
   }
 }
+/* A cena ocupa o hero inteiro. O texto fica por cima, à esquerda no desktop
+   e embaixo no celular. A foto só aparece se a classe sem-cena entrar. */
+.vitrine .hero {
+  position: relative;
+  display: block;
+  min-height: 100svh;
+  min-height: 100dvh;
+  padding: 0;
+  overflow: visible;
+  background: #07110e;
+}
+.vitrine .palco {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  height: auto;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  overflow: hidden;
+  background: #07110e;
+}
+.vitrine .hero-texto {
+  position: relative;
+  z-index: 2;
+  box-sizing: border-box;
+  width: min(42rem, 100%);
+  min-height: 100svh;
+  min-height: 100dvh;
+  margin: 0;
+  padding: calc(6.4rem + env(safe-area-inset-top)) clamp(1.15rem, 4vw, 4.2rem) 2.6rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding-bottom: 4.5rem;
+  background: linear-gradient(100deg, rgba(7, 17, 14, .92) 0%, rgba(7, 17, 14, .72) 28%, rgba(7, 17, 14, .2) 48%, rgba(7, 17, 14, 0) 62%);
+  pointer-events: none;
+}
+.vitrine .hero-texto a,
+.vitrine .hero-texto button { pointer-events: auto; }
+#edicoes .cartao,
+#planos .cartao {
+  transition: transform .18s ease, border-color .2s ease;
+  transform-style: preserve-3d;
+}
+@media (max-width: 800px) {
+  .vitrine .hero-texto {
+    width: 100%;
+    justify-content: flex-end;
+    background: linear-gradient(180deg, rgba(7, 17, 14, 0) 0%, rgba(7, 17, 14, .15) 34%, rgba(7, 17, 14, .78) 58%, rgba(7, 17, 14, .94) 100%);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   .hero-texto > *,

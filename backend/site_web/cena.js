@@ -1,5 +1,6 @@
-// Decide se a cena 3D entra. Sem WebGL, em aparelho fraco ou com movimento reduzido,
-// a foto do balcão fica no lugar. O Three.js só é baixado quando a cena vai mesmo rodar.
+// A cena 3D entra em qualquer aparelho com WebGL, inclusive celular.
+// A foto do balcão só fica se o navegador não tiver WebGL ou a cena falhar.
+// Movimento reduzido ainda mostra o terminal, parado, sem o giro contínuo.
 (function () {
   "use strict";
 
@@ -7,31 +8,47 @@
   const canvas = document.getElementById("hero-canvas");
   if (!palco || !canvas) return;
 
-  function fraco() {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return true;
-    const rede = navigator.connection;
-    if (rede && (rede.saveData || rede.effectiveType === "slow-2g" || rede.effectiveType === "2g")) return true;
-    if (navigator.deviceMemory && navigator.deviceMemory <= 2) return true;
-    if (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 2) return true;
+  const reduzido = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  function temWebGL() {
     try {
       const teste = document.createElement("canvas");
-      return !(teste.getContext("webgl2") || teste.getContext("webgl"));
-    } catch (erro) {
+      const gl = teste.getContext("webgl2") || teste.getContext("webgl");
+      if (!gl) return false;
+      const perder = gl.getExtension("WEBGL_lose_context");
+      if (perder) perder.loseContext();
       return true;
+    } catch (erro) {
+      return false;
     }
   }
 
-  if (fraco()) {
+  if (!temWebGL()) {
     palco.classList.add("sem-cena");
     return;
   }
 
-  function subir() {
-    import("/site/cena-webgl.js")
-      .then((mod) => mod.iniciar(canvas, palco))
-      .catch(() => palco.classList.add("sem-cena"));
-  }
+  import("/site/cena-webgl.js")
+    .then((mod) => mod.iniciar(canvas, palco, { reduzido: reduzido }))
+    .then(() => inclinarCartoes())
+    .catch(() => {
+      palco.classList.remove("cena-pronta");
+      palco.classList.add("sem-cena");
+    });
 
-  if ("requestIdleCallback" in window) window.requestIdleCallback(subir, { timeout: 1200 });
-  else window.addEventListener("load", () => window.setTimeout(subir, 280), { once: true });
+  function inclinarCartoes() {
+    if (reduzido || !window.matchMedia("(pointer: fine)").matches) return;
+    document.querySelectorAll("#edicoes .cartao, #planos .cartao").forEach((cartao) => {
+      cartao.addEventListener("pointermove", (ev) => {
+        if (ev.pointerType === "touch") return;
+        const r = cartao.getBoundingClientRect();
+        const x = (ev.clientX - r.left) / r.width - 0.5;
+        const y = (ev.clientY - r.top) / r.height - 0.5;
+        cartao.style.transform = "perspective(900px) rotateY(" + (x * 12).toFixed(2) + "deg) rotateX(" + (-y * 9).toFixed(2) + "deg)";
+      });
+      cartao.addEventListener("pointerleave", () => {
+        cartao.style.transform = "";
+      });
+    });
+  }
 })();
