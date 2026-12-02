@@ -115,7 +115,7 @@ class RelatoriosCusto:
             Coluna("Cupom", 8), Coluna("Produto", 24), Coluna("Venda", 12, "d"), Coluna("Custo", 12, "d"),
             Coluna("Situação", 16)])
         for r in self.banco.todos(
-                f"""SELECT v.cupom, pr.nome, i.total_cent, c.custo_cent
+                f"""SELECT COALESCE(v.cupom, 'Caderno') AS cupom, pr.nome, i.total_cent, c.custo_cent
                     FROM itens_venda i JOIN vendas v ON v.id = i.venda_id
                     JOIN produtos_historico pr ON pr.id = i.produto_id
                     JOIN subgrupos s ON s.id = pr.subgrupo_id JOIN grupos g ON g.id = s.grupo_id

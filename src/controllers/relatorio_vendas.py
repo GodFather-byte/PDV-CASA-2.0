@@ -107,10 +107,10 @@ class RelatoriosVendas:
         onde, p = self._onde_vendas(f, status)
         atual = TurnoController(self.banco).atual()
         linhas = [dict(r) for r in self.banco.todos(
-            f"""SELECT v.id, v.cupom, v.fechada_em, v.posicao, v.comanda, v.modalidade, v.status, v.total_cent, v.desconto_cent,
+            f"""SELECT v.id, COALESCE(v.cupom, 'Caderno') AS cupom, v.fechada_em, v.posicao, v.comanda, v.modalidade, v.status, v.total_cent, v.desconto_cent,
                        v.turno_id, o.nome AS operador, t.numero AS turno
                 FROM vendas v LEFT JOIN operadores o ON o.id = v.operador_id
-                LEFT JOIN turnos t ON t.id = v.turno_id WHERE {onde} ORDER BY v.cupom""", p)]
+                LEFT JOIN turnos t ON t.id = v.turno_id WHERE {onde} ORDER BY v.fechada_em, v.cupom""", p)]
         for ln in linhas:
             ln["cancelado"] = ln["status"] == "cancelada"
             ln["atual"] = bool(atual and ln["turno_id"] == atual["id"])

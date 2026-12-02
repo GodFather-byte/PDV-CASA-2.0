@@ -10,6 +10,7 @@ Regras principais:
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from uuid import uuid4
 
 from src.controllers import notificacoes, ficha_sangria
@@ -1071,6 +1072,55 @@ class CaixaController(DivisaoContaMixin):
             raise
         notificacoes.avisar(self.banco, "venda", "venda_fechada", venda_id)      # fora da transação: só avisa o que ficou gravado
         return self.obter(venda_id)
+
+    def registrar_venda_caderno(self, momento: str, itens: list[dict], tipo_pagamento_id: int, numero: str = "",
+                                uuid: str | None = None) -> int | None:
+        """Venda antiga, anotada no caderno antes de a loja usar o sistema, lançada depois (pela retaguarda).
+
+        Fica fechada no dia e hora em que aconteceu, marcada com origem 'caderno': entra nos relatórios e no painel
+        daquele dia, mas não entra em turno (nem no dinheiro da gaveta), não tem cupom, não baixa estoque (o estoque de
+        hoje já é o da prateleira) e não emite NFC-e. `itens`: [{produto_id, quantidade, preco_cent}].
+        Com o mesmo `uuid` não lança duas vezes (devolve None)."""
+        if uuid and self.banco.valor("SELECT id FROM vendas WHERE uuid = ?", (uuid,)):
+            return None
+        try:
+            datetime.strptime(momento, "%Y-%m-%d %H:%M:%S")
+        except (TypeError, ValueError):
+            raise ErroNegocio("Data da venda inválida.") from None
+        if momento > fmt.agora():
+            raise ErroNegocio("A venda do caderno não pode ter data no futuro.")
+        if not itens:
+            raise ErroNegocio("A venda do caderno precisa de pelo menos um produto.")
+        if not self.banco.valor("SELECT id FROM tipos_pagamento WHERE id = ?", (tipo_pagamento_id,)):
+            raise ErroNegocio("Forma de pagamento inválida.")
+        linhas, total = [], 0
+        for item in itens:
+            quantidade = round(float(item["quantidade"]), 4)
+            preco = int(item["preco_cent"])
+            if quantidade <= 0 or preco < 0:
+                raise ErroNegocio("Quantidade e preço da venda do caderno precisam ser positivos.")
+            linha_total = round(quantidade * preco)
+            total += linha_total
+            linhas.append((int(item["produto_id"]), quantidade, preco, linha_total))
+        terminal = self.banco.cfg_int("terminal", 1)
+        with self.banco.transacao():
+            venda_id = self.banco.inserir("vendas", {
+                "uuid": uuid or str(uuid4()), "turno_id": None, "cupom": None, "terminal": terminal,
+                "operador_id": self.operador_id, "modalidade": "balcao", "posicao": 0, "status": "fechada",
+                "aberta_em": momento, "ultimo_lancamento_em": momento, "fechada_em": momento, "pessoas": 1,
+                "subtotal_cent": total, "total_cent": total, "pago_cent": total,
+                "apelido": (f"Caderno nº {numero}" if numero else "Caderno")[:40], "origem": "caderno",
+                "sincronizado": 0})
+            for produto_id, quantidade, preco, linha_total in linhas:
+                self.banco.inserir("itens_venda", {
+                    "venda_id": venda_id, "produto_id": produto_id, "quantidade": quantidade,
+                    "preco_unit_cent": preco, "total_cent": linha_total, "cobra_servico": 0,
+                    "operador_id": self.operador_id, "criado_em": momento, "status_preparo": "entregue"})
+            self.banco.inserir("pagamentos_venda", {"venda_id": venda_id, "tipo_pagamento_id": tipo_pagamento_id,
+                                                    "valor_cent": total, "criado_em": momento, "turno_id": None})
+            from src.controllers.custos_venda import registrar as registrar_custos
+            registrar_custos(self.banco, venda_id, self.produtos, self.estoque)     # margem; sem baixa de estoque
+        return venda_id
 
     def _debitar_caderneta(self, cliente_id: int, total: int) -> None:
         c = self.banco.um("SELECT nome, saldo_cent, limite_cent, ativo FROM clientes WHERE id = ?", (cliente_id,))

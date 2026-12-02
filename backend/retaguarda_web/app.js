@@ -220,6 +220,7 @@
       botao("servicos", "Serviços cobrados");
     }
     abrirGrupo("Loja");
+    botao("caderno", "Vendas do caderno");
     botao("config", "Configurações");
     botao("impressora", "Impressora do cupom");
     botao("alteracoes", "Alterações enviadas", estado.visao.pendentes || null);
@@ -245,6 +246,7 @@
       else if (secao === "impressora") no = await telaImpressora();
       else if (secao === "config") no = telaConfig();
       else if (secao === "planilha") no = telaPlanilha();
+      else if (secao === "caderno") no = telaCaderno();
       else if (secao === "servicos") no = await telaServicos();
       else no = await telaAlteracoes();
       if (pedido !== estado.pedido) return;
@@ -1457,6 +1459,120 @@
     });
     return raiz;
   }
+  /** Vendas do caderno: a loja anotava tudo antes do sistema. Planilha com uma linha por produto vendido; o caixa
+   *  lança cada venda no dia em que aconteceu (sem turno, sem cupom, sem baixar estoque e sem nota fiscal). */
+  function telaCaderno() {
+    const raiz = el("section");
+    raiz.append(el("h1", "Vendas do caderno"));
+    raiz.append(el("p", "Para lançar as vendas anotadas no caderno antes de a loja usar o sistema. Monte uma planilha " +
+      "(Excel ou CSV) com uma linha por produto vendido e os títulos: Data, Hora (opcional), Venda (o número da " +
+      "venda no caderno; linhas com a mesma data e número viram uma venda só), Produto (o nome como está no caixa) " +
+      "ou Código, Quantidade, Preço (unitário) ou Total, e Pagamento (dinheiro, pix, débito, crédito). Sem preço, " +
+      "vale o do cadastro.", "suave"));
+    raiz.append(el("p", "Essas vendas entram nos relatórios e no painel no dia em que aconteceram. Não entram no caixa " +
+      "de hoje, não baixam o estoque e não emitem nota fiscal.", "suave"));
+    const modelo = botaoPequeno("Baixar planilha modelo", () => {
+      const linhas = ["Data;Hora;Venda;Produto;Quantidade;Preço;Pagamento",
+        "15/10/2026;20:30;1;CERVEJA LATA;6;5,00;Pix", "15/10/2026;20:30;1;GELO;1;8,00;Pix",
+        "15/10/2026;21:10;2;REFRIGERANTE 2L;1;;Dinheiro"];
+      const blob = new Blob(["\ufeff" + linhas.join("\r\n")], { type: "text/csv;charset=utf-8" });
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = "vendas-do-caderno-modelo.csv";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    });
+    const arquivo = el("input");
+    arquivo.type = "file";
+    arquivo.accept = ".csv,.xlsx,.xlsm,.txt";
+    arquivo.dataset.seletor = "caderno-arquivo";
+    const area = el("div");
+    raiz.append(modelo, arquivo, area);
+    function desenhar(r) {
+      limpar(area);
+      const vendas = r.vendas || [];
+      const itens = vendas.reduce((n, v) => n + v.itens.length, 0);
+      const total = vendas.reduce((n, v) => n + (v.total_cent || 0), 0);
+      const dias = vendas.length ? dataBr(vendas[0].data) + " a " + dataBr(vendas[vendas.length - 1].data) : "";
+      area.append(el("p", vendas.length + " vendas (" + itens + " produtos) de " + dias +
+        (r.conferido ? ", " + dinheiro(total) + " no total." : ".")));
+      if (r.total_erros) {
+        area.append(el("p", r.total_erros + " linha(s) com problema ficaram de fora:", "aviso"));
+        const ul = el("ul");
+        r.erros.slice(0, 30).forEach((e) => ul.append(el("li", "Linha " + e.linha + ": " + e.problema)));
+        area.append(ul);
+      }
+      if (!r.conferido) area.append(el("p", "O caixa ainda não mandou o cadastro de produtos: os nomes serão conferidos no caixa.", "suave"));
+      if (r.nao_achados && r.nao_achados.length) {
+        area.append(el("p", "Estes produtos não estão cadastrados no caixa. Cadastre-os ou corrija o nome na planilha e escolha o arquivo de novo:", "aviso"));
+        const ul = el("ul");
+        r.nao_achados.slice(0, 50).forEach((n) => ul.append(el("li", n)));
+        area.append(ul);
+      }
+      const rolagem = el("div", null, "tabela-rolagem");
+      const tabela = el("table");
+      const cab = el("tr");
+      ["Data", "Hora", "Nº", "Produtos", "Pagamento", "Total"].forEach((t) => cab.append(el("th", t)));
+      const thead = el("thead");
+      thead.append(cab);
+      tabela.append(thead);
+      const corpo = el("tbody");
+      vendas.slice(0, 300).forEach((v) => {
+        const tr = el("tr");
+        tr.append(el("td", dataBr(v.data)), el("td", v.hora), el("td", v.numero || ""),
+          el("td", v.itens.map((i) => (i.quantidade !== 1 ? i.quantidade + "× " : "") + (i.nome_caixa || i.produto || i.codigo) +
+            (i.achado === false ? " (não achado)" : "")).join(", ")),
+          el("td", v.pagamento || "Dinheiro"), el("td", r.conferido ? dinheiro(v.total_cent || 0) : ""));
+        corpo.append(tr);
+      });
+      tabela.append(corpo);
+      rolagem.append(tabela);
+      area.append(rolagem);
+      if (vendas.length > 300) area.append(el("p", "Mostrando as 300 primeiras; todas vão para o caixa.", "suave"));
+      const bloqueado = !vendas.length || (r.nao_achados && r.nao_achados.length);
+      const enviar = el("button", "Lançar " + vendas.length + " vendas no caixa", "botao");
+      enviar.type = "button";
+      enviar.disabled = !!bloqueado;
+      enviar.dataset.seletor = "caderno-enviar";
+      enviar.addEventListener("click", async () => {
+        if (!window.confirm("Lançar " + vendas.length + " vendas do caderno? Elas entram nos relatórios dos dias em que aconteceram.")) return;
+        enviar.disabled = true;
+        try {
+          // Lotes de até 300 vendas e uns 55 KB (limite de cada alteração na nuvem).
+          const limpas = vendas.map((v) => ({ data: v.data, hora: v.hora, numero: v.numero, pagamento: v.pagamento,
+            itens: v.itens.map((i) => ({ produto: i.produto, codigo: i.codigo, quantidade: i.quantidade, preco_cent: i.preco_cent })) }));
+          let lote = [], enviados = 0;
+          const mandar = async () => {
+            if (!lote.length) return;
+            await api("/comandos", "POST", { tipo: "vendas.caderno", dados: { vendas: lote },
+              resumo: "Vendas do caderno: " + lote.length + " (" + dataBr(lote[0].data) + " a " + dataBr(lote[lote.length - 1].data) + ")" });
+            enviados += lote.length;
+            lote = [];
+          };
+          for (const v of limpas) {
+            if (lote.length >= 300 || JSON.stringify(lote.concat([v])).length > 55000) await mandar();
+            lote.push(v);
+          }
+          await mandar();
+          recado(enviados + " vendas enviadas ao caixa. Acompanhe em Alterações enviadas.");
+          arquivo.value = "";
+          limpar(area);
+          atualizarContador();
+        } catch (erro) { recado(erro.message); enviar.disabled = false; }
+      });
+      area.append(enviar);
+    }
+    arquivo.addEventListener("change", async () => {
+      const f = arquivo.files && arquivo.files[0];
+      if (!f) return;
+      limpar(area).append(el("p", "Lendo…", "suave"));
+      try {
+        desenhar(await api("/caderno/planilha", "POST", { nome: f.name, conteudo: await lerArquivo(f) }));
+      } catch (erro) { limpar(area).append(el("p", erro.message, "aviso")); }
+    });
+    return raiz;
+  }
+
   /** Tamanho do cupom da impressora do caixa principal: papel (58/80 mm) e letra (normal/pequena). O caixa aplica
    *  na próxima sincronização e, se pedido, imprime a página de teste com a régua. */
   async function telaImpressora() {
