@@ -119,7 +119,7 @@ jobs:
           TAG: rascunho-willrestaurante-${{ github.sha }}
           PASTA: release
         run: |
-          id=$(gh api --paginate "repos/$DESTINO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | .id' | head -1)
+          id=$( { gh api --paginate "repos/$DESTINO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | .id'; gh api graphql -f dono="${DESTINO%%/*}" -f nome="${DESTINO#*/}" -f query='query($dono:String!,$nome:String!){repository(owner:$dono,name:$nome){releases(first:100,orderBy:{field:CREATED_AT,direction:DESC}){nodes{databaseId tagName}}}}' --jq '.data.repository.releases.nodes[] | select(.tagName == env.TAG) | .databaseId'; } | head -1)
           [ -n "$id" ] || { echo "Rascunho $TAG não encontrado: o build não entregou o instalador."; exit 1; }
           mkdir -p "$PASTA"
           gh api "repos/$DESTINO/releases/$id/assets" --jq '.[] | "\(.id) \(.name)"' | while read -r aid nome; do

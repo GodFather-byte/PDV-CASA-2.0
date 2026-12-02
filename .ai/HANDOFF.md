@@ -2,7 +2,8 @@
 
 - Os workflows de instalador procuravam o rascunho em `releases?per_page=100` do willpdv-downloads; com mais de 100
   publicações o rascunho novo ficava fora da 1ª página e a 1.14.39 falhou com "rascunho não encontrado". Agora toda
-  busca usa `gh api --paginate`. Teste em `tests/test_apps_desktop.py` (TesteBuscaDeRascunhos).
+  busca usa `gh api --paginate`. Nem assim: a lista REST não traz mais os rascunhos (o rascunho existe, visto na página).
+  Agora a busca do id também pergunta pelo GraphQL (`releases` com `tagName`). Teste em `tests/test_apps_desktop.py` (TesteBuscaDeRascunhos).
 
 # Handoff de 02/12/2026: Copiloto (IA) na central, retaguarda, painel do dono e caixa (branch `copiloto`)
 
