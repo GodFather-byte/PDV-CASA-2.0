@@ -369,6 +369,12 @@ class TestConfiguracoesQt(BaseTeste):
         self.assertEqual(self.banco.cfg("servico_pct"), "12.5")
         self.assertEqual(self.banco.cfg_int("num_mesas"), 30)
 
+    def test_senha_do_certificado_nao_aparece_na_tela(self):
+        janela = self.janela()
+        editor = next(campos["nfce_certificado_senha"] for campos in janela.campos.values()
+                      if "nfce_certificado_senha" in campos)
+        self.assertEqual(editor.echoMode(), QLineEdit.EchoMode.Password)
+
     def test_token_oculto_so_substituido_ou_apagado_explicitamente(self):
         self.ctx.config.salvar_config({"api_token": "token-anterior"})
         janela = self.janela()

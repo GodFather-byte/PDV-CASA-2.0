@@ -153,6 +153,8 @@ class JanelaConfiguracoes(QDialog):
                     if chave in SEGREDOS:
                         editor.setEchoMode(QLineEdit.EchoMode.Password)
                         editor.setPlaceholderText("Vazio mantém o token atual")
+                    elif tipo == "segredo":                    # senha do certificado, tokens: não aparecem na tela
+                        editor.setEchoMode(QLineEdit.EchoMode.Password)
                 editor.setAccessibleName(rotulo)
                 self.campos[secao][chave] = editor
                 corpo = self._cartao(coluna, cartoes, grupo)

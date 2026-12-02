@@ -191,6 +191,32 @@ def ler_retorno(conteudo: bytes, http: int = 200) -> Retorno:
     return Retorno("rejeitada", cstat, motivo, http=http)
 
 
+def cadeia_confiavel() -> str:
+    """Arquivo com as autoridades em que o caixa confia para falar com a SEFAZ: as do certifi (padrão do requests) mais
+    a cadeia ICP-Brasil, que assina os servidores da SEFAZ e não vem no certifi. Gerado uma vez por versão, na pasta
+    temporária; se não der para gravar, cai no padrão do requests."""
+    import hashlib
+    import tempfile
+    from pathlib import Path
+
+    from src.fiscal.sefaz.cadeia_icp import PEM
+    try:
+        import certifi
+        base = Path(certifi.where()).read_text(encoding="utf-8")
+    except (ImportError, OSError):
+        base = ""
+    conteudo = base.rstrip() + "\n" + PEM
+    destino = Path(tempfile.gettempdir()) / f"willpdv-cadeia-{hashlib.sha256(conteudo.encode()).hexdigest()[:16]}.pem"
+    try:
+        if not destino.is_file() or destino.stat().st_size != len(conteudo.encode()):
+            temporario = destino.with_suffix(".tmp")
+            temporario.write_text(conteudo, encoding="utf-8")
+            temporario.replace(destino)
+    except OSError:
+        return True
+    return str(destino)
+
+
 class ClienteSefaz:
     def __init__(self, certificado: Certificado, ambiente: str, http=None, timeout=(10, 30)):
         if ambiente not in URLS:
@@ -206,7 +232,7 @@ class ClienteSefaz:
         try:
             with self.certificado.arquivos_pem() as cert:
                 r = self.http.post(URLS[self.ambiente] + arquivo, data=envelope(servico, corpo), headers=cabecalho,
-                                   cert=cert, timeout=self.timeout)
+                                   cert=cert, timeout=self.timeout, verify=cadeia_confiavel())
         except (OSError, ValueError) as erro:
             return Retorno(None, motivo=f"Sem conexão com a SEFAZ ({type(erro).__name__}).")
         codigo = int(getattr(r, "status_code", 0) or 0)
