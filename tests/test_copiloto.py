@@ -103,6 +103,54 @@ class TesteConversa(BaseCopiloto):
         retaguarda.sincronizar(self.banco, self.ponte, forcar=True)
         self.assertEqual(self.banco.valor("SELECT preco_cent FROM produtos WHERE id = ?", (self.skol,)), novo)
 
+    def test_ncm_pela_tabela_oficial_so_grava_codigo_que_existe(self):
+        self.ligar_ia()
+        self.banco.executar("UPDATE produtos SET ncm = NULL WHERE id = ?", (self.skol,))
+        r, chamar = self.conversar([
+            usar("consultar_ncm", {"termo": "cervejas de malte", "produto": "skol lata"}),
+            usar("propor_alterar_produtos", {"alteracoes": [{"produto_id": self.skol, "ncm": "1234.56.78"}]}, "t2"),
+            usar("propor_alterar_produtos", {"alteracoes": [{"produto_id": self.skol, "ncm": "2203.00.00"}]}, "t3"),
+            falar("Preparei o NCM. Confira com o contador e toque em Confirmar."),
+        ], "preenche o ncm da skol")
+        self.assertEqual(r.status_code, 200, r.text)
+        chamadas = [c.args[0]["messages"] for c in chamar.call_args_list]
+        consulta = json.loads(chamadas[1][2]["content"][0]["content"])
+        self.assertEqual(consulta["candidatos"][0]["ncm"], "22030000")
+        self.assertIn("Vigente", consulta["tabela"])
+        self.assertIn("não existe na tabela oficial", chamadas[2][4]["content"][0]["content"])   # código inventado
+        (proposta,) = r.json()["propostas"]
+        self.assertIn("NCM: — → 22030000 (Cervejas de malte)", proposta["linhas"][0])
+        ok = self.http.post("/v1/painel/copiloto/confirmar", json={"proposta": proposta}, headers=self.dono)
+        self.assertEqual(ok.status_code, 200, ok.text)
+        from src.sync import retaguarda
+        retaguarda.sincronizar(self.banco, self.ponte, forcar=True)
+        self.assertEqual(self.banco.valor("SELECT ncm FROM produtos WHERE id = ?", (self.skol,)), "22030000")
+
+    def test_foto_vai_para_a_ia_so_na_ultima_mensagem_e_arquivo_falso_e_recusado(self):
+        import base64
+        self.ligar_ia()
+        jpeg = base64.b64encode(b"\xff\xd8\xff\xe0" + b"0" * 64).decode()
+        conversa = [{"papel": "usuario", "texto": "olha", "imagens": [{}]},
+                    {"papel": "copiloto", "texto": "vi"},
+                    {"papel": "usuario", "texto": "", "imagens": [{"tipo": "image/jpeg", "dados": jpeg}]}]
+        with mock.patch.object(copiloto, "_chamar", side_effect=[falar("É um picolé.")]) as chamar:
+            r = self.http.post("/v1/painel/copiloto/mensagem", json={"mensagens": conversa}, headers=self.dono)
+        self.assertEqual(r.status_code, 200, r.text)
+        enviadas = chamar.call_args.args[0]["messages"]
+        self.assertEqual(enviadas[0]["content"], "olha\n[o usuário mandou foto(s) nesta mensagem]")
+        ultimo = enviadas[-1]["content"]
+        self.assertEqual([b["type"] for b in ultimo], ["image", "text"])
+        self.assertEqual(ultimo[0]["source"], {"type": "base64", "media_type": "image/jpeg", "data": jpeg})
+        for ruim in ([{"tipo": "image/jpeg", "dados": base64.b64encode(b"MZ programa").decode()}],
+                     [{"tipo": "application/pdf", "dados": jpeg}],
+                     [{"tipo": "image/jpeg", "dados": jpeg}] * 4):
+            with mock.patch.object(copiloto, "_chamar") as chamar:
+                r = self.http.post("/v1/painel/copiloto/mensagem",
+                                   json={"mensagens": [{"papel": "usuario", "texto": "x", "imagens": ruim}]},
+                                   headers=self.dono)
+            self.assertEqual(r.status_code, 422, r.text)
+            chamar.assert_not_called()
+
     def test_estoque_e_cadastro_novo_chegam_ao_caixa(self):
         self.ligar_ia()
         antes = self.banco.valor("SELECT qt_atual FROM produtos WHERE id = ?", (self.skol,)) or 0
@@ -186,6 +234,23 @@ class TesteCentral(BaseCopiloto):
         self.assertTrue(info["ativo"])
 
 
+class TesteTabelaNcm(unittest.TestCase):
+    def test_tabela_oficial_embutida(self):
+        from src.fiscal import ncm, ncm_oficial
+        self.assertGreater(len(ncm_oficial.tabela()), 10000)
+        self.assertTrue(ncm_oficial.existe("2105.00.10"))
+        self.assertFalse(ncm_oficial.existe("12345678"))
+        self.assertIn("Sorvetes", ncm_oficial.descricao("21050010"))
+        self.assertEqual(ncm_oficial.buscar("cerveja de malte")[0]["ncm"], "22030000")
+        self.assertEqual({i["ncm"][:4] for i in ncm_oficial.buscar("2202")}, {"2202"})
+        self.assertEqual(ncm_oficial.buscar("de da"), [])
+        # As sugestões prontas do sistema e os catálogos só podem trazer código que existe.
+        self.assertEqual([c for _, c, _ in ncm.SUGESTOES if c and not ncm_oficial.existe(c)], [])
+        from src.controllers.catalogo import CATALOGOS
+        fora = sorted({i.ncm for c in CATALOGOS.values() for i in c.itens if i.ncm and not ncm_oficial.existe(i.ncm)})
+        self.assertEqual(fora, [])
+
+
 class TesteClienteDoCaixa(unittest.TestCase):
     def test_rotas_e_erros(self):
         from src.core.erros import ErroNegocio
@@ -248,6 +313,36 @@ class TesteJanela(BaseNuvem):
             botao.click()
             confirmar.assert_called_once()
             self.assertEqual(rodadas, ["info", "mensagem", "confirmar:1"])
+
+    def test_foto_anexada_vai_reduzida_na_mensagem(self):
+        import base64
+        import tempfile
+        from PySide6.QtGui import QImage
+        from PySide6.QtWidgets import QApplication
+        from src.ui_qt import copiloto as tela
+        QApplication.instance() or QApplication([])
+        self.banco.cfg_set("api_url", "https://nuvem.exemplo/v1/sincronizar")
+        self.banco.cfg_set("api_token", "token-da-loja")
+        pasta = tempfile.mkdtemp()
+        grande = str(Path(pasta) / "nota.png")
+        imagem = QImage(3000, 1500, QImage.Format.Format_RGB32)
+        imagem.fill(0x336699)
+        self.assertTrue(imagem.save(grande))
+        (Path(pasta) / "nao_e_foto.jpg").write_bytes(b"texto")
+        with mock.patch.object(tela.nuvem, "info", return_value={"nome": "Copiloto", "ativo": True, "restantes": 5}), \
+                mock.patch.object(tela.nuvem, "mensagem", return_value={"texto": "Li a nota", "propostas": []}) as envio:
+            janela = tela.JanelaCopiloto(self.ctx, None, lambda tarefa: tarefa.run())
+            self.addCleanup(janela.deleteLater)
+            self.assertEqual(janela.anexar_fotos([str(Path(pasta) / "nao_e_foto.jpg")]), 0)
+            self.assertIn("Não consegui abrir", janela.situacao.text())
+            self.assertEqual(janela.anexar_fotos([grande] * 5), tela.MAX_FOTOS)
+            self.assertTrue(janela.mandar())                               # sem texto: a foto basta
+            mandadas = envio.call_args.args[2]
+            fotos = mandadas[0]["imagens"]
+            self.assertEqual(len(fotos), tela.MAX_FOTOS)
+            reduzida = QImage.fromData(base64.b64decode(fotos[0]["dados"]))
+            self.assertEqual((fotos[0]["tipo"], reduzida.width(), reduzida.height()), ("image/jpeg", 1280, 640))
+            self.assertEqual(janela.fotos, [])
 
     def test_sem_permissao_ou_sem_nuvem_fica_desligada(self):
         from PySide6.QtWidgets import QApplication

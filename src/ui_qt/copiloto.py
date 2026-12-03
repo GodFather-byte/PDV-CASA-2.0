@@ -45,11 +45,37 @@ def exigir_acesso(ctx) -> None:
     ctx.acesso.exigir(ctx.operador, entidade.modulo)
 
 
+MAX_FOTOS = 3
+LADO_MAXIMO = 1280                      # px: dá para ler rótulo e nota, e a foto vai pequena para a nuvem
+
+
+def reduzir_foto(caminho: str) -> dict:
+    """Foto do disco -> {tipo, dados}: JPEG de até 1280 px em base64, pronto para mandar ao copiloto."""
+    import base64
+
+    from PySide6.QtCore import QBuffer, QIODevice
+    from PySide6.QtGui import QImageReader
+    leitor = QImageReader(caminho)
+    leitor.setAutoTransform(True)        # respeita a rotação que o celular grava na foto
+    imagem = leitor.read()
+    if imagem.isNull():
+        raise ErroNegocio("Não consegui abrir essa foto. Use um arquivo JPG ou PNG.")
+    if max(imagem.width(), imagem.height()) > LADO_MAXIMO:
+        imagem = imagem.scaled(LADO_MAXIMO, LADO_MAXIMO, Qt.AspectRatioMode.KeepAspectRatio,
+                               Qt.TransformationMode.SmoothTransformation)
+    saida = QBuffer()
+    saida.open(QIODevice.OpenModeFlag.WriteOnly)
+    if not imagem.save(saida, "JPEG", 80):
+        raise ErroNegocio("Não consegui preparar essa foto para enviar.")
+    return {"tipo": "image/jpeg", "dados": base64.b64encode(bytes(saida.data())).decode("ascii")}
+
+
 class JanelaCopiloto(QWidget):
     def __init__(self, ctx, parent=None, executar=None):
         super().__init__(parent, Qt.WindowType.Window)
         self.ctx = ctx
         self.mensagens: list[dict] = []
+        self.fotos: list[dict] = []          # fotos anexadas que vão na próxima mensagem
         self.ocupado = False
         self.nome = "Copiloto"
         self._pensando = None
@@ -69,7 +95,8 @@ class JanelaCopiloto(QWidget):
         nova.clicked.connect(self.nova_conversa)
         topo.addWidget(nova)
         layout.addLayout(topo)
-        self.aviso = tema.texto("Consulto vendas, estoque e preços, cadastro produtos e ajusto preço e estoque. Nada "
+        self.aviso = tema.texto("Consulto vendas, estoque e preços, cadastro produtos, ajusto preço e estoque e "
+                                "preencho o NCM pela tabela oficial. Aceito foto de produto ou de nota de compra. Nada "
                                 "muda no caixa antes de você tocar em Confirmar.", "legenda")
         layout.addWidget(self.aviso)
         self.rolagem = QScrollArea()
@@ -92,6 +119,11 @@ class JanelaCopiloto(QWidget):
         linha = QHBoxLayout()
         self.situacao = tema.texto("", "legenda")
         linha.addWidget(self.situacao, 1)
+        self.foto = QPushButton("📷 Foto")
+        self.foto.setObjectName("discreto")
+        self.foto.setToolTip(f"Anexar até {MAX_FOTOS} fotos (produto, prateleira, nota de compra)")
+        self.foto.clicked.connect(self.escolher_fotos)
+        linha.addWidget(self.foto)
         self.enviar = QPushButton("Enviar")
         self.enviar.setObjectName("primario")
         self.enviar.clicked.connect(self.mandar)
@@ -115,6 +147,7 @@ class JanelaCopiloto(QWidget):
         self.situacao.setText(motivo)
         self.enviar.setEnabled(False)
         self.campo.setEnabled(False)
+        self.foto.setEnabled(False)
 
     @Slot(str, object, object)
     def _resposta(self, nome, resultado, erro):
@@ -170,12 +203,41 @@ class JanelaCopiloto(QWidget):
             return True
         return super().eventFilter(objeto, evento)
 
+    def escolher_fotos(self):
+        from PySide6.QtWidgets import QFileDialog
+        caminhos, _ = QFileDialog.getOpenFileNames(self, "Fotos para o copiloto", "",
+                                                   "Fotos (*.jpg *.jpeg *.png *.webp *.bmp)")
+        return self.anexar_fotos(caminhos)
+
+    def anexar_fotos(self, caminhos) -> int:
+        """Junta as fotos à próxima mensagem. Devolve quantas estão anexadas."""
+        for caminho in caminhos or []:
+            if len(self.fotos) >= MAX_FOTOS:
+                self.situacao.setText(f"No máximo {MAX_FOTOS} fotos por mensagem.")
+                break
+            try:
+                self.fotos.append(reduzir_foto(str(caminho)))
+            except ErroNegocio as erro:
+                self.situacao.setText(str(erro))
+                return len(self.fotos)
+        else:
+            if self.fotos:
+                self.situacao.setText(f"{len(self.fotos)} foto(s) anexada(s). Escreva o pedido e toque em Enviar.")
+        return len(self.fotos)
+
     def mandar(self):
         texto = self.campo.toPlainText().strip()
-        if not texto or self.ocupado or self._credenciais is None or not self.enviar.isEnabled():
+        if (not texto and not self.fotos) or self.ocupado or self._credenciais is None or not self.enviar.isEnabled():
             return False
         self.campo.clear()
-        self.mensagens.append({"papel": "usuario", "texto": texto[:3000]})
+        fotos, self.fotos = self.fotos, []
+        texto = texto or "Veja a(s) foto(s)."
+        mensagem = {"papel": "usuario", "texto": texto[:3000]}
+        if fotos:
+            mensagem["imagens"] = fotos
+            self.situacao.setText("")
+            texto = f"📷 {len(fotos)} foto(s)\n{texto}"
+        self.mensagens.append(mensagem)
         self._balao(texto, meu=True)
         self.ocupado = True
         self.enviar.setEnabled(False)
@@ -185,6 +247,7 @@ class JanelaCopiloto(QWidget):
 
     def nova_conversa(self):
         self.mensagens.clear()
+        self.fotos.clear()
         while self.lista.count() > 1:
             item = self.lista.takeAt(0)
             if item.widget() is not None:
