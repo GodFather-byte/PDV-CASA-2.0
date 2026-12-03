@@ -86,7 +86,8 @@ TITULO = "WillPDV — sistema de caixa (PDV) em Osasco e região"
 def meta_descricao() -> str:
     return (
         "WillPDV, sistema de caixa (PDV) em Osasco e região para adega, restaurante, "
-        f"variedades, hotel, pousada, boate e bar. Planos a partir de {fmt_brl(precos.ADEGA_MENSAL_CENT)} por mês, "
+        "variedades, hotel, pousada, boate e bar. Vende sem internet e tem copiloto com IA. "
+        f"Planos a partir de {fmt_brl(precos.ADEGA_MENSAL_CENT)} por mês, "
         "anual com 2 meses grátis e instalação grátis."
     )
 

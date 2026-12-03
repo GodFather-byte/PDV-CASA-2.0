@@ -37,9 +37,9 @@
   <main id="inicio" tabindex="-1">
     <section class="hero" aria-labelledby="hero-titulo">
       <div class="hero-texto">
-        <p class="selo">Sistema de caixa para Windows</p>
-        <h1 id="hero-titulo">O caixa da sua casa, <em>mesmo sem internet.</em></h1>
-        <p class="lead">Cuide das vendas, do estoque e do fechamento no balcão. Acompanhe o movimento da loja pelo celular.</p>
+        <p class="selo">Sistema de caixa com IA, para Windows</p>
+        <h1 id="hero-titulo">Internet caiu? <em>Seu caixa continua vendendo.</em></h1>
+        <p class="lead">Chega de fila parada e venda perdida. O WillPDV vende, imprime e fecha o turno sem rede, e ainda tem um copiloto com IA que cadastra produto e ajusta preço quando você pede. Você acompanha tudo pelo celular.</p>
         <ul class="hero-fatos">
           <li>A partir de {{adega_mensal}} por mês</li>
           <li>{{meses_gratis}} meses grátis no anual</li>
@@ -68,6 +68,36 @@
           <li><strong>{{meses_gratis}} meses grátis</strong><span>No anual você usa 12 meses e paga {{meses_cobrados}}. No mensal não há fidelidade.</span></li>
           <li><strong>Venda sem internet</strong><span>O caixa vende, imprime e fecha o turno sem rede. A nuvem entra quando ela volta.</span></li>
         </ul>
+      </section>
+
+      <section id="novidades">
+        <p class="olho">O que os outros não têm</p>
+        <h2>Um caixa que trabalha junto com você</h2>
+        <p class="lead">Feito por quem fica no balcão todo dia. Cada item abaixo já está no programa.</p>
+        <ul class="grade recursos">
+          <li><span class="icone" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg></span><strong>Copiloto com IA</strong><span>Você escreve "a Skol agora é 5,50" ou "chegaram 2 caixas de Heineken". Ele prepara, você confirma, o caixa aplica.</span></li>
+          <li><span class="icone" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM8 9h8M8 13h8M8 17h5"/></svg></span><strong>NCM sem dor de cabeça</strong><span>A tabela oficial vem dentro do programa. O copiloto acha o código do produto e você só confirma com o contador.</span></li>
+          <li><span class="icone" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 21h14M6 21l1-11h10l1 11M9 10V6a3 3 0 0 1 6 0v4"/></svg></span><strong>Venda por peso</strong><span>Sorvete, açaí e self-service por quilo: a balança Toledo manda o peso direto para a venda.</span></li>
+          <li><span class="icone" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 2h12v20l-3-2-3 2-3-2-3 2zM9 7h6M9 11h6M9 15h4"/></svg></span><strong>CPF ou CNPJ na nota</strong><span>O caixa pergunta na hora de fechar. Quem não quer, aperta Enter e segue.</span></li>
+        </ul>
+      </section>
+
+      <section id="trocar">
+        <p class="olho">Na ponta do lápis</p>
+        <h2>Por que trocar de sistema agora</h2>
+        <div class="compara" role="table" aria-label="Sistema comum comparado ao WillPDV">
+          <div class="compara-linha cabeca" role="row"><span role="columnheader">No dia a dia</span><span role="columnheader">Sistema comum</span><span role="columnheader">WillPDV</span></div>
+          <div class="compara-linha" role="row"><span role="cell">A internet caiu</span><span role="cell">O caixa trava e a fila cresce</span><strong role="cell">Vende, imprime e fecha o turno</strong></div>
+          <div class="compara-linha" role="row"><span role="cell">Para começar</span><span role="cell">Taxa de instalação e treinamento</span><strong role="cell">Instalação grátis na sua loja</strong></div>
+          <div class="compara-linha" role="row"><span role="cell">Contrato</span><span role="cell">Fidelidade e multa para sair</span><strong role="cell">Mensal sem fidelidade</strong></div>
+          <div class="compara-linha" role="row"><span role="cell">Preço</span><span role="cell">Só depois de falar com o vendedor</span><strong role="cell">Publicado aqui, a partir de {{adega_mensal}}</strong></div>
+          <div class="compara-linha" role="row"><span role="cell">Mudar um preço</span><span role="cell">Abrir cadastro, procurar, salvar</span><strong role="cell">Pedir ao copiloto e confirmar</strong></div>
+          <div class="compara-linha" role="row"><span role="cell">Longe da loja</span><span role="cell">Aplicativo pago à parte</span><strong role="cell">Painel do dono no navegador do celular</strong></div>
+        </div>
+        <div class="acoes">
+          <a class="botao" href="#teste">Quero testar {{dias_teste}} dias grátis <span aria-hidden="true">→</span></a>
+          <a class="zap" href="{{zap_contato}}">Tirar dúvida no WhatsApp</a>
+        </div>
       </section>
 
       <section id="edicoes">
@@ -342,8 +372,8 @@
 
     <section class="fecho">
       <p class="olho">WillPDV — Willyan Neres, Osasco-SP</p>
-      <h2>O caixa da casa, pronto para a primeira venda.</h2>
-      <p class="lead">Teste grátis de {{dias_teste}} dias, sem cartão. A instalação na loja é grátis.</p>
+      <h2>Cada dia com caixa travado é venda que não volta.</h2>
+      <p class="lead">Teste {{dias_teste}} dias sem cartão e sem compromisso. A instalação na loja é grátis e o caixa sai vendendo no mesmo dia.</p>
       <div class="acoes">
         <a class="botao" href="#teste">Testar por {{dias_teste}} dias <span aria-hidden="true">→</span></a>
         <a class="zap" href="{{zap_contato}}">Falar no WhatsApp</a>

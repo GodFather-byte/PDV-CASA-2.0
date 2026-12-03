@@ -191,6 +191,19 @@ class TesteSite(unittest.TestCase):
         with mock.patch.dict(os.environ, {site.VAR_WHATSAPP: "abc"}):
             self.assertEqual(site.numero_whatsapp(), site_precos.WHATSAPP_PADRAO)
 
+    def test_chamada_forte_mostra_o_que_ja_existe_e_compara_sem_citar_concorrente(self):
+        with _sem_whatsapp_no_ambiente():
+            texto = self.http.get("/").text
+        self.assertIn("Internet caiu?", texto)
+        for trecho in ('id="novidades"', "Copiloto com IA", "Venda por peso", "CPF ou CNPJ na nota",
+                       'id="trocar"', "Mensal sem fidelidade", "Instalação grátis na sua loja"):
+            self.assertIn(trecho, texto)
+        self.assertLess(texto.index('id="novidades"'), texto.index('id="trocar"'))
+        self.assertLess(texto.index('id="trocar"'), texto.index('id="edicoes"'))
+        # Propaganda sem promessa que o programa ainda não cumpre: NFC-e própria segue em homologação.
+        for proibido in ("SEFAZ", "NFC-e", "nota fiscal"):
+            self.assertNotIn(proibido, texto)
+
     def test_landing_carrega_cena_local_e_a_foto_de_reserva(self):
         with _sem_whatsapp_no_ambiente():
             texto = self.http.get("/").text

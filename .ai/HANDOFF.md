@@ -1,3 +1,11 @@
+# Handoff de 03/12/2026: site com chamada mais forte (branch `site-mais-forte`)
+
+- `backend/site_web/index.html`: hero novo ("Internet caiu? Seu caixa continua vendendo."), seção `#novidades`
+  (copiloto com IA, NCM pela tabela, venda por peso, CPF/CNPJ) e `#trocar` (comparação com "sistema comum", sem
+  citar concorrente), fecho mais direto. CSS da tabela em `estilo.css` (`.compara`). Teste em `tests/test_site.py`
+  trava que o site NÃO fala de NFC-e/SEFAZ enquanto a emissão própria estiver só em homologação.
+- Sem depoimento, número de clientes ou promessa não cumprida: só o que o programa já faz.
+
 # Handoff de 03/12/2026: balança do DeliciOz responde "00.434" + CR (versão 1.14.47)
 
 - A Prix 3 Fit da loja (COM3, 4800, 8N1, sem controle de fluxo) responde ao ENQ com STX + "00.434" + CR, sem ETX.
