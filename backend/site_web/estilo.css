@@ -387,6 +387,20 @@ dialog.checkout h2 { font-family: var(--serifa); font-size: 1.9rem; margin: 0; f
 dialog.checkout .form-teste { max-width: none; }
 dialog.checkout .preco { margin: .25rem 0 .35rem; }
 
+.clientes-lista { list-style: none; padding: 0; margin: 0; display: grid; gap: .8rem; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); }
+.clientes-lista li { border: 1px solid var(--linha-forte); border-radius: var(--raio); padding: 1.1rem 1.2rem; background: var(--cartao); }
+.clientes-lista strong { display: block; font-family: var(--serifa); font-weight: 400; font-size: 1.75rem; line-height: 1.05; letter-spacing: -.01em; }
+.clientes-lista span { display: block; margin-top: .35rem; color: var(--suave); font-size: .95rem; }
+.compara { border: 1px solid var(--linha); border-radius: var(--raio); overflow: hidden; background: var(--cartao); box-shadow: var(--sombra); margin: 0 0 1.4rem; }
+.compara-linha { display: grid; grid-template-columns: 1fr; gap: .15rem; padding: .85rem 1rem; border-top: 1px solid var(--linha); }
+.compara-linha:first-child { border-top: 0; }
+.compara-linha.cabeca { display: none; }
+.compara-linha > span:first-child { font-size: .8rem; letter-spacing: .08em; text-transform: uppercase; color: var(--suave); }
+.compara-linha > span:nth-child(2) { color: var(--suave); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--suave) 45%, transparent); }
+.compara-linha > strong { color: var(--marca); letter-spacing: -.01em; }
+.compara-linha > strong::before { content: "✓ "; }
+#novidades .grade li { border-color: var(--linha-forte); }
+
 @media (min-width: 640px) {
   .edicoes, .grade { grid-template-columns: 1fr 1fr; }
   .sinais ul { grid-template-columns: 1fr 1fr; }
@@ -396,6 +410,11 @@ dialog.checkout .preco { margin: .25rem 0 .35rem; }
   .hero { grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr); min-height: 100svh; padding-top: calc(5.5rem + env(safe-area-inset-top)); }
   .palco { height: min(72vh, 640px); min-height: 28rem; }
   .grade.recursos { grid-template-columns: repeat(4, 1fr); }
+  .compara-linha { grid-template-columns: .8fr 1fr 1.15fr; gap: 1rem; align-items: center; }
+  .compara-linha.cabeca { display: grid; background: color-mix(in srgb, var(--marca) 9%, var(--cartao)); font-size: .8rem; letter-spacing: .08em; text-transform: uppercase; color: var(--suave); }
+  .compara-linha.cabeca > span:nth-child(2) { text-decoration: none; }
+  .compara-linha > span:first-child { font-size: 1rem; letter-spacing: 0; text-transform: none; color: var(--texto); }
+  .compara-linha.cabeca > span:first-child { font-size: .8rem; letter-spacing: .08em; text-transform: uppercase; color: var(--suave); }
   .grade.servicos { grid-template-columns: repeat(3, 1fr); }
   .duas { display: grid; grid-template-columns: .85fr 1.15fr; gap: 2.5rem; align-items: start; }
   #celular .edicoes { grid-template-columns: 1fr; }
