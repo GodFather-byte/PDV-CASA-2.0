@@ -32,21 +32,27 @@ class PesoInstavel(Exception):
 
 
 def interpretar_peso(dado: bytes) -> float | None:
-    """Peso em kg tirado da resposta da balança (protocolo Toledo P05/Prt3, também usado pela Filizola):
-    STX + 5 ou 6 dígitos em gramas + ETX. Devolve None se não há resposta inteira. Levanta `PesoInstavel` para
-    'IIIII' e `DispositivoIndisponivel` para negativo ('NNNNN') e sobrecarga ('SSSSS')."""
+    """Peso em kg tirado da resposta da balança. Devolve None se não há resposta inteira. Levanta `PesoInstavel`
+    para 'IIIII' e `DispositivoIndisponivel` para negativo ('NNNNN') e sobrecarga ('SSSSS').
+
+    Formatos aceitos, todos começando em STX (as Toledo Prix mudam conforme o parâmetro C14):
+    - P05/Prt3: STX + 5 ou 6 dígitos em gramas + ETX;
+    - com vírgula ou ponto: STX + "00,485" ou "0.485" (já em kg);
+    - Prt2/Prt5 e parecidos: o peso vem primeiro e depois seguem preço e total; vale o primeiro número."""
     import re
     achado = None
-    for achado in re.finditer(rb"\x02\s*([0-9]{5,6}|I{5,6}|N{5,6}|S{5,6})\s*\x03", dado or b""):
+    for achado in re.finditer(rb"\x02\s*(\d{1,3}[.,]\d{3}|\d{5,6}|I{5,6}|N{5,6}|S{5,6})(?=[^0-9.,])", dado or b""):
         pass                                                   # fica com a última resposta inteira
     if achado is None:
         return None
     texto = achado.group(1).decode("ascii")
-    if texto.isdigit():
-        return int(texto) / 1000.0
     if texto[0] == "I":
         raise PesoInstavel(AVISOS_DA_BALANCA["I"])
-    raise DispositivoIndisponivel(AVISOS_DA_BALANCA[texto[0]])
+    if texto[0] in "NS":
+        raise DispositivoIndisponivel(AVISOS_DA_BALANCA[texto[0]])
+    if texto.isdigit():
+        return int(texto) / 1000.0
+    return float(texto.replace(",", "."))
 
 
 class Balanca:

@@ -65,6 +65,10 @@ class TesteBalanca(unittest.TestCase):
         self.assertEqual(interpretar_peso(b"\x0201234\x03"), 1.234)
         self.assertEqual(interpretar_peso(b"lixo\x02012500\x03"), 12.5)
         self.assertEqual(interpretar_peso(b"\x0200100\x03\x0200350\x03"), 0.35)      # vale a última resposta inteira
+        self.assertEqual(interpretar_peso(b"\x0200,485\x03"), 0.485)                # peso já em kg, com vírgula
+        self.assertEqual(interpretar_peso(b"\x021.250\x03"), 1.25)
+        self.assertEqual(interpretar_peso(b"\x0200485;01390;00674\x03"), 0.485)      # peso, preço/kg e total
+        self.assertIsNone(interpretar_peso(b"\x0200485"))                           # ainda chegando: sem fim
         self.assertIsNone(interpretar_peso(b""))
         self.assertIsNone(interpretar_peso(b"\x02012"))                               # resposta pela metade
         self.assertIsNone(interpretar_peso(b"\x02ABCDE\x03"))
