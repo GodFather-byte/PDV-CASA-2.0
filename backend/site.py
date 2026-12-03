@@ -3,8 +3,10 @@
 Páginas: `/`, `/site`, `/site/`, `/site/termos`, `/site/privacidade` e os retornos
 do checkout (`/site/obrigado`, `/site/pagamento-pendente`, `/site/pagamento-falhou`).
 O CSS fica em `/site/estilo.css`. A cena 3D (`/site/cena.js`, que só então
-busca `/site/cena-webgl.js`) e o scroll (`/site/movimento.js`) são arquivos
-da própria origem: o CSP não deixa script, fonte nem conexão de fora.
+busca `/site/cena-webgl.js`) e o movimento (`/site/movimento.js`) são arquivos
+da própria origem: o CSP não deixa script, fonte, conexão de fora nem `style=""`.
+O CSS, os scripts e as fotos da cena saem com `?v=` (ver `versao_arquivos`): o
+navegador guarda por uma hora, mas troca na hora quando o arquivo muda.
 Também publica `/robots.txt` e `/sitemap.xml`.
 Não monta arquivo estático na raiz, para não encobrir `/v1`, `/porteiro`,
 `/cardapio`, `/painel` e `/central`.
@@ -15,6 +17,7 @@ no host antigo, que os caixas usam.
 """
 from __future__ import annotations
 
+import hashlib
 import html
 import json
 import os
@@ -90,6 +93,24 @@ def meta_descricao() -> str:
         f"Planos a partir de {fmt_brl(precos.ADEGA_MENSAL_CENT)} por mês, "
         "anual com 2 meses grátis e instalação grátis."
     )
+
+
+_COM_VERSAO = {".css", ".js", ".webp", ".woff2"}
+_versao_arquivos = ""
+
+
+def versao_arquivos() -> str:
+    """Muda quando muda qualquer CSS, script, foto ou fonte do site. Vai no `?v=` dos endereços para o visitante
+    não ficar uma hora com a página nova e o estilo velho. Calculada uma vez: o deploy reinicia o processo."""
+    global _versao_arquivos
+    if not _versao_arquivos:
+        resumo = hashlib.sha256()
+        for caminho in sorted(PASTA.rglob("*")):
+            if caminho.is_file() and caminho.suffix in _COM_VERSAO:
+                resumo.update(caminho.relative_to(PASTA).as_posix().encode("utf-8"))
+                resumo.update(caminho.read_bytes())
+        _versao_arquivos = resumo.hexdigest()[:10]
+    return _versao_arquivos
 
 
 def _preco_html(cent: int, prefixo: str, periodo: str) -> str:
@@ -246,6 +267,7 @@ def _trocas() -> dict[str, str]:
         "{{meses_gratis}}": str(precos.MESES_GRATIS_NO_ANUAL),
         "{{meses_cobrados}}": str(precos.meses_cobrados()),
         "{{versao}}": VERSAO,
+        "{{v}}": versao_arquivos(),
         "{{telefone}}": telefone_visivel(),
         "{{download_willpdv}}": link_instalador("willpdv"),
         "{{download_willadega}}": link_instalador("willadega"),
@@ -444,14 +466,11 @@ def instalar(app: FastAPI) -> None:
         "cena.js": "text/javascript; charset=utf-8",
         "cena-webgl.js": "text/javascript; charset=utf-8",
         "movimento.js": "text/javascript; charset=utf-8",
-        "vendor/gsap.min.js": "text/javascript; charset=utf-8",
-        "vendor/ScrollTrigger.min.js": "text/javascript; charset=utf-8",
-        "vendor/lenis.min.js": "text/javascript; charset=utf-8",
-        "fontes/instrument-sans-400.woff2": "font/woff2",
-        "fontes/instrument-sans-500.woff2": "font/woff2",
-        "fontes/instrument-sans-600.woff2": "font/woff2",
-        "fontes/instrument-serif-400.woff2": "font/woff2",
-        "fontes/instrument-serif-italic.woff2": "font/woff2",
+        "cena-alta.webp": "image/webp",
+        "cena-larga.webp": "image/webp",
+        "fontes/bricolage-88-800.woff2": "font/woff2",
+        "fontes/instrument-sans.woff2": "font/woff2",
+        "fontes/inconsolata-88.woff2": "font/woff2",
     }
 
     def arquivo_site(relativo: str) -> Path:

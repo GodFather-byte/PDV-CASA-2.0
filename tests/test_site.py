@@ -144,7 +144,7 @@ class TesteSite(unittest.TestCase):
                 self.assertIn(f"<h1>{titulo}</h1>", texto)
                 self.assertIn("Última atualização: 23 de novembro de 2026", texto)
                 self.assertIn("WillPDV - Willyan Neres, Osasco-SP", texto)
-                self.assertIn('href="/site/estilo.css"', texto)
+                self.assertRegex(texto, r'href="/site/estilo\.css\?v=[0-9a-f]{10}"')
                 self.assertIn('class="topo"', texto)
                 self.assertIn('class="rodape-docs"', texto)
                 self.assertIn('href="/site/termos"', texto)
@@ -211,18 +211,21 @@ class TesteSite(unittest.TestCase):
         with _sem_whatsapp_no_ambiente():
             texto = self.http.get("/").text
         self.assertIn('id="hero-canvas"', texto)
+        # A foto de espera é a própria cena parada: alta no celular, larga no computador. Fica se não houver WebGL.
         self.assertIn('class="foto-balcao"', texto)
-        self.assertIn("Terminal de caixa no balcão de madeira de um bistrô.", texto)
-        self.assertIn('src="/site/cena.js"', texto)
-        self.assertIn('src="/site/movimento.js"', texto)
-        self.assertIn('src="/site/teste.js"', texto)
-        self.assertIn('src="/site/checkout.js"', texto)
+        self.assertIn("Terminal de caixa do WillPDV com uma venda em andamento", texto)
+        self.assertRegex(texto, r'src="/site/cena-alta\.webp\?v=[0-9a-f]{10}"')
+        self.assertRegex(texto, r'srcset="/site/cena-larga\.webp\?v=[0-9a-f]{10}"')
+        for script in ("cena", "movimento", "teste", "checkout", "atendente"):
+            self.assertRegex(texto, rf'src="/site/{script}\.js\?v=[0-9a-f]{{10}}"')
         self.assertIn("prefers-reduced-motion", self.http.get("/site/estilo.css").text)
         carregador = self.http.get("/site/cena.js").text
         self.assertNotIn("deviceMemory", carregador)
         self.assertNotIn("hardwareConcurrency", carregador)
         self.assertIn("webgl2", carregador)
         self.assertIn("cena-webgl.js", carregador)
+        self.assertIn("currentScript", carregador)            # a cena pesada herda o ?v= do carregador
+        self.assertNotIn("gsap", self.http.get("/site/movimento.js").text.lower())
         for proibido in ("fonts.googleapis.com", "fonts.gstatic.com", "cdn.jsdelivr.net",
                          "unpkg.com", "cdnjs.cloudflare.com", "googletagmanager", "google-analytics"):
             self.assertNotIn(proibido, texto)
@@ -230,16 +233,51 @@ class TesteSite(unittest.TestCase):
                 ("/site/cena.js", "javascript"),
                 ("/site/cena-webgl.js", "javascript"),
                 ("/site/movimento.js", "javascript"),
-                ("/site/vendor/gsap.min.js", "javascript"),
-                ("/site/vendor/ScrollTrigger.min.js", "javascript"),
-                ("/site/vendor/lenis.min.js", "javascript"),
-                ("/site/fontes/instrument-serif-400.woff2", "font/woff2"),
-                ("/site/fontes/instrument-sans-400.woff2", "font/woff2")):
+                ("/site/cena-alta.webp", "image/webp"),
+                ("/site/cena-larga.webp", "image/webp"),
+                ("/site/fontes/bricolage-88-800.woff2", "font/woff2"),
+                ("/site/fontes/instrument-sans.woff2", "font/woff2"),
+                ("/site/fontes/inconsolata-88.woff2", "font/woff2")):
             resposta = self.http.get(caminho)
             self.assertEqual(resposta.status_code, 200, caminho)
             self.assertIn(tipo, resposta.headers["content-type"])
         for caminho in ("/site/cena.js", "/site/cena-webgl.js", "/site/movimento.js"):
             self.assertNotIn("fonts.googleapis.com", self.http.get(caminho).text)
+
+    def test_arquivos_saem_com_versao_para_furar_o_cache(self):
+        with _sem_whatsapp_no_ambiente():
+            texto = self.http.get("/").text
+        versao = site.versao_arquivos()
+        self.assertRegex(versao, r"^[0-9a-f]{10}$")
+        self.assertIn(f'href="/site/estilo.css?v={versao}"', texto)
+        self.assertIn(f'src="/site/cena.js?v={versao}"', texto)
+        self.assertEqual(self.http.get(f"/site/estilo.css?v={versao}").status_code, 200)
+        self.assertEqual(self.http.get(f"/site/cena-webgl.js?v={versao}").status_code, 200)
+        # Todo arquivo que o CSS pede existe e tem rota (fonte renomeada sem rota some em silêncio no navegador).
+        css = self.http.get("/site/estilo.css").text
+        pedidos = re.findall(r'url\("(/site/[^"]+)"\)', css)
+        self.assertGreaterEqual(len(pedidos), 3)
+        for caminho in pedidos:
+            self.assertEqual(self.http.get(caminho).status_code, 200, caminho)
+
+    def test_pagina_sem_estilo_embutido_e_com_a_barra_de_baixo(self):
+        with _sem_whatsapp_no_ambiente():
+            paginas = [self.http.get(c).text for c in ("/", "/site/termos", "/site/privacidade", "/site/obrigado")]
+        for texto in paginas:
+            # A política do site (style-src 'self') ignora style="" e <style>: tudo tem que estar no estilo.css.
+            self.assertNotRegex(texto, r"\sstyle=")
+            self.assertNotIn("<style", texto)
+            # O WhatsApp e o "Testar grátis" ficam dentro da barra de baixo, não soltos por cima do conteúdo.
+            barra = texto[texto.index('<div class="doca">'):]
+            self.assertIn('class="zap fixo"', barra)
+            self.assertIn('class="botao doca-teste"', barra)
+        inicio = paginas[0]
+        self.assertIn('id="atendente"', inicio[inicio.index('<div class="doca">'):])
+        # O palco 3D vem depois do texto e dos botões do topo, nunca por baixo deles.
+        self.assertLess(inicio.index('class="hero-fatos"'), inicio.index('class="palco"'))
+        self.assertLess(inicio.index('class="palco"'), inicio.index('id="clientes"'))
+        self.assertIn('id="planos"', inicio)
+        self.assertEqual(inicio.count('class="cartao '), 5)          # um programa por linha, sem repetir em "planos"
 
     def test_css_e_as_rotas_antigas_continuam(self):
         css = self.http.get("/site/estilo.css")
@@ -331,7 +369,7 @@ class TesteSite(unittest.TestCase):
                 "https://willpdv.com.br/site/obrigado?payment_id=42&collection_id=99&status=approved")
             for caminho in ("/site/estilo.css", "/site/balcao.webp", "/site/teste.js", "/site/checkout.js",
                             "/site/cena.js", "/site/cena-webgl.js", "/site/movimento.js",
-                            "/site/vendor/gsap.min.js", "/site/fontes/instrument-sans-400.woff2"):
+                            "/site/cena-alta.webp", "/site/fontes/instrument-sans.woff2"):
                 self.assertEqual(antigo.get(caminho, follow_redirects=False).status_code, 200, caminho)
             for caminho in ("/health", "/v1/saude"):
                 self.assertEqual(antigo.get(caminho, follow_redirects=False).json(), {"status": "ok"})
