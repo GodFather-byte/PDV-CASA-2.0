@@ -14,8 +14,8 @@ from src.hardware.dispositivos import Balanca, DispositivoIndisponivel, PesoInst
 class BalancaSimulada:
     """Faz o papel da porta serial. `respostas` saem uma por ENQ recebido; em outra velocidade, fica muda."""
 
-    def __init__(self, respostas, velocidade=2400):
-        self.respostas, self.velocidade = list(respostas), velocidade
+    def __init__(self, respostas, velocidade=2400, continua=b""):
+        self.respostas, self.velocidade, self.continua = list(respostas), velocidade, continua
         self.aberturas, self.perguntas = [], 0
         self._atual, self._pendente = None, b""
 
@@ -39,6 +39,8 @@ class BalancaSimulada:
             self._pendente = self.respostas.pop(0) if len(self.respostas) > 1 else self.respostas[0]
 
     def read(self, n):
+        if self.continua and self._atual == self.velocidade and not self._pendente:
+            return self.continua                       # modo contínuo: manda sem ninguém pedir
         dado, self._pendente = self._pendente, b""
         return dado
 
@@ -63,6 +65,10 @@ class TesteBalanca(unittest.TestCase):
         self.assertEqual(interpretar_peso(b"\x0201234\x03"), 1.234)
         self.assertEqual(interpretar_peso(b"lixo\x02012500\x03"), 12.5)
         self.assertEqual(interpretar_peso(b"\x0200100\x03\x0200350\x03"), 0.35)      # vale a última resposta inteira
+        self.assertEqual(interpretar_peso(b"\x0200,485\x03"), 0.485)                # peso já em kg, com vírgula
+        self.assertEqual(interpretar_peso(b"\x021.250\x03"), 1.25)
+        self.assertEqual(interpretar_peso(b"\x0200485;01390;00674\x03"), 0.485)      # peso, preço/kg e total
+        self.assertIsNone(interpretar_peso(b"\x0200485"))                           # ainda chegando: sem fim
         self.assertIsNone(interpretar_peso(b""))
         self.assertIsNone(interpretar_peso(b"\x02012"))                               # resposta pela metade
         self.assertIsNone(interpretar_peso(b"\x02ABCDE\x03"))
@@ -99,6 +105,21 @@ class TesteBalanca(unittest.TestCase):
         with self.assertRaisesRegex(DispositivoIndisponivel, "não respondeu.*C14 em P05A"):
             self.ler(muda)
         self.assertEqual(muda.aberturas, [2400, 9600, 4800])
+
+    def test_balanca_em_modo_continuo_e_dados_estranhos_aparecem_no_aviso(self):
+        continua = BalancaSimulada([b""], velocidade=9600, continua=b"\x0200640\x03\x0200640\x03")
+        self.assertEqual(self.ler(continua), 0.64)                         # manda sozinha, sem ENQ
+        estranha = BalancaSimulada([b"\x02)0 001250000000\r"], velocidade=4800)
+        with self.assertRaisesRegex(DispositivoIndisponivel, r"não entendeu.*4800: 02 29 30 20 30 30 31 32 35"):
+            self.ler(estranha)
+        with self.assertRaisesRegex(DispositivoIndisponivel, "Nada chegou pela porta"):
+            self.ler(BalancaSimulada([b""]))
+
+    def test_resposta_real_da_prix_3_fit_do_delicioz(self):
+        """Copiada do teste do sistema antigo da loja (COM3, 4800): STX, "00.434" e CR no fim, sem ETX."""
+        self.assertEqual(interpretar_peso(b"\x0200.434\r"), 0.434)
+        prix = BalancaSimulada([b"\x0200.434\r"], velocidade=4800)
+        self.assertEqual(self.ler(prix), 0.434)
 
     def test_porta_que_nao_abre(self):
         def abrir(*a, **kw):
