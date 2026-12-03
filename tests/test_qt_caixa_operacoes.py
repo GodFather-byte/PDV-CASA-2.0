@@ -432,6 +432,28 @@ class TestOperacoesQt(BaseCaixaQt):
         self.j.btn_lancar.click()
         self.assertEqual(self.ctx.caixa.itens(self.j.venda_id)[0]["quantidade"], 0.4321)
 
+    def test_produto_de_balanca_lanca_sozinho_quando_o_peso_vem_da_balanca(self):
+        self.banco.executar("UPDATE produtos SET balanca = 1, aceita_decimal = 1 WHERE id = ?", (self.produto,))
+        hardware = SimpleNamespace(ler_peso=Mock(return_value=0.434))
+        self.j.ent_codigo.setText("10")
+        with patch.object(self.ctx, "balanca", return_value=hardware):
+            self.j.lancar_item(pedir_quantidade=True)             # Enter no código: pesa e lança, sem segundo Enter
+        self.assertEqual([i["quantidade"] for i in self.ctx.caixa.itens(self.j.venda_id)], [0.434])
+        # Peso digitado à mão (balança muda) espera a conferência; e a opção desligada volta ao segundo Enter.
+        hardware.ler_peso.side_effect = DispositivoIndisponivel("sem resposta")
+        self.j.ent_codigo.setText("10")
+        self.j.dialogos.textos = ["0,5"]
+        with patch.object(self.ctx, "balanca", return_value=hardware):
+            self.j.lancar_item(pedir_quantidade=True)
+        self.assertEqual(len(self.ctx.caixa.itens(self.j.venda_id)), 1)
+        self.banco.cfg_set("balanca_lanca_direto", "N")
+        hardware.ler_peso.side_effect = None
+        self.j.ent_codigo.setText("10")
+        with patch.object(self.ctx, "balanca", return_value=hardware):
+            self.j.lancar_item(pedir_quantidade=True)
+        self.assertEqual(len(self.ctx.caixa.itens(self.j.venda_id)), 1)
+        self.assertEqual(self.j.ent_qtd.text(), "0,434")
+
     def test_balanca_cancelada_preserva_quantidade_e_controlador_recusa_fracao(self):
         self.j.ent_codigo.setText("10")
         self.j.ent_qtd.setText("2")

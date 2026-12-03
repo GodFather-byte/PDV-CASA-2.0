@@ -946,6 +946,12 @@ class TestAuditoriaQt(BaseQt):
         with patch("src.ui_qt.notas_fiscais.QMessageBox.warning") as aviso:
             janela.cancelar()                                  # nada selecionado
             self.assertTrue(aviso.called)
+        # Tela organizada: período, busca, chave de acesso e o menu de opções.
+        self.assertEqual(sorted(janela.acoes_menu), ["inutilizar", "ligar", "testar"])
+        self.assertFalse(janela.btn_copiar.isEnabled())
+        janela.busca.setText("999999")
+        self.assertEqual(janela.grade.rowCount(), 0)
+        self.assertLessEqual(janela.de.date(), janela.ate.date())
 
     def test_menu_importacao_revalida_permissao_na_reabertura(self):
         app = self.app()

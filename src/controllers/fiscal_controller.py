@@ -295,11 +295,28 @@ class FiscalController:
         return situacao
 
     # ------------------------------------------------------------ consulta e impressão
-    def notas(self, situacao: str | None = None, limite: int = 200) -> list[dict]:
-        filtro, params = ("WHERE n.situacao = ?", (situacao,)) if situacao else ("", ())
+    def notas(self, situacao: str | None = None, limite: int = 200, de: str | None = None, ate: str | None = None,
+              busca: str = "") -> list[dict]:
+        """Notas da fila, das mais novas para as mais antigas. `de`/`ate` (AAAA-MM-DD) filtram pelo dia da venda;
+        `busca` procura no número do cupom, no número da NFC-e, no CPF/CNPJ e na chave de acesso."""
+        filtros, params = [], []
+        if situacao:
+            filtros.append("n.situacao = ?")
+            params.append(situacao)
+        if de:
+            filtros.append("substr(v.fechada_em, 1, 10) >= ?")
+            params.append(de[:10])
+        if ate:
+            filtros.append("substr(v.fechada_em, 1, 10) <= ?")
+            params.append(ate[:10])
+        termo = "".join(c for c in str(busca or "") if c.isalnum())
+        if termo:
+            filtros.append("(CAST(v.cupom AS TEXT) = ? OR n.numero = ? OR n.cpf LIKE ? OR n.chave LIKE ?)")
+            params += [termo, termo, f"%{termo}%", f"%{termo}%"]
+        onde = ("WHERE " + " AND ".join(filtros)) if filtros else ""
         return [dict(l) for l in self.banco.todos(
             f"""SELECT n.*, v.cupom, v.total_cent, v.fechada_em FROM nfce_notas n JOIN vendas v ON v.id = n.venda_id
-                {filtro} ORDER BY n.id DESC LIMIT ?""", (*params, limite))]
+                {onde} ORDER BY n.id DESC LIMIT ?""", (*params, limite))]
 
     def resumo(self) -> dict:
         linhas = self.banco.todos("SELECT situacao, COUNT(*) AS n FROM nfce_notas GROUP BY situacao")
