@@ -1,3 +1,12 @@
+# Handoff de 02/12/2026: balança Toledo Prix 3 Fit (branch `balanca-prix3`)
+
+- `src/hardware/dispositivos.py`: a balança agora PEDE o peso (ENQ) e entende o protocolo P05/Prt3 da Toledo
+  (`interpretar_peso`: STX ppppp ETX em gramas; IIIII = oscilando, repete até 4 vezes; NNNNN negativo; SSSSS
+  sobrecarga). Testa 2400 (padrão da Prix 3 Fit), 9600 e 4800 e guarda a que respondeu. Antes só lia sem pedir, e
+  só em 9600: não funcionaria com a Prix. Testado com balança simulada (`tests/test_balanca.py`); falta o primeiro
+  teste com a balança de verdade no DeliciOz. Na balança: C14 = P05A (ou Prt3 nas de visor LCD).
+- Uso: produto com unidade KG, preço por kg e "Balança" marcada no cadastro; F2 no caixa lê o peso.
+
 # Handoff de 02/12/2026: CNPJ do consumidor na NFC-e (branch `cnpj-na-venda`)
 
 - A pergunta do fechamento e o botão da tela de notas aceitam CPF (11) ou CNPJ (14): `nfce.documento_valido`,

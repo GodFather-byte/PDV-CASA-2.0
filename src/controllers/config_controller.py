@@ -46,7 +46,7 @@ CAMPOS_MAQUINA = [
       ("spooler", "Impressora do Windows (USB ou instalada)"), ("nenhuma", "Nenhuma")]),
     ("impressora_remota_pasta", "Impressora remota: pasta dos pedidos", "texto"),
     ("impressora_remota_endereco", "Impressora remota: endereço de rede (IP:porta) ou nome da impressora do Windows", "texto"),
-    ("balanca", "Balança", "escolha", [("Nenhuma", "Nenhuma"), ("Toledo", "Toledo"), ("Filizola", "Filizola")]),
+    ("balanca", "Balança", "escolha", [("Nenhuma", "Nenhuma"), ("Toledo", "Toledo (Prix 3 Fit, Prix 3 Plus)"), ("Filizola", "Filizola")]),
     ("balanca_porta", "Porta da balança (ex.: COM1)", "texto"),
     ("gaveta", "Gaveta de dinheiro instalada", "sn"), ("leitor_optico", "Leitor óptico de código de barras", "sn"),
 ]
