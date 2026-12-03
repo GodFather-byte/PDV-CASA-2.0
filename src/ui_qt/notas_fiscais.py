@@ -150,6 +150,9 @@ class JanelaNotasFiscais(QDialog):
         if cont["pendentes"]:
             partes.append(f"{cont['pendentes']} em contingência desde {fmt.fmt_datahora(cont['desde'])} "
                           "(transmissão automática; prazo: próximo dia útil)")
+        if cont.get("atrasadas"):
+            partes.append(f"ATENÇÃO: {cont['atrasadas']} contingência(s) com mais de 3 dias sem transmitir. "
+                          "Confira a internet e avise o contador")
         self.estado.setText(f"Emissão: {AMBIENTES.get(ambiente, ambiente)}"
                             + (" • " + " • ".join(partes) if partes else ""))
         try:

@@ -5,7 +5,7 @@ datas em texto ISO local. Booleanos sao INTEGER 0/1.
 """
 
 
-VERSAO_ESQUEMA = 62
+VERSAO_ESQUEMA = 63
 
 PAGAMENTOS_ITENS_DDL = [
     """CREATE TABLE IF NOT EXISTS pagamentos_itens (
@@ -288,7 +288,8 @@ TABELAS = [
         justificativa TEXT,
         impressa INTEGER NOT NULL DEFAULT 0,
         contingencia_em TEXT,
-        inutilizada_em TEXT
+        inutilizada_em TEXT,
+        protocolo TEXT
     )""",
     "CREATE INDEX IF NOT EXISTS ix_nfce_situacao ON nfce_notas(situacao)",
     # Senha de segurança do dono (só o hash), separada das senhas de entrada: autoriza apagar vendas de teste aqui e
@@ -1324,6 +1325,8 @@ AUDITORIA = [
 MIGRACOES = {
     # v61: venda lançada depois, de um caderno anterior ao sistema (origem = 'caderno'): sem turno, sem cupom, sem baixa
     # de estoque e sem NFC-e; entra nos relatórios pelo dia em que aconteceu.
+    # v63: protocolo de autorização da NFC-e, que sai impresso no cupom fiscal.
+    63: [("coluna", "nfce_notas", "protocolo", "TEXT")],
     # v62: CPF do consumidor pedido na hora de fechar a venda; a fila da NFC-e copia para a nota.
     62: [("coluna", "vendas", "cpf_nota", "TEXT")],
     61: [("coluna", "vendas", "origem", "TEXT")],
