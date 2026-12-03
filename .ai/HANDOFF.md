@@ -1,3 +1,13 @@
+# Handoff de 02/12/2026: NFC-e própria autorizando no DeliciOz; Pix com grupo `card` (branch `nfce-pix-grupo-card`)
+
+- Com a 1.14.42 a 297 sumiu. Veio 245 (CNPJ não credenciado): o dono credenciou no portal da NFC-e de SP e as notas
+  1 e 2 da série 1 foram AUTORIZADAS em homologação (débito).
+- Pix voltou 391 (dados do cartão não informados): `xml_nfce.CARTAO` agora inclui o 17. Teste em `test_nfce_sefaz`.
+- Pendências vistas na tela: mensagem velha ("Sem conexão... SSLError") fica em nota já autorizada; conferir se o
+  protocolo de autorização sai no cupom; relógio do PC da loja 2 min adiantado.
+- CI: o passo Linux roda `unittest discover` em série e um teste Qt travou uma vez no commit 3d7b431 sem dizer qual
+  (re-rodado). Proposta: usar `tools.rodar_testes` também no Linux.
+
 # Handoff de 02/12/2026: NFC-e 297, a causa de verdade (branch `nfce-297-e-teste-da-data`)
 
 - DeliciOz, homologação: a nota voltou 297 (assinatura difere do calculado). A troca do envelope (1.14.41) NÃO era a

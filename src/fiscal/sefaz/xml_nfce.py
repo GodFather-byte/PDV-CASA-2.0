@@ -25,7 +25,9 @@ from src.fiscal.sefaz import qrcode
 NS = "http://www.portalfiscal.inf.br/nfe"
 VERSAO = "4.00"
 TP_AMB = {"producao": "1", "homologacao": "2"}
-CARTAO = {"03", "04"}                       # crédito e débito: grupo `card` (tpIntegra 2 = maquininha não integrada)
+# Crédito, débito e Pix: a SEFAZ exige o grupo `card` (tpIntegra 2 = pagamento fora do sistema, maquininha ou Pix
+# conferido à mão). Sem ele: rejeição 391.
+CARTAO = {"03", "04", "17"}
 
 
 @dataclass(frozen=True)
