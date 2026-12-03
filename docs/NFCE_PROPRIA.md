@@ -53,6 +53,22 @@ banco:
 | `<chave>-nfe.xml` | O nfeProc: guardar por 5 anos |
 | `<chave>-cancelamento.xml` | O evento de cancelamento |
 
+## Assinatura: duas regras que não podem quebrar
+
+A primeira nota de verdade (DeliciOz, homologação) voltou **297, assinatura difere do calculado**. Eram dois erros
+que os testes não viam, porque conferiam a assinatura com a mesma conta que a fazia:
+
+1. **Canônico do elemento isolado.** O resumo e a assinatura são calculados em `assinatura._c14n`, que relê o
+   elemento sozinho antes de canonicalizar. Pedir ao lxml o C14N de um pedaço da árvore põe `xmlns=""` nos netos e o
+   resultado só confere com ele mesmo.
+2. **Cada documento assinado vai com o seu `xmlns`.** A `<NFe>` dentro do `<enviNFe>` e o `<evento>` dentro do
+   `<envEvento>` saem como texto (`cliente.solto`), byte a byte como foram assinados. Montar o lote com `append` do
+   lxml apaga esse `xmlns` (regra do Manual: "Declaração namespace").
+
+Os testes conferem sem usar o programa: resumo tirado do próprio texto e `SignedInfo` canônico escrito à mão
+(`confere_sem_o_programa` em `tests/test_nfce_sefaz.py`). Quem mexer em `assinatura.py` ou em `cliente.py` mantém
+esses testes passando sem trocar a conferência pela do programa.
+
 ## Contingência e inutilização
 
 - **Contingência off-line:** se a SEFAZ não responde ao status antes do primeiro envio de uma nota, ela sai em
@@ -90,4 +106,5 @@ banco:
 - **IBS/CBS:** só CST 000 (tributação integral), 400 e 410. Redução de alíquota (200 etc.), diferimento e
   monofásico ainda não.
 - **Primeiro teste real em homologação** (DeliciOz): a cadeia ICP-Brasil já vai no programa
-  (`src/fiscal/sefaz/cadeia_icp.py`, atualizar com o ACcompactado.zip do ITI quando sair raiz nova).
+  (`src/fiscal/sefaz/cadeia_icp.py`, atualizar com o ACcompactado.zip do ITI quando sair raiz nova). A SEFAZ já
+  respondeu 107 e a primeira nota voltou 297 (corrigido, ver "Assinatura"); falta ver a primeira nota autorizada.

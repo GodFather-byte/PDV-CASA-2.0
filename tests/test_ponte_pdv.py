@@ -434,6 +434,10 @@ class TesteServicoPonte(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.dir, True)
+        # Relógio fixo como no BaseTeste: a licença de teste nasce em 03/10/2026 e vale 60 dias. Com o relógio de
+        # verdade, o teste passou a falhar sozinho quando o calendário chegou em 03/12/2026.
+        fmt.definir_relogio(lambda: BaseTeste.agora)
+        self.addCleanup(fmt.definir_relogio, None)
         chave = mock.patch.object(licenca, "CHAVE_PUBLICA_HEX", PUBLICA)
         chave.start()
         self.addCleanup(chave.stop)

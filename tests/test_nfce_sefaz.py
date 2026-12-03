@@ -1,11 +1,14 @@
 """Emissão própria da NFC-e (SEFAZ-SP): chave, XML 4.00 no schema oficial, assinatura e conversa SOAP (sem rede)."""
+import base64
 import datetime as dt
+import hashlib
+import re
 import unittest
 from pathlib import Path
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from cryptography.hazmat.primitives.serialization import pkcs12
 from cryptography.x509.oid import NameOID
 from lxml import etree
@@ -201,6 +204,54 @@ class TestCertificado(unittest.TestCase):
         self.assertFalse(assinatura.verificar(nfe, inf))
 
 
+def signed_info_a_mao(ident: str, digest: str) -> bytes:
+    """O <SignedInfo> canônico escrito à mão, como manda o C14N: xmlns nele mesmo e tags vazias abertas e fechadas."""
+    a = assinatura
+    return (f'<SignedInfo xmlns="{a.DS}"><CanonicalizationMethod Algorithm="{a.C14N}"></CanonicalizationMethod>'
+            f'<SignatureMethod Algorithm="{a.RSA_SHA1}"></SignatureMethod><Reference URI="#{ident}"><Transforms>'
+            f'<Transform Algorithm="{a.ENVELOPED}"></Transform><Transform Algorithm="{a.C14N}"></Transform>'
+            f'</Transforms><DigestMethod Algorithm="{a.SHA1}"></DigestMethod><DigestValue>{digest}</DigestValue>'
+            '</Reference></SignedInfo>').encode()
+
+
+def confere_sem_o_programa(caso, texto: bytes, alvo: str, certificado) -> None:
+    """Confere resumo e assinatura de um documento assinado SEM usar o `_c14n` do programa: o canônico do elemento
+    assinado sai do próprio texto (com o xmlns que ele herda da raiz) e o do SignedInfo é escrito à mão.
+
+    A rejeição 297 só apareceu na SEFAZ porque o teste antigo conferia a assinatura com a mesma conta que a fez."""
+    ini = texto.index(f"<{alvo} ".encode())
+    fim = texto.index(f"</{alvo}>".encode()) + len(alvo) + 3
+    canonico = f'<{alvo} xmlns="{NS}" '.encode() + texto[ini + len(alvo) + 2:fim]
+    digest = base64.b64encode(hashlib.sha1(canonico).digest()).decode()
+    caso.assertIn(f"<DigestValue>{digest}</DigestValue>".encode(), texto)
+    ident = re.search(rb' Id="([^"]+)"', texto[ini:fim]).group(1).decode()
+    valor = base64.b64decode(re.search(rb"<SignatureValue>([^<]+)</SignatureValue>", texto).group(1))
+    certificado.cert.public_key().verify(valor, signed_info_a_mao(ident, digest), padding.PKCS1v15(), hashes.SHA1())
+
+
+class TestCanonico(unittest.TestCase):
+    def test_canonico_de_um_pedaco_da_arvore(self):
+        """C14N 1.0 de um elemento que herda o namespace do pai: declarações em escopo no próprio elemento, atributos
+        em ordem, tag vazia aberta e fechada, e nenhum `xmlns=""` nos netos (o que o lxml põe se receber o pedaço)."""
+        doc = etree.fromstring('<a xmlns="urn:x" xmlns:p="urn:p"><b z="1" a="2"><c><d>t &amp; u</d><e/></c></b></a>')
+        self.assertEqual(assinatura._c14n(doc[0]),
+                         b'<b xmlns="urn:x" xmlns:p="urn:p" a="2" z="1"><c><d>t &amp; u</d><e></e></c></b>')
+
+    def test_nota_assinada_confere_sem_usar_o_canonico_do_programa(self):
+        cert = assinatura.Certificado.do_pfx(certificado_teste(), "1234")
+        itens = dados()["items"]
+        itens[1]["descricao"] = "AÇAÍ & GRANOLA 500ML"                 # acento e & passam pelo resumo
+        nfe, ch = xml_nfce.montar(dados(items=itens), EMIT, xml_nfce.Numeracao(1, 9, "00000010"), "homologacao")
+        inf = nfe.find(f"{{{NS}}}infNFe")
+        self.assertNotIn(b'xmlns=""', assinatura._c14n(inf))
+        assinatura.assinar(nfe, inf, cert)
+        texto = xml_nfce.texto(nfe)
+        self.assertIn("AÇAÍ &amp; GRANOLA 500ML".encode(), texto)
+        self.assertTrue(texto.startswith(f'<NFe xmlns="{NS}"><infNFe Id="NFe{ch}" versao="4.00">'.encode()))
+        confere_sem_o_programa(self, texto, "infNFe", cert)
+        self.assertTrue(assinatura.verificar(nfe, inf))
+
+
 class RespostaFalsa:
     def __init__(self, conteudo: bytes, status=200):
         self.content, self.status_code = conteudo, status
@@ -250,14 +301,24 @@ class TestCliente(unittest.TestCase):
         cadeia = Path(kw["verify"]).read_text(encoding="utf-8")
         self.assertIn("Autoridade Certificadora Raiz Brasileira v10", cadeia)
         self.assertGreater(cadeia.count("BEGIN CERTIFICATE"), 150)
-        # A NFe tirada do envelope continua com a assinatura válida: nenhum xmlns do SOAP vaza para dentro dela
-        # (com "xmlns:soap12" no Envelope a SEFAZ-SP rejeitava com 297).
-        nfe_enviada = etree.fromstring(etree.tostring(etree.fromstring(kw["data"]).find(f".//{{{NS}}}NFe")))
-        self.assertTrue(assinatura.verificar(nfe_enviada, nfe_enviada.find(f"{{{NS}}}infNFe")))
-        self.assertNotIn(b"xmlns:", etree.tostring(nfe_enviada).split(b"<Signature")[0])
+        # A SEFAZ separa a nota do lote antes de conferir a assinatura (MOC, "Declaração namespace"): a <NFe> vai com
+        # o xmlns dela e byte a byte igual ao que foi assinado e guardado, dentro do envelope no formato do Manual.
+        corpo = kw["data"]
+        self.assertTrue(corpo.startswith(b'<?xml version="1.0" encoding="utf-8"?><soap12:Envelope '), corpo[:90])
+        pedaco = corpo[corpo.index(b"<NFe"):corpo.index(b"</NFe>") + len(b"</NFe>")]
+        self.assertEqual(pedaco, xml_nfce.texto(self.nfe))
+        self.assertTrue(pedaco.startswith(f'<NFe xmlns="{NS}"><infNFe Id="NFe{self.ch}" versao="4.00">'.encode()))
+        confere_sem_o_programa(self, pedaco, "infNFe", self.cert)
+        solta = etree.fromstring(pedaco)
+        self.assertTrue(assinatura.verificar(solta, solta.find(f"{{{NS}}}infNFe")))
         envi = etree.fromstring(kw["data"]).find(f".//{{{NS}}}enviNFe")
         self.assertTrue(esquema("enviNFe_v4.00.xsd").validate(envi), esquema("enviNFe_v4.00.xsd").error_log)
-        proc = etree.fromstring(cliente.nfe_proc(self.nfe, ret.xml_protocolo))
+        # O XML guardado (nfeProc): a nota como foi assinada e o protocolo sem os prefixos do envelope da SEFAZ.
+        guardado = cliente.nfe_proc(self.nfe, ret.xml_protocolo)
+        self.assertIn(pedaco, guardado)
+        self.assertNotIn(b"xmlns:soap", guardado)
+        proc = etree.fromstring(guardado)
+        self.assertEqual([etree.QName(filho).localname for filho in proc], ["NFe", "protNFe"])
         self.assertEqual(proc.findtext(f".//{{{NS}}}nProt"), "135260000000001")
 
     def test_rejeicao_falta_de_rede_e_status(self):
@@ -291,11 +352,22 @@ class TestEventoEConsulta(unittest.TestCase):
         envio = cliente.evento_cancelamento(ch, "12345678000195", "135260000000777", "Cliente desistiu da compra",
                                             "homologacao", dt.datetime(2026, 11, 14, 2, 0, tzinfo=dt.timezone(
                                                 dt.timedelta(hours=-3))), cert, id_lote=1)
+        # O <evento> vai com o xmlns dele, como a <NFe> no lote (sem isso a SEFAZ-SP devolve 297 no cancelamento).
+        self.assertTrue(envio.startswith(f'<envEvento xmlns="{NS}" versao="1.00"><idLote>1</idLote>'
+                                         f'<evento xmlns="{NS}" versao="1.00"><infEvento Id="ID110111{ch}01">'), envio[:200])
         validador = esquema("envEventoCancNFe_v1.00.xsd")
-        self.assertTrue(validador.validate(envio), validador.error_log)
-        evento = envio.find(f"{{{NS}}}evento")
+        self.assertTrue(validador.validate(etree.fromstring(envio)), validador.error_log)
+        pedaco = envio[envio.index("<evento"):envio.index("</evento>") + len("</evento>")].encode()
+        confere_sem_o_programa(self, pedaco, "infEvento", cert)
+        evento = etree.fromstring(pedaco)
         self.assertTrue(assinatura.verificar(evento, evento.find(f"{{{NS}}}infEvento")))
-        self.assertEqual(evento.find(f"{{{NS}}}infEvento").get("Id"), f"ID110111{ch}01")
+        # Inutilização: o <inutNFe> assinado, como vai dentro do envelope.
+        inut = cliente.envelope("inutilizacao", cliente.corpo_inutilizacao(
+            "12345678000195", 1, 5, 6, "Numeros pulados por falha no sistema", "homologacao", 2026, cert))
+        pedaco = inut[inut.index(b"<inutNFe"):inut.index(b"</inutNFe>") + len(b"</inutNFe>")]
+        self.assertTrue(pedaco.startswith(f'<inutNFe xmlns="{NS}" versao="4.00"><infInut Id="ID35'.encode()), pedaco[:90])
+        self.assertTrue(esquema("inutNFe_v4.00.xsd").validate(etree.fromstring(pedaco)))
+        confere_sem_o_programa(self, pedaco, "infInut", cert)
         consulta = cliente.corpo_consulta(ch, "producao")
         self.assertTrue(esquema("consSitNFe_v4.00.xsd").validate(consulta), esquema("consSitNFe_v4.00.xsd").error_log)
 
@@ -365,6 +437,42 @@ def protocolo(ch, cstat="100"):
                                     + xml.decode() + '</retEnviNFe>'))
 
 
+class SefazDeMentira:
+    """HTTP no lugar da SEFAZ para o caminho inteiro (fila, provedor e o cliente de verdade): guarda o corpo de cada
+    chamada e responde conforme o serviço. Com `fora = True` é a internet caída."""
+
+    def __init__(self):
+        self.corpos, self.fora = {}, False
+
+    def post(self, url, **kw):
+        if self.fora:
+            raise OSError("sem rede")
+        servico, corpo = url.rsplit("/", 1)[1], kw["data"]
+        self.corpos.setdefault(servico, []).append(corpo)
+        if servico.startswith("NFeStatusServico"):
+            return RespostaFalsa(soap(f'<retConsStatServ xmlns="{NS}" versao="4.00"><cStat>107</cStat>'
+                                      '<xMotivo>Servico em Operacao</xMotivo></retConsStatServ>'))
+        if servico.startswith("NFeAutorizacao"):
+            ch = re.search(rb'<infNFe Id="NFe(\d{44})"', corpo).group(1).decode()
+            return RespostaFalsa(soap(
+                f'<retEnviNFe xmlns="{NS}" versao="4.00"><cStat>104</cStat><protNFe versao="4.00"><infProt>'
+                f'<tpAmb>2</tpAmb><verAplic>SP</verAplic><chNFe>{ch}</chNFe><dhRecbto>2026-11-14T01:30:05-03:00</dhRecbto>'
+                '<nProt>135260000000777</nProt><digVal>x</digVal><cStat>100</cStat>'
+                '<xMotivo>Autorizado o uso da NF-e</xMotivo></infProt></protNFe></retEnviNFe>'))
+        if servico.startswith("NFeRecepcaoEvento"):
+            return RespostaFalsa(soap(
+                f'<retEnvEvento xmlns="{NS}" versao="1.00"><cStat>128</cStat><retEvento versao="1.00"><infEvento>'
+                '<cStat>135</cStat><xMotivo>Evento registrado e vinculado a NF-e</xMotivo><nProt>135260000000999</nProt>'
+                '</infEvento></retEvento></retEnvEvento>'))
+        return RespostaFalsa(soap(f'<retConsSitNFe xmlns="{NS}" versao="4.00"><cStat>217</cStat>'
+                                  '<xMotivo>NF-e nao consta na base de dados da SEFAZ</xMotivo></retConsSitNFe>'))
+
+
+def recorte(corpo: bytes, nome: str) -> bytes:
+    """O documento `nome` como está escrito dentro do envelope enviado (é esse texto que a SEFAZ confere)."""
+    return corpo[corpo.index(f"<{nome} ".encode()):corpo.index(f"</{nome}>".encode()) + len(nome) + 3]
+
+
 class TestEmissaoPropriaNaFila(BaseNfce):
     def setUp(self):
         super().setUp()
@@ -396,6 +504,41 @@ class TestEmissaoPropriaNaFila(BaseNfce):
         self.fiscal.cancelar(nota["id"], "Cliente desistiu da compra no caixa")
         self.assertEqual(self.nota(vid)["situacao"], "cancelada")
         self.assertEqual(self.sefaz.cancelamentos[0][2], "135260000000777")
+
+    def test_caminho_inteiro_manda_a_nota_como_foi_assinada_e_guardada(self):
+        """Venda, fila, provedor e o cliente de verdade até o HTTP: o que chega à SEFAZ é, byte a byte, a nota guardada,
+        e a assinatura confere sem o programa. Vale para a nota normal, a de contingência e o cancelamento."""
+        cert = assinatura.Certificado.do_pfx(certificado_teste(), "1234")
+        http = SefazDeMentira()
+        propria = EmissaoPropria(self.banco, "homologacao", certificado=cert, pasta=self.pasta,
+                                 cliente=cliente.ClienteSefaz(cert, "homologacao", http=http))
+        fiscal = FiscalController(self.banco, propria)
+        vid = self.fechar((self.skol, 2))
+        fiscal.processar()
+        nota = self.nota(vid)
+        self.assertEqual(nota["situacao"], "autorizada", dict(nota))
+        enviada = recorte(http.corpos["NFeAutorizacao4.asmx"][0], "NFe")
+        self.assertTrue(enviada.startswith(f'<NFe xmlns="{NS}"><infNFe Id="NFe{nota["chave"]}" versao="4.00">'.encode()))
+        confere_sem_o_programa(self, enviada, "infNFe", cert)
+        guardada = Path(self.pasta) / "homologacao" / f"{nota['chave']}-assinada.xml"
+        self.assertEqual(guardada.read_bytes(), enviada)
+        self.assertIn(enviada, Path(nota["caminho_xml"]).read_bytes())            # o nfeProc dos 5 anos
+        fiscal.cancelar(nota["id"], "Cliente desistiu da compra no caixa")
+        self.assertEqual(self.nota(vid)["situacao"], "cancelada")
+        confere_sem_o_programa(self, recorte(http.corpos["NFeRecepcaoEvento4.asmx"][0], "evento"), "infEvento", cert)
+        # Internet caída: nota de contingência assinada na hora; quando volta, vai o MESMO texto guardado.
+        http.fora, propria._online_ate = True, 0.0
+        vid = self.fechar((self.skol, 1))
+        fiscal.processar()
+        nota = self.nota(vid)
+        self.assertEqual((nota["situacao"], nota["chave"][34]), ("pendente", "9"), dict(nota))
+        guardada = (Path(self.pasta) / "homologacao" / f"{nota['chave']}-assinada.xml").read_bytes()
+        confere_sem_o_programa(self, guardada, "infNFe", cert)
+        http.fora = False
+        self.banco.executar("UPDATE nfce_notas SET proxima_tentativa = NULL")
+        fiscal.processar()
+        self.assertEqual(self.nota(vid)["situacao"], "autorizada")
+        self.assertEqual(recorte(http.corpos["NFeAutorizacao4.asmx"][1], "NFe"), guardada)
 
     def test_resposta_perdida_consulta_antes_de_reenviar_e_nao_gasta_numero(self):
         self.sefaz.respostas = [cliente.Retorno(None, motivo="Sem conexão com a SEFAZ (ConnectionError).")]

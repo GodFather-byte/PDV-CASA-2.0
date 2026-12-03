@@ -7,6 +7,7 @@ lote não processado) e a nota precisa ser consultada de novo antes de qualquer 
 """
 from __future__ import annotations
 
+import copy
 import random
 from dataclasses import dataclass
 
@@ -62,15 +63,27 @@ def _sub(pai, nome: str, texto=None):
     return no
 
 
+# Mensagem SOAP 1.2 no formato do Manual de Orientação (o mesmo que os emissores mais usados mandam).
+ENVELOPE = ('<?xml version="1.0" encoding="utf-8"?>'
+            '<soap12:Envelope xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" '
+            'xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:soap12="' + SOAP + '">'
+            '<soap12:Body><nfeDadosMsg xmlns="{servico}">{corpo}</nfeDadosMsg></soap12:Body></soap12:Envelope>')
+
+
+def solto(no) -> str:
+    """Texto de um documento como ele vale sozinho: com o `xmlns` dele na própria raiz, sem declaração XML e sem herdar
+    prefixos de quem estiver em volta. É assim que nota, evento e inutilização são assinados e é assim que têm de
+    chegar à SEFAZ."""
+    if no.getparent() is not None:               # pendurado em outro documento: a cópia sai inteira e limpa
+        no = copy.deepcopy(no)
+    return etree.tostring(no, encoding="unicode")
+
+
 def envelope(servico: str, corpo) -> bytes:
+    """O corpo entra como texto e não passa de novo pelo lxml: o que foi assinado chega à SEFAZ byte a byte."""
     _, wsdl, _ = SERVICOS[servico]
-    # Sem prefixo (xmlns padrão): um "xmlns:soap12" no Envelope fica em escopo dentro da NFe e entra na canonicalização
-    # inclusiva da assinatura; a SEFAZ-SP rejeitava com 297 (assinatura difere do calculado).
-    env = etree.Element(f"{{{SOAP}}}Envelope", nsmap={None: SOAP})
-    dados = etree.SubElement(etree.SubElement(env, f"{{{SOAP}}}Body"), f"{{{WSDL}{wsdl}}}nfeDadosMsg",
-                             nsmap={None: WSDL + wsdl})
-    dados.append(corpo)
-    return etree.tostring(env, encoding="utf-8", xml_declaration=True)
+    texto = corpo if isinstance(corpo, str) else solto(corpo)
+    return ENVELOPE.format(servico=WSDL + wsdl, corpo=texto).encode("utf-8")
 
 
 def corpo_status(ambiente: str):
@@ -81,12 +94,15 @@ def corpo_status(ambiente: str):
     return cons
 
 
-def corpo_autorizacao(nfe_assinada, id_lote: int | None = None):
-    envi = _no("enviNFe", versao=VERSAO)
-    _sub(envi, "idLote", str(id_lote or random.randint(1, 10 ** 15 - 1)))
-    _sub(envi, "indSinc", "1")
-    envi.append(nfe_assinada)
-    return envi
+def corpo_autorizacao(nfe_assinada, id_lote: int | None = None) -> str:
+    """<enviNFe> com a nota exatamente como foi assinada, cada <NFe> com o seu próprio `xmlns`.
+
+    O Manual (MOC, "Declaração namespace") exige o namespace individual em cada NF-e do lote: a SEFAZ separa a nota do
+    lote antes de conferir a assinatura. Montar o lote com `append` do lxml apagava esse `xmlns` (redundante para o
+    XML, não para a SEFAZ) e a primeira nota de verdade voltou com 297, assinatura difere do calculado."""
+    lote = int(id_lote or random.randint(1, 10 ** 15 - 1))
+    return (f'<enviNFe xmlns="{NS}" versao="{VERSAO}"><idLote>{lote}</idLote><indSinc>1</indSinc>'
+            f'{solto(nfe_assinada)}</enviNFe>')
 
 
 def corpo_consulta(chave: str, ambiente: str):
@@ -98,13 +114,10 @@ def corpo_consulta(chave: str, ambiente: str):
 
 
 def evento_cancelamento(chave: str, cnpj: str, protocolo: str, justificativa: str, ambiente: str, quando,
-                        certificado: Certificado, id_lote: int | None = None):
+                        certificado: Certificado, id_lote: int | None = None) -> str:
     """<envEvento> com o cancelamento assinado (o Id é ID + tipo do evento + chave + sequência 01)."""
     from src.fiscal.sefaz.assinatura import assinar
-    envio = _no("envEvento", versao="1.00")
-    _sub(envio, "idLote", str(id_lote or random.randint(1, 10 ** 15 - 1)))
-    evento = _sub(envio, "evento")
-    evento.set("versao", "1.00")
+    evento = _no("evento", versao="1.00")                 # sozinho, com o xmlns dele: mesma regra da <NFe> no lote
     inf = _sub(evento, "infEvento")
     inf.set("Id", f"ID110111{chave}01")
     for nome, valor in (("cOrgao", UF_SP), ("tpAmb", TP_AMB[ambiente]), ("CNPJ", cnpj), ("chNFe", chave),
@@ -117,7 +130,8 @@ def evento_cancelamento(chave: str, cnpj: str, protocolo: str, justificativa: st
     _sub(det, "nProt", protocolo)
     _sub(det, "xJust", " ".join(justificativa.split())[:255])
     assinar(evento, inf, certificado)
-    return envio
+    lote = int(id_lote or random.randint(1, 10 ** 15 - 1))
+    return f'<envEvento xmlns="{NS}" versao="1.00"><idLote>{lote}</idLote>{solto(evento)}</envEvento>'
 
 
 def corpo_inutilizacao(cnpj: str, serie: int, inicio: int, fim: int, justificativa: str, ambiente: str, ano: int,
@@ -168,14 +182,14 @@ def ler_retorno(conteudo: bytes, http: int = 200) -> Retorno:
         situacao = "cancelada" if cstat in EVENTO_REGISTRADO else "rejeitada"
         return Retorno(situacao, cstat, (inf.findtext(f"{{{NS}}}xMotivo") or "").strip(),
                        (inf.findtext(f"{{{NS}}}nProt") or "").strip(), (inf.findtext(f"{{{NS}}}dhRegEvento") or "").strip(),
-                       etree.tostring(ret_evento, encoding="utf-8"), http)
+                       solto(ret_evento).encode("utf-8"), http)
     ret_inut = _achar(raiz, "retInutNFe")
     if ret_inut is not None:
         inf = ret_inut.find(f"{{{NS}}}infInut")
         cstat = (inf.findtext(f"{{{NS}}}cStat") or "").strip()
         return Retorno("inutilizada" if cstat in INUTILIZADA else "rejeitada", cstat,
                        (inf.findtext(f"{{{NS}}}xMotivo") or "").strip(), (inf.findtext(f"{{{NS}}}nProt") or "").strip(),
-                       (inf.findtext(f"{{{NS}}}dhRecbto") or "").strip(), etree.tostring(ret_inut, encoding="utf-8"),
+                       (inf.findtext(f"{{{NS}}}dhRecbto") or "").strip(), solto(ret_inut).encode("utf-8"),
                        http)
     prot = _achar(raiz, "protNFe")
     if prot is not None:
@@ -184,7 +198,7 @@ def ler_retorno(conteudo: bytes, http: int = 200) -> Retorno:
         motivo = (inf.findtext(f"{{{NS}}}xMotivo") or "").strip()
         situacao = "autorizada" if cstat in AUTORIZADA else "rejeitada"
         return Retorno(situacao, cstat, motivo, (inf.findtext(f"{{{NS}}}nProt") or "").strip(),
-                       (inf.findtext(f"{{{NS}}}dhRecbto") or "").strip(), etree.tostring(prot, encoding="utf-8"), http)
+                       (inf.findtext(f"{{{NS}}}dhRecbto") or "").strip(), solto(prot).encode("utf-8"), http)
     cstat, motivo = _texto(raiz, "cStat"), _texto(raiz, "xMotivo")
     if cstat == "107":                       # serviço em operação (status)
         return Retorno("em_servico", cstat, motivo, http=http)
@@ -261,8 +275,9 @@ class ClienteSefaz:
 
 
 def nfe_proc(nfe_assinada, xml_protocolo: bytes) -> bytes:
-    """O XML que a loja guarda por 5 anos: a nota assinada mais o protocolo de autorização."""
+    """O XML que a loja guarda por 5 anos: a nota como foi assinada (com o `xmlns` na <NFe>) mais o protocolo."""
     proc = _no("nfeProc", versao=VERSAO)
-    proc.append(etree.fromstring(etree.tostring(nfe_assinada)))
     proc.append(etree.fromstring(xml_protocolo))
-    return etree.tostring(proc, encoding="utf-8", xml_declaration=True)
+    casca = etree.tostring(proc, encoding="unicode")
+    corte = casca.index(">") + 1                          # logo depois de abrir o <nfeProc ...>
+    return ('<?xml version="1.0" encoding="UTF-8"?>' + casca[:corte] + solto(nfe_assinada) + casca[corte:]).encode("utf-8")

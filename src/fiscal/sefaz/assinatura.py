@@ -99,7 +99,14 @@ class Certificado:
 
 
 def _c14n(no) -> bytes:
-    return etree.tostring(no, method="c14n", exclusive=False, with_comments=False)
+    """Forma canônica (C14N 1.0 inclusiva, sem comentários) do elemento, com os namespaces que valem para ele.
+
+    O elemento é relido sozinho antes de canonicalizar. Pedir ao lxml o C14N de um pedaço da árvore dá resultado
+    errado quando o namespace vem de um ancestral: os netos saem com `xmlns=""`. Com isso o resumo e a assinatura
+    eram calculados sobre um texto que só este programa produzia, e a SEFAZ respondia 297 (assinatura difere do
+    calculado) na primeira nota de verdade."""
+    isolado = etree.fromstring(etree.tostring(no, with_tail=False))
+    return etree.tostring(isolado, method="c14n", exclusive=False, with_comments=False)
 
 
 def _ds(pai, nome: str, texto: str | None = None, **atributos):

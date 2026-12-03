@@ -121,8 +121,8 @@ def montar(dados: dict, emit: Emitente, num: Numeracao, ambiente: str, tp_emis: 
 
     nfe = etree.Element(f"{{{NS}}}NFe", nsmap={None: NS})
     inf = _sub(nfe, "infNFe")
+    inf.set("Id", "NFe" + chave)                 # Id antes de versao: a ordem canônica, a mesma dos emissores comuns
     inf.set("versao", VERSAO)
-    inf.set("Id", "NFe" + chave)
 
     ide = _sub(inf, "ide")
     for nome, valor in (("cUF", chave_mod.UF_SP), ("cNF", num.cnf), ("natOp", _texto(dados["natureza_operacao"], 60)),
