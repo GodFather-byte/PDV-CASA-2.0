@@ -47,7 +47,7 @@ MODULOS = [
     "src.autoteste", "src.autoteste_qt", "src.atualizacao.cliente", "src.atualizacao.adicional", "src.atualizacao.manifesto", "src.atualizacao.tarefa", "src.atualizacao.rapida",
     "src.fiscal.nfce", "src.fiscal.ncm", "src.fiscal.focus", "src.fiscal.danfe", "src.fiscal.servico",
     "src.fiscal.sefaz.chave", "src.fiscal.sefaz.qrcode", "src.fiscal.sefaz.xml_nfce", "src.fiscal.sefaz.assinatura",
-    "src.fiscal.sefaz.cliente", "src.fiscal.sefaz.provedor", "src.pagamentos.mercadopago_pix", "src.controllers.pix_controller",
+    "src.fiscal.sefaz.cliente", "src.fiscal.sefaz.cadeia_icp", "src.fiscal.sefaz.provedor", "src.pagamentos.mercadopago_pix", "src.controllers.pix_controller",
     "src.controllers.fiscal_controller", "src.versao",
     "src.controllers.auditoria_controller",
     "src.controllers.acesso_controller", "src.controllers.cadastro_controller", "src.controllers.caderneta_controller",
