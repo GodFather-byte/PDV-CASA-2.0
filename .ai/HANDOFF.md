@@ -1,3 +1,12 @@
+# Handoff de 03/12/2026: balança do DeliciOz responde "00.434" + CR (versão 1.14.47)
+
+- A Prix 3 Fit da loja (COM3, 4800, 8N1, sem controle de fluxo) responde ao ENQ com STX + "00.434" + CR, sem ETX.
+  `interpretar_peso` aceita esse formato, peso com vírgula e resposta com preço/total; o aviso de erro mostra os
+  bytes recebidos por velocidade. Teste com a resposta real em `tests/test_balanca.py`. Não mexer no C14 da balança.
+- Sistema antigo da loja tem 2 NFC-e de produção em contingência não transmitidas (728 e 729, série 1): é assunto do
+  sistema antigo/contador. O nosso, em produção, começa do 730 (ou outra série).
+- Pedido para depois: tela de notas organizada (período, busca, chave, menu de opções, cancelar e gerar nova, e-mail).
+
 # Handoff de 02/12/2026: balança Toledo Prix 3 Fit (branch `balanca-prix3`)
 
 - `src/hardware/dispositivos.py`: a balança agora PEDE o peso (ENQ) e entende o protocolo P05/Prt3 da Toledo
