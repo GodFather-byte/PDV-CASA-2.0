@@ -94,14 +94,27 @@ class FiscalController:
         if not self.banco.cfg("nfce_ativada_em"):
             self.banco.cfg_set("nfce_ativada_em", desde)
         novas = self.banco.todos(
-            """SELECT v.id, v.uuid FROM vendas v LEFT JOIN nfce_notas n ON n.venda_id = v.id
+            """SELECT v.id, v.uuid, v.cpf_nota FROM vendas v LEFT JOIN nfce_notas n ON n.venda_id = v.id
                 WHERE v.status = 'fechada' AND v.fechada_em >= ? AND v.total_cent > 0 AND n.id IS NULL
                   AND COALESCE(v.origem, '') <> 'caderno'
                 ORDER BY v.id LIMIT 200""", (desde,))
         for venda in novas:
             self.banco.inserir("nfce_notas", {"venda_id": venda["id"], "ref": venda["uuid"], "ambiente": ambiente,
-                                              "situacao": "pendente", "criada_em": fmt.agora()})
+                                              "situacao": "pendente", "criada_em": fmt.agora(),
+                                              "cpf": venda["cpf_nota"] if nfce.cpf_valido(venda["cpf_nota"] or "") else None})
         return len(novas)
+
+    def pede_cpf(self) -> bool:
+        """O caixa pergunta o CPF ao fechar a venda? Só com a emissão ligada (desliga em `nfce_pedir_cpf`)."""
+        return self.ligada() and self.banco.cfg_bool("nfce_pedir_cpf", True)
+
+    def cpf_da_venda(self, venda_id: int, cpf: str) -> str:
+        """Guarda na venda (ainda aberta) o CPF que vai na NFC-e. Vazio tira. Devolve só os dígitos."""
+        digitos = "".join(c for c in str(cpf or "") if c.isdigit())
+        if digitos and not nfce.cpf_valido(digitos):
+            raise ErroNegocio("CPF inválido. Confira os 11 números.")
+        self.banco.executar("UPDATE vendas SET cpf_nota = ? WHERE id = ?", (digitos or None, venda_id))
+        return digitos
 
     def _gravar(self, nota_id: int, **campos) -> None:
         sets = ", ".join(f"{c} = ?" for c in campos)

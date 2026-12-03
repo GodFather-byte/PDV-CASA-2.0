@@ -5,7 +5,7 @@ datas em texto ISO local. Booleanos sao INTEGER 0/1.
 """
 
 
-VERSAO_ESQUEMA = 61
+VERSAO_ESQUEMA = 62
 
 PAGAMENTOS_ITENS_DDL = [
     """CREATE TABLE IF NOT EXISTS pagamentos_itens (
@@ -766,7 +766,8 @@ TABELAS = [
         sincronizado INTEGER NOT NULL DEFAULT 0,
         garota_quarto INTEGER,
         quarto_pedido INTEGER,
-        origem TEXT
+        origem TEXT,
+        cpf_nota TEXT
     )""",
     "CREATE UNIQUE INDEX IF NOT EXISTS ix_vendas_cupom ON vendas(cupom) WHERE cupom IS NOT NULL",
     "CREATE INDEX IF NOT EXISTS ix_vendas_status ON vendas(status, modalidade)",
@@ -1323,6 +1324,8 @@ AUDITORIA = [
 MIGRACOES = {
     # v61: venda lançada depois, de um caderno anterior ao sistema (origem = 'caderno'): sem turno, sem cupom, sem baixa
     # de estoque e sem NFC-e; entra nos relatórios pelo dia em que aconteceu.
+    # v62: CPF do consumidor pedido na hora de fechar a venda; a fila da NFC-e copia para a nota.
+    62: [("coluna", "vendas", "cpf_nota", "TEXT")],
     61: [("coluna", "vendas", "origem", "TEXT")],
     # v60: tamanho do cupom na térmica: largura do papel (58/80 mm; 0 = ainda não escolhido) e letra normal ou pequena.
     60: [("coluna", "maquinas", "impressora_papel_mm", "INTEGER NOT NULL DEFAULT 0"),
