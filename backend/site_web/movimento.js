@@ -1,92 +1,75 @@
-// Scroll suave (Lenis) e revelação (GSAP + ScrollTrigger) só em tela larga, com mouse
-// e sem pedido de movimento reduzido. No celular a página usa o scroll nativo.
+// Movimento do site, sem biblioteca: a barra de baixo aparece só depois do primeiro botão sair da tela
+// (e some em cima do formulário de teste), e as demonstrações tocam uma vez quando chegam na tela.
 (function () {
   "use strict";
 
+  const raiz = document.documentElement;
+  const corpo = document.body;
+  raiz.classList.add("js");
   const reduzido = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const estreito = window.matchMedia("(max-width: 959px)").matches;
-  const rede = navigator.connection;
-  const economia = rede && (rede.saveData || rede.effectiveType === "2g" || rede.effectiveType === "slow-2g");
-  if (reduzido || estreito || economia) return;
+  const temObservador = "IntersectionObserver" in window;
 
-  function script(src) {
-    return new Promise((resolve, reject) => {
-      const el = document.createElement("script");
-      el.src = src;
-      el.async = false;
-      el.onload = () => resolve();
-      el.onerror = () => reject(new Error(src));
-      document.head.appendChild(el);
+  // 1. Barra de baixo: fora enquanto o botão do topo ou o formulário de teste estão na tela.
+  const doca = document.querySelector(".doca");
+  const painel = document.getElementById("atendente-painel");
+  const escondem = [document.querySelector(".hero .acoes"), document.getElementById("form-teste"),
+    document.getElementById("teste-pronto")].filter(Boolean);
+  if (doca && temObservador && escondem.length) {
+    const naTela = new Set();
+    const aplicar = function () {
+      const conversando = painel && !painel.hidden;
+      corpo.classList.toggle("doca-fora", naTela.size > 0 && !conversando);
+    };
+    const vigia = new IntersectionObserver(function (entradas) {
+      entradas.forEach(function (e) {
+        if (e.isIntersecting) naTela.add(e.target);
+        else naTela.delete(e.target);
+      });
+      aplicar();
+    }, { threshold: 0 });
+    escondem.forEach(function (el) { vigia.observe(el); });
+    corpo.classList.add("doca-fora");          // a página abre no topo: começa fora, sem piscar
+    // Fechar a conversa em cima do formulário ou do topo devolve a barra para fora.
+    ["atendente-abrir", "atendente-fechar"].forEach(function (id) {
+      const botao = document.getElementById(id);
+      if (botao) botao.addEventListener("click", function () { window.setTimeout(aplicar, 0); });
     });
   }
 
-  function partir() {
-    script("/site/vendor/gsap.min.js")
-      .then(() => script("/site/vendor/ScrollTrigger.min.js"))
-      .then(() => script("/site/vendor/lenis.min.js"))
-      .then(iniciar)
-      .catch(() => {});
+  // 2. Demonstrações: tocam uma vez, quando pelo menos um terço delas aparece.
+  const demos = Array.prototype.slice.call(document.querySelectorAll(".demo"));
+  function tocar(demo) {
+    demo.classList.add("visto");
+    if (demo.classList.contains("demo-balanca")) pesar();
+  }
+  if (!temObservador) {
+    demos.forEach(tocar);
+  } else {
+    const olho = new IntersectionObserver(function (entradas) {
+      entradas.forEach(function (e) {
+        if (!e.isIntersecting) return;
+        olho.unobserve(e.target);
+        tocar(e.target);
+      });
+    }, { threshold: 0.35 });
+    demos.forEach(function (demo) { olho.observe(demo); });
   }
 
-  if ("requestIdleCallback" in window) window.requestIdleCallback(partir, { timeout: 1600 });
-  else window.addEventListener("load", () => window.setTimeout(partir, 200), { once: true });
-
-  function iniciar() {
-    const gsap = window.gsap;
-    const ScrollTrigger = window.ScrollTrigger;
-    if (!gsap || !ScrollTrigger) return;
-    gsap.registerPlugin(ScrollTrigger);
-    document.documentElement.classList.add("com-gsap");
-
-    const Lenis = window.Lenis;
-    const fino = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
-    if (fino && typeof Lenis === "function") {
-      const lenis = new Lenis({
-        lerp: 0.085,
-        smoothWheel: true,
-        wheelMultiplier: 0.9,
-        syncTouch: false,
-        anchors: true,
-      });
-      lenis.on("scroll", ScrollTrigger.update);
-      gsap.ticker.add((tempo) => { lenis.raf(tempo * 1000); });
-      gsap.ticker.lagSmoothing(0);
-      const dialog = document.getElementById("checkout");
-      if (dialog) {
-        dialog.addEventListener("toggle", () => {
-          if (dialog.open) lenis.stop();
-          else lenis.start();
-        });
-      }
+  // 3. A balança "pesa": o número sobe até o peso e estabiliza, como no visor de verdade.
+  function pesar() {
+    const visor = document.getElementById("peso-demo");
+    if (!visor || reduzido) return;
+    const alvo = 0.434;
+    const inicio = performance.now();
+    const duracao = 1100;
+    function quadro(agora) {
+      const t = Math.min(1, (agora - inicio) / duracao);
+      const suave = 1 - Math.pow(1 - t, 3);
+      const oscila = t < 1 ? Math.sin(t * 18) * 0.012 * (1 - t) : 0;
+      visor.textContent = Math.max(0, alvo * suave + oscila).toFixed(3).replace(".", ",");
+      if (t < 1) window.requestAnimationFrame(quadro);
     }
-
-    gsap.to(".hero-texto", {
-      y: -36,
-      ease: "none",
-      scrollTrigger: {
-        trigger: ".hero",
-        start: "top top",
-        end: "bottom top",
-        scrub: true,
-      },
-    });
-
-    [
-      "#edicoes .cartao",
-      "#planos .cartao",
-      "#celular .cartao",
-      ".sinais li",
-      ".grade li",
-      "#faq details",
-    ].forEach((seletor) => {
-      const itens = gsap.utils.toArray(seletor).filter((el) => el.getBoundingClientRect().top > window.innerHeight * 0.9);
-      if (!itens.length) return;
-      gsap.set(itens, { y: 22 });
-      ScrollTrigger.batch(itens, {
-        start: "top 90%",
-        once: true,
-        onEnter: (lote) => gsap.to(lote, { y: 0, duration: 0.75, stagger: 0.05, ease: "power2.out", overwrite: true }),
-      });
-    });
+    visor.textContent = "0,000";
+    window.requestAnimationFrame(quadro);
   }
 })();

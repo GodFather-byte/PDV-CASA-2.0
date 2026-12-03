@@ -84,7 +84,7 @@ class TesteAtendenteDoSite(unittest.TestCase):
     def test_pagina_traz_o_balao_escondido_e_o_script(self):
         texto = self.http.get("/").text
         self.assertIn('id="atendente" class="atendente" hidden', texto)
-        self.assertIn('src="/site/atendente.js"', texto)
+        self.assertRegex(texto, r'src="/site/atendente\.js\?v=[0-9a-f]{10}"')
         self.assertEqual(self.http.get("/site/atendente.js").status_code, 200)
 
 

@@ -1,3 +1,45 @@
+# Handoff de 03/12/2026: site com visual novo (branch `site-visual-novo`)
+
+O dono mandou um print do celular com o texto por cima do 3D e os dois botões flutuantes cobrindo o "Testar por 7
+dias", e pediu "visual novo moderno" no site inteiro. Reescrita completa de `backend/site_web/` (`index.html`,
+`estilo.css`, `movimento.js`, `cena.js`, `fonte/cena.mjs`, `termos.html`, `privacidade.html`, `retorno.html`).
+
+- **Identidade** (resumo no topo do `estilo.css`): página clara; tudo que é escuro e arredondado é "o programa"
+  (palco 3D, conversa do copiloto, balança, celular) ou a hora de agir (teste grátis, fecho). Verde `#11694f` e menta
+  `#55dfb0` são as cores do tema do caixa (`src/ui_qt/tema.py`); amarelo é só marca-texto de coisa grátis. Títulos em
+  Bricolage Grotesque, texto em Instrument Sans, Inconsolata só em cupom e visor de balança.
+- **Nada por cima de nada**: o hero é texto e botões no meio e o palco 3D num bloco próprio logo abaixo. WhatsApp,
+  "Testar grátis" e o atendente ficam numa barra de baixo (`.doca`), que só aparece depois que os botões do topo saem
+  da tela e some em cima do formulário de teste (`movimento.js`). No computador vira dois botões no canto.
+- **Página mais curta** (16.100 px → 13.600 px no celular): "programas" e "planos" viraram uma tabela só (`#edicoes`,
+  com a âncora `#planos` dentro), uma linha por programa; serviços em lista; "sinais", "recursos" e "celular" juntos
+  em "Vem em todo plano".
+- **Demonstrações em HTML** com a cara do caixa: conversa do copiloto, balança marcando 0,434 kg e a linha da venda,
+  passo a passo de quando a internet cai, cupom "Total hoje R$ 0,00" ao lado do formulário de teste. Tocam uma vez
+  quando chegam na tela; com movimento reduzido ficam paradas.
+- **Cena 3D**: tela do terminal redesenhada como o caixa de verdade (cores do tema, "Frente de caixa", total em
+  menta), cupom saindo de dentro da impressora, sem chão com horizonte, sem cartões girando; antialias também no
+  celular e até 2x de densidade (antes saía serrilhada). Enquadra pelo tamanho do palco. Arrastar o dedo gira.
+  A página abre com a foto da cena (`cena-alta.webp`, `cena-larga.webp`) e a cena viva entra por cima depois do `load`.
+- **Cache**: CSS, scripts e fotos saem com `?v=` (`site.versao_arquivos`, hash dos arquivos). Antes o navegador ficava
+  até 1 hora com HTML novo e CSS/cena velhos: foi por isso que o dono abriu o site e viu o 3D antigo.
+- GSAP, ScrollTrigger e Lenis saíram (não eram mais usados); `backend/site_web/vendor/` não existe mais.
+- Política do site: `style-src 'self'` bloqueia `style=""` e `<style>`; tudo vai em classe. Há teste para isso.
+
+Para mexer:
+- Cena: editar `fonte/cena.mjs`, reempacotar (`three@0.170.0` e `esbuild` ao lado do fonte:
+  `esbuild cena.mjs --bundle --format=esm --minify --outfile=../cena-webgl.js`, mantendo a 1ª linha de licença) e
+  tirar as fotos de novo com `fonte/cartaz.py`.
+- Fontes: `fonte/fontes.py`. Fonte nova = nome de arquivo novo (o endereço da fonte não leva `?v=`).
+- Regras que continuam travadas em `tests/test_site.py`: nada de NFC-e/SEFAZ/"nota fiscal" no site, sem depoimento
+  inventado, sem nome de concorrente, clientes citados só os três autorizados.
+
+Pendências / ideias:
+- Fotos reais das telas do caixa no site (o `tools/capturar_telas.py` fotografa, mas os produtos de exemplo saem com
+  preço irreal: R$ 750,00 a cerveja). Vale uma seção "por dentro do programa" com dados decentes.
+- `og:image` ainda é a foto antiga do balcão (`balcao.webp`); trocar pela cena nova exige conferir o WhatsApp com WebP.
+- Ramo da EA Superações no site segue "Cliente WillPDV" (o dono não disse o ramo).
+
 # Handoff de 03/12/2026: atendente com IA no site (branch `site-atendente`)
 
 - `backend/site_atendente.py`: `GET/POST /v1/site/atendente`. Sem ferramentas; responde só com `fatos()` (preços de
@@ -26,14 +68,6 @@
   e `busca`.
 - Fila de ideias para restaurante (o dono ainda vai escolher): cancelar e gerar nova venda, cupom por e-mail,
   protocolo de autorização no cupom, taxa de serviço/couvert, divisão de conta, impressão por setor.
-
-# Handoff de 03/12/2026: site com chamada mais forte (branch `site-mais-forte`)
-
-- `backend/site_web/index.html`: hero novo ("Internet caiu? Seu caixa continua vendendo."), seção `#novidades`
-  (copiloto com IA, NCM pela tabela, venda por peso, CPF/CNPJ) e `#trocar` (comparação com "sistema comum", sem
-  citar concorrente), fecho mais direto. CSS da tabela em `estilo.css` (`.compara`). Teste em `tests/test_site.py`
-  trava que o site NÃO fala de NFC-e/SEFAZ enquanto a emissão própria estiver só em homologação.
-- Sem depoimento, número de clientes ou promessa não cumprida: só o que o programa já faz.
 
 # Handoff de 03/12/2026: balança do DeliciOz responde "00.434" + CR (versão 1.14.47)
 
@@ -153,20 +187,3 @@
 - Venda do caderno: `vendas.origem = 'caderno'` (esquema v61), fechada no dia dela, sem turno, sem cupom, sem baixa de
   estoque, sem NFC-e (`fiscal_controller.registrar_novas` pula). Relatórios mostram "Caderno" no lugar do cupom.
 - Sem "desfazer" ainda: apagar um lote errado é manual. Testes: `tests/test_vendas_caderno.py`.
-
-# Handoff de 02/12/2026: hero 3D impossível de ignorar (branch `cursor/hero-3d-protagonista-849c`)
-
-- No ar, a landing do #204 servia o Three.js, mas `cena.js` recusava a cena com `prefers-reduced-motion`, `saveData`, `deviceMemory <= 2` ou `hardwareConcurrency <= 2`. No Mac do dono (e no celular, se o sistema pede menos movimento) só aparecia a foto. Quando a cena rodava, era um terminal pequeno, com giro de poucos graus.
-- Agora o canvas ocupa o hero inteiro. O terminal tem material físico, chão espelhado, anel e cartões dos planos girando. O mouse inclina a cena; o scroll afasta a tela da base. O celular usa a mesma cena, mais leve. A foto do balcão só entra se não houver WebGL ou a cena falhar. Com movimento reduzido o terminal aparece parado.
-- Preços e WhatsApp `5511927382887` não mudaram. Sem merge e sem deploy.
-- Reempacotar a cena, com `three@0.170.0` ao lado de `backend/site_web/fonte/cena.mjs`: `esbuild cena.mjs --bundle --format=esm --minify --outfile=../cena-webgl.js`.
-
-## Cena 3D do site (branch `site-cena-3d`, aguardando OK do dono para o merge)
-
-- `backend/site_web/fonte/cena.mjs` (fonte) e `cena-webgl.js` (empacotado): a tela do terminal agora mostra a venda
-  acontecendo em laço (item a item, total somando, "Venda fechada no Pix"), impressora térmica ao lado com o cupom
-  saindo, sombra de contato, poeira de luz, cartões dos programas em órbita baixa (não cobrem mais a tela nem o texto).
-- Celular: a cena inteira passa a caber na largura e fica acima do texto (antes só aparecia um pedaço ampliado da tela
-  atrás do título).
-- Reempacotar: igual ao que já está anotado abaixo (esbuild + three@0.170.0), mantendo a 1ª linha de licença.
-- Só site: não precisa de instalador; depois do merge o Render publica sozinho.
