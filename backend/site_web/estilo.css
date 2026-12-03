@@ -522,3 +522,18 @@ dialog.checkout .preco { margin: .25rem 0 .35rem; }
   .palco canvas, .foto-balcao, .botao, .zap, .fantasma { transition: none; }
   .botao:hover, .zap:hover, .fantasma:hover { transform: none; }
 }
+
+.atendente { position: fixed; left: max(1rem, env(safe-area-inset-left)); bottom: calc(1rem + env(safe-area-inset-bottom)); z-index: 60; }
+.atendente-abrir { border: 1px solid var(--linha-forte); background: var(--cartao); color: var(--texto); border-radius: 999px; padding: .75rem 1.1rem; font: inherit; font-weight: 600; cursor: pointer; box-shadow: var(--sombra); }
+.atendente-abrir span { color: var(--marca); }
+.atendente-painel { position: absolute; left: 0; bottom: calc(100% + .6rem); width: min(23rem, calc(100vw - 2rem)); max-height: min(34rem, 72vh); display: flex; flex-direction: column; background: var(--cartao); border: 1px solid var(--linha-forte); border-radius: 22px; box-shadow: var(--sombra); overflow: hidden; }
+.atendente-painel[hidden] { display: none; }
+.atendente-painel header { display: flex; align-items: center; justify-content: space-between; padding: .8rem 1rem; border-bottom: 1px solid var(--linha); }
+.atendente-painel header button { border: 0; background: transparent; color: var(--suave); font-size: 1.05rem; cursor: pointer; padding: .2rem .4rem; }
+.atendente-lista { flex: 1; overflow-y: auto; padding: .9rem; display: flex; flex-direction: column; gap: .55rem; min-height: 9rem; }
+.atendente-msg { max-width: 88%; padding: .6rem .8rem; border-radius: 14px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .97rem; }
+.atendente-msg.dele { align-self: flex-start; background: color-mix(in srgb, var(--marca) 12%, var(--cartao)); }
+.atendente-msg.meu { align-self: flex-end; background: var(--acao); color: var(--acao-texto); }
+.atendente-painel form { display: flex; gap: .5rem; padding: .7rem; border-top: 1px solid var(--linha); }
+.atendente-painel textarea { flex: 1; resize: none; border: 1px solid var(--linha-forte); border-radius: 12px; background: var(--campo); color: var(--texto); padding: .55rem .7rem; font: inherit; }
+.atendente-painel .miudo { margin: 0; padding: 0 .9rem .8rem; font-size: .8rem; }

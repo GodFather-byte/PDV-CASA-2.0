@@ -1,3 +1,12 @@
+# Handoff de 03/12/2026: atendente com IA no site (branch `site-atendente`)
+
+- `backend/site_atendente.py`: `GET/POST /v1/site/atendente`. Sem ferramentas; responde só com `fatos()` (preços de
+  `site_precos`, o que o caixa faz) e manda o resto para o WhatsApp. Limites: 20 mensagens por IP por hora e teto
+  diário `PDV_SITE_ATENDENTE_DIA` (400); desliga com `PDV_SITE_ATENDENTE=0`; modelo `SITE_ATENDENTE_MODELO` (Haiku).
+  Usa a `ANTHROPIC_API_KEY` da nuvem e não grava a conversa. Tela: `backend/site_web/atendente.js` (balão à esquerda,
+  só aparece se a rota disser `ativo`). Testes: `tests/test_site_atendente.py`.
+- Publicação: os builds levam ~5 min (não 20). Conferir em 6 min e liberar. Juntar mudanças numa versão só.
+
 # Handoff de 03/12/2026: protocolo no cupom fiscal e contingência revisada (branch `nfce-protocolo-e-contingencia`)
 
 - Esquema v63: `nfce_notas.protocolo`. O provedor próprio devolve o protocolo, `_aplicar` grava e o cupom imprime
