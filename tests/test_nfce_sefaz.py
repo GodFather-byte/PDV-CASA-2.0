@@ -250,6 +250,11 @@ class TestCliente(unittest.TestCase):
         cadeia = Path(kw["verify"]).read_text(encoding="utf-8")
         self.assertIn("Autoridade Certificadora Raiz Brasileira v10", cadeia)
         self.assertGreater(cadeia.count("BEGIN CERTIFICATE"), 150)
+        # A NFe tirada do envelope continua com a assinatura válida: nenhum xmlns do SOAP vaza para dentro dela
+        # (com "xmlns:soap12" no Envelope a SEFAZ-SP rejeitava com 297).
+        nfe_enviada = etree.fromstring(etree.tostring(etree.fromstring(kw["data"]).find(f".//{{{NS}}}NFe")))
+        self.assertTrue(assinatura.verificar(nfe_enviada, nfe_enviada.find(f"{{{NS}}}infNFe")))
+        self.assertNotIn(b"xmlns:", etree.tostring(nfe_enviada).split(b"<Signature")[0])
         envi = etree.fromstring(kw["data"]).find(f".//{{{NS}}}enviNFe")
         self.assertTrue(esquema("enviNFe_v4.00.xsd").validate(envi), esquema("enviNFe_v4.00.xsd").error_log)
         proc = etree.fromstring(cliente.nfe_proc(self.nfe, ret.xml_protocolo))

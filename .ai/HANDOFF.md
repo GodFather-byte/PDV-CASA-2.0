@@ -1,3 +1,10 @@
+# Handoff de 03/12/2026: NFC-e 297 (assinatura difere do calculado) no DeliciOz (branch `nfce-envelope-assinatura`)
+
+- Homologação real: SEFAZ respondeu 107, a nota foi e voltou 297. Causa: o Envelope SOAP declarava `xmlns:soap12`, que
+  fica em escopo na NFe e entra na C14N inclusiva; a NFe tirada do envelope não batia com a assinatura. Agora o
+  envelope usa o SOAP como xmlns padrão (`cliente.envelope`). Teste em `test_nfce_sefaz` confere a assinatura da NFe
+  extraída do corpo enviado. Notas rejeitadas com 297: "Reenviar selecionada" depois de atualizar.
+
 # Handoff de 02/12/2026: NFC-e própria confia na cadeia ICP-Brasil (branch `nfce-cadeia-icp`)
 
 - Primeiro teste real (DeliciOz, homologação): certificado abriu, "Testar SEFAZ" deu SSLError (servidor da SEFAZ-SP

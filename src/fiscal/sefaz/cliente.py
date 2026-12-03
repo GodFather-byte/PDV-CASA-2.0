@@ -64,7 +64,9 @@ def _sub(pai, nome: str, texto=None):
 
 def envelope(servico: str, corpo) -> bytes:
     _, wsdl, _ = SERVICOS[servico]
-    env = etree.Element(f"{{{SOAP}}}Envelope", nsmap={"soap12": SOAP})
+    # Sem prefixo (xmlns padrão): um "xmlns:soap12" no Envelope fica em escopo dentro da NFe e entra na canonicalização
+    # inclusiva da assinatura; a SEFAZ-SP rejeitava com 297 (assinatura difere do calculado).
+    env = etree.Element(f"{{{SOAP}}}Envelope", nsmap={None: SOAP})
     dados = etree.SubElement(etree.SubElement(env, f"{{{SOAP}}}Body"), f"{{{WSDL}{wsdl}}}nfeDadosMsg",
                              nsmap={None: WSDL + wsdl})
     dados.append(corpo)
