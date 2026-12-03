@@ -163,9 +163,10 @@ def montar(dados: dict, emit: Emitente, num: Numeracao, ambiente: str, tp_emis: 
     _sub(e, "IE", _digitos(emit.ie))
     _sub(e, "CRT", emit.crt)
 
-    if dados.get("cpf_destinatario"):
+    documento = _digitos(dados.get("cnpj_destinatario") or dados.get("cpf_destinatario") or "")
+    if documento:
         dest = _sub(inf, "dest")
-        _sub(dest, "CPF", _digitos(dados["cpf_destinatario"]))
+        _sub(dest, "CNPJ" if len(documento) == 14 else "CPF", documento)
         if ambiente == "homologacao":
             _sub(dest, "xNome", "NF-E EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL")
         _sub(dest, "indIEDest", "9")
@@ -247,7 +248,7 @@ def montar(dados: dict, emit: Emitente, num: Numeracao, ambiente: str, tp_emis: 
         if assinar_qrcode is None:
             raise ErroFiscal("NFC-e em contingência precisa do certificado para assinar o QR Code.")
         _sub(supl, "qrCode", qrcode.url_offline(chave, ambiente, emissao.day, reais(v_nf),
-                                                dados.get("cpf_destinatario") or "", assinar_qrcode))
+                                                documento, assinar_qrcode))
     else:
         _sub(supl, "qrCode", qrcode.url_online(chave, ambiente))
     _sub(supl, "urlChave", qrcode.url_chave(ambiente))

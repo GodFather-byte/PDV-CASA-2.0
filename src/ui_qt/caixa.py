@@ -3309,7 +3309,8 @@ class JanelaCaixa(QMainWindow):
         if not fiscal.pede_cpf() or v["total_cent"] <= 0:
             return True
         while True:
-            texto = self.dialogos.pedir_texto("CPF na nota", "CPF do cliente (Enter em branco = sem CPF):", padrao="")
+            texto = self.dialogos.pedir_texto("CPF ou CNPJ na nota",
+                                              "CPF ou CNPJ do cliente (Enter em branco = sem documento):", padrao="")
             if texto is None:
                 return False
             ok, _ = self._executar(fiscal.cpf_da_venda, v["id"], texto)
