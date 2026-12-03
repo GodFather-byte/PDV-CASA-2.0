@@ -115,6 +115,12 @@ class TesteBalanca(unittest.TestCase):
         with self.assertRaisesRegex(DispositivoIndisponivel, "Nada chegou pela porta"):
             self.ler(BalancaSimulada([b""]))
 
+    def test_resposta_real_da_prix_3_fit_do_delicioz(self):
+        """Copiada do teste do sistema antigo da loja (COM3, 4800): STX, "00.434" e CR no fim, sem ETX."""
+        self.assertEqual(interpretar_peso(b"\x0200.434\r"), 0.434)
+        prix = BalancaSimulada([b"\x0200.434\r"], velocidade=4800)
+        self.assertEqual(self.ler(prix), 0.434)
+
     def test_porta_que_nao_abre(self):
         def abrir(*a, **kw):
             raise OSError("could not open port 'COM3'")
