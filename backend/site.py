@@ -432,6 +432,10 @@ def instalar(app: FastAPI) -> None:
     def site_js():
         return FileResponse(PASTA / "teste.js", media_type="text/javascript", headers=cabecalho_html)
 
+    @app.get("/site/atendente.js", include_in_schema=False)
+    def site_atendente_js():
+        return FileResponse(PASTA / "atendente.js", media_type="text/javascript", headers=cabecalho_html)
+
     @app.get("/site/checkout.js", include_in_schema=False)
     def site_checkout_js():
         return FileResponse(PASTA / "checkout.js", media_type="text/javascript", headers=cabecalho_html)
@@ -479,6 +483,7 @@ def instalar(app: FastAPI) -> None:
     def site_falhou(request: Request):
         return HTMLResponse(pagina_retorno("falhou", request), headers=cabecalho_html)
 
-    from backend import site_checkout, site_teste
+    from backend import site_atendente, site_checkout, site_teste
     site_teste.instalar(app)
     site_checkout.instalar(app)
+    site_atendente.instalar(app)
