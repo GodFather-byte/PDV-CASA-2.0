@@ -1,3 +1,26 @@
+# Handoff de 03/12/2026: caixa rápido em loja grande (branch `caixa-rapido-loja-grande`)
+
+O dono quer o caixa "sem engasgo até em computador antigo", pensando em loja de variedades com milhares de produtos.
+Medido com 20 mil produtos num banco em disco (offscreen, máquina rápida; computador velho de loja é 5 a 10x pior):
+
+| Operação | Antes | Depois |
+|---|---|---|
+| Abrir cadastro de produtos | 3.480 ms | ~200 ms |
+| Abrir estoque | 1.660 ms | ~400 ms |
+| Lançar item (venda com 30 itens) | 32 ms | 18 ms |
+
+- `cadastros.py` e `estoque.py`: a grade mostra só as primeiras `LINHAS_NA_TELA` (500) e avisa; o resto se acha na
+  busca. No estoque `self.linhas` continua com a lista inteira (pedido e lista de compras usam).
+- `CadastroController.listar(..., limite=)` corta no banco e `contar()` dá o total.
+- `_reprecificar_balcao` lia o retrato de preço de cada item duas vezes a cada lançamento, validando datas com
+  `strptime`: agora uma leitura por item e a validação fica em memória (`_instante_valido`).
+- `caixa._estilo_painel_cartoes` não reaplica estilo igual; cabeçalho da grade do estoque mede 60 linhas.
+- Testes em `tests/test_loja_grande.py`. **Está na main sem versão nova**: entra no próximo instalador.
+
+O que ainda pesa (não mexi): `tema._rolar_conteudo` ao abrir janelas grandes (~250 ms), `estoque._painel` roda duas
+vezes por abertura (resumo e lista), `caixa.recarregar` refaz a grade inteira a cada item (~10 ms com 30 itens),
+cadastrar produto um a um custa 2,3 ms (importação de 20 mil leva 46 s). Não foi medido em Windows nem em PC fraco.
+
 # Handoff de 03/12/2026: site com visual novo (branch `site-visual-novo`)
 
 O dono mandou um print do celular com o texto por cima do 3D e os dois botões flutuantes cobrindo o "Testar por 7

@@ -34,9 +34,7 @@ class CadastroController:
         return dict(self.opcoes(lookup))
 
     # ------------------------------------------------------------- consulta
-    def listar(self, chave: str, texto: str | None = None, ordem: str | None = None,
-               apenas_ativos: bool = False, filtros: dict | None = None) -> list[dict]:
-        ent = ENTIDADES[chave]
+    def _onde(self, ent: Entidade, texto, apenas_ativos, filtros) -> tuple[str, list]:
         onde, params = [], []
         if texto and ent.busca:
             padrao = "%" + re.sub(r"([%_\\])", r"\\\1", texto.strip()) + "%"
@@ -48,13 +46,27 @@ class CadastroController:
             ent.campo(coluna)  # valida o nome da coluna
             onde.append(f"{coluna} = ?")
             params.append(valor)
-        sql = f"SELECT * FROM {ent.tabela}"
-        if onde:
-            sql += " WHERE " + " AND ".join(onde)
-        sql += f" ORDER BY {ordem or ent.ordem}"
+        return (" WHERE " + " AND ".join(onde)) if onde else "", params
+
+    def listar(self, chave: str, texto: str | None = None, ordem: str | None = None,
+               apenas_ativos: bool = False, filtros: dict | None = None, limite: int | None = None) -> list[dict]:
+        """`limite` corta a lista no banco: a tela de cadastro com 20 mil produtos não precisa montar todos."""
+        ent = ENTIDADES[chave]
+        onde, params = self._onde(ent, texto, apenas_ativos, filtros)
+        sql = f"SELECT * FROM {ent.tabela}{onde} ORDER BY {ordem or ent.ordem}"
+        if limite is not None:
+            sql += " LIMIT ?"
+            params = [*params, int(limite)]
         linhas = [dict(r) for r in self.banco.todos(sql, params)]
         self._rotular(ent, linhas)
         return linhas
+
+    def contar(self, chave: str, texto: str | None = None, apenas_ativos: bool = False,
+               filtros: dict | None = None) -> int:
+        """Quantos registros a mesma busca de `listar` acha, sem trazer nenhum."""
+        ent = ENTIDADES[chave]
+        onde, params = self._onde(ent, texto, apenas_ativos, filtros)
+        return int(self.banco.valor(f"SELECT COUNT(*) FROM {ent.tabela}{onde}", params, 0))
 
     def obter(self, chave: str, id_: int) -> dict | None:
         ent = ENTIDADES[chave]

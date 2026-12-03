@@ -4,6 +4,7 @@ situação de estoque e composição (ficha técnica)."""
 from __future__ import annotations
 
 from datetime import datetime
+import functools
 import json
 import math
 
@@ -24,6 +25,18 @@ def _entre_dias(dia: int, ini: int, fim: int) -> bool:
         return ini <= dia <= fim
     return dia >= ini or dia <= fim     # ex.: sexta a segunda
 
+
+
+@functools.lru_cache(maxsize=4096)
+def _instante_valido(valor) -> bool:
+    """Data e hora no formato do sistema. Guardada em memória: os itens de uma venda repetem as mesmas datas, e conferir
+    de novo a cada lançamento deixava o caixa mais lento quanto maior a venda."""
+    if not isinstance(valor, str):
+        return False
+    try:
+        return datetime.strptime(valor, "%Y-%m-%d %H:%M:%S").strftime("%Y-%m-%d %H:%M:%S") == valor
+    except ValueError:
+        return False
 
 class ProdutoController:
     def __init__(self, banco: BancoDados | None = None):
@@ -96,13 +109,7 @@ class ProdutoController:
             return (type(valor) is int and valor > 0
                     or type(valor) is float and math.isfinite(valor) and valor > 0)
 
-        def instante(valor):
-            if not isinstance(valor, str):
-                return False
-            try:
-                return datetime.strptime(valor, "%Y-%m-%d %H:%M:%S").strftime("%Y-%m-%d %H:%M:%S") == valor
-            except ValueError:
-                return False
+        instante = _instante_valido
 
         minimo, faixa = regra["minimo_qtd"], regra["preco_faixa_cent"]
         if (not centavos(regra["preco_base_cent"]) or not centavos(regra["preco_unit_cent"])

@@ -1241,7 +1241,7 @@ class JanelaCaixa(QMainWindow):
         self.cartoes.definir_modo(modo)
         if hasattr(self, "painel_quartos"):
             self.painel_quartos.definir_modo(modo)
-        self.painel_mesas.setStyleSheet(
+        estilo = (
             f"QFrame#painel_cartoes {{ background: {c['quadro']}; border: 1px solid {c['quadro_borda']}; border-radius: 12px; }}"
             f"QFrame#painel_cartoes QLabel {{ background: transparent; color: {c['texto']}; }}"
             f"QFrame#painel_cartoes QLabel#mudo {{ color: {c['suave']}; }}"
@@ -1255,6 +1255,9 @@ class JanelaCaixa(QMainWindow):
             f"QFrame#painel_cartoes QWidget#area_mesas, QFrame#painel_cartoes QScrollArea, "
             f"QFrame#painel_cartoes QScrollArea > QWidget > QWidget "
             f"{{ background: transparent; }}")
+        # Reaplicar o mesmo estilo faz o Qt recalcular o painel inteiro: isso rodava a cada item lançado.
+        if self.painel_mesas.styleSheet() != estilo:
+            self.painel_mesas.setStyleSheet(estilo)
 
     def _chave_atual(self) -> str | None:
         """O cartão da venda que está na tela: '0' (balcão) ou a comanda/mesa na notação da loja; None na caderneta e na entrega."""
