@@ -5,6 +5,8 @@ import {
   ACESFilmicToneMapping,
   AdditiveBlending,
   AmbientLight,
+  BufferAttribute,
+  BufferGeometry,
   CanvasTexture,
   CircleGeometry,
   Color,
@@ -19,6 +21,8 @@ import {
   PlaneGeometry,
   PMREMGenerator,
   PointLight,
+  Points,
+  PointsMaterial,
   Scene,
   SRGBColorSpace,
   TorusGeometry,
@@ -35,12 +39,27 @@ function texturaTela() {
   const textura = new CanvasTexture(tela);
   textura.colorSpace = SRGBColorSpace;
 
-  function pintar(aceso) {
+  const itens = [
+    ["Long neck", "2", "24,00", 2400],
+    ["Água com gás", "1", "6,00", 600],
+    ["Amendoim", "1", "8,00", 800],
+    ["Sorvete 0,434 kg", "", "17,36", 1736],
+  ];
+
+  function reais(cent) {
+    return "R$ " + (cent / 100).toFixed(2).replace(".", ",");
+  }
+
+  // `fase`: quantos itens já entraram (0 a 4) e, depois, 5 = venda fechada. `aceso` pisca o aviso de "sem rede".
+  function pintar(aceso, fase) {
+    const mostrados = Math.max(0, Math.min(itens.length, fase === undefined ? 3 : fase));
+    const fechada = fase !== undefined && fase > itens.length;
     const g = ctx.createLinearGradient(0, 0, 1024, 640);
-    g.addColorStop(0, "#1a3a2e");
+    g.addColorStop(0, fechada ? "#1f4a37" : "#1a3a2e");
     g.addColorStop(1, "#0b1914");
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, 1024, 640);
+    ctx.textAlign = "left";
     ctx.fillStyle = "#d7f5c8";
     ctx.font = "400 58px Georgia, serif";
     ctx.fillText("WillPDV", 56, 96);
@@ -57,15 +76,16 @@ function texturaTela() {
     ctx.moveTo(56, 132);
     ctx.lineTo(968, 132);
     ctx.stroke();
-    const itens = [
-      ["Long neck", "2", "24,00"],
-      ["Água com gás", "1", "6,00"],
-      ["Amendoim", "1", "8,00"],
-    ];
-    itens.forEach((item, i) => {
-      const y = 210 + i * 78;
+    let total = 0;
+    itens.slice(0, mostrados).forEach((item, i) => {
+      const y = 196 + i * 64;
+      const novo = !fechada && i === mostrados - 1;
+      if (novo) {
+        ctx.fillStyle = "rgba(215,245,200,0.12)";
+        ctx.fillRect(40, y - 42, 944, 58);
+      }
       ctx.fillStyle = "#f6f3ec";
-      ctx.font = "600 34px sans-serif";
+      ctx.font = "600 32px sans-serif";
       ctx.textAlign = "left";
       ctx.fillText(item[0], 56, y);
       ctx.fillStyle = "#b7c2ba";
@@ -73,29 +93,30 @@ function texturaTela() {
       ctx.fillText(item[1], 760, y);
       ctx.fillStyle = "#f6f3ec";
       ctx.fillText(item[2], 968, y);
+      total += item[3];
     });
     ctx.strokeStyle = "rgba(243,239,230,0.2)";
     ctx.beginPath();
-    ctx.moveTo(56, 450);
-    ctx.lineTo(968, 450);
+    ctx.moveTo(56, 462);
+    ctx.lineTo(968, 462);
     ctx.stroke();
     ctx.fillStyle = "#9aab9f";
     ctx.font = "600 22px sans-serif";
     ctx.textAlign = "left";
-    ctx.fillText("Total", 56, 520);
-    ctx.fillStyle = "#f6f3ec";
+    ctx.fillText(fechada ? "Pago" : "Total", 56, 528);
+    ctx.fillStyle = fechada ? "#d7f5c8" : "#f6f3ec";
     ctx.font = "400 78px Georgia, serif";
     ctx.textAlign = "right";
-    ctx.fillText("R$ 38,00", 968, 530);
+    ctx.fillText(reais(total), 968, 540);
     ctx.textAlign = "left";
     ctx.fillStyle = "#d7f5c8";
     ctx.font = "600 26px sans-serif";
-    ctx.fillText("Pix   ·   turno aberto", 56, 590);
+    ctx.fillText(fechada ? "✓ Venda fechada no Pix   ·   cupom impresso" : "Pix   ·   turno aberto", 56, 598);
     textura.needsUpdate = true;
   }
 
   pintar(true);
-  return { textura, pintar };
+  return { textura, pintar, passos: itens.length + 2 };
 }
 
 function etiqueta(titulo, cor) {
@@ -132,6 +153,48 @@ function brilho() {
   const textura = new CanvasTexture(c);
   textura.colorSpace = SRGBColorSpace;
   return textura;
+}
+
+function texturaCupom() {
+  const c = document.createElement("canvas");
+  c.width = 256;
+  c.height = 704;
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#f6f3ec";
+  ctx.fillRect(0, 0, 256, 704);
+  ctx.fillStyle = "#10211a";
+  ctx.textAlign = "center";
+  ctx.font = "700 26px sans-serif";
+  ctx.fillText("WillPDV", 128, 660);
+  ctx.font = "500 15px sans-serif";
+  ctx.fillText("obrigado e volte sempre", 128, 632);
+  ctx.textAlign = "left";
+  const linhas = ["Long neck  2     24,00", "Agua c/ gas 1     6,00", "Amendoim   1      8,00", "Sorvete kg       17,36"];
+  ctx.font = "500 16px monospace";
+  linhas.forEach((linha, i) => ctx.fillText(linha, 18, 580 - i * 34));
+  ctx.fillRect(18, 440, 220, 2);
+  ctx.font = "700 24px sans-serif";
+  ctx.fillText("TOTAL  R$ 55,36", 18, 410);
+  ctx.font = "500 15px sans-serif";
+  ctx.fillText("Pix", 18, 380);
+  for (let i = 0; i < 26; i += 1) ctx.fillRect(22 + i * 8, 250, i % 3 === 0 ? 5 : 3, 90);
+  const textura = new CanvasTexture(c);
+  textura.colorSpace = SRGBColorSpace;
+  textura.flipY = false;                          // desenhado de baixo para cima: a ponta que sai primeiro é o rodapé
+  return textura;
+}
+
+function borrao() {
+  const c = document.createElement("canvas");
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext("2d");
+  const g = ctx.createRadialGradient(128, 128, 20, 128, 128, 126);
+  g.addColorStop(0, "rgba(0,0,0,0.62)");
+  g.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 256, 256);
+  return new CanvasTexture(c);
 }
 
 export function iniciar(canvas, palco, opcoes) {
@@ -193,8 +256,8 @@ export function iniciar(canvas, palco, opcoes) {
     new MeshPhysicalMaterial({
       color: 0x0c1914,
       metalness: 0.72,
-      roughness: 0.38,
-      envMapIntensity: 1.3,
+      roughness: 0.3,
+      envMapIntensity: 0.55,
       clearcoat: 1,
       clearcoatRoughness: 0.08,
     }),
@@ -241,6 +304,49 @@ export function iniciar(canvas, palco, opcoes) {
   terminal.add(base, haste, visor);
   mundo.add(terminal);
 
+  // Impressora térmica ao lado do terminal: o cupom sai quando a venda fecha.
+  const impressora = new Group();
+  const corpo = new Mesh(new RoundedBoxGeometry(0.52, 0.34, 0.6, 3, 0.05), metal);
+  corpo.position.y = 0.34;
+  const fenda = new Mesh(new RoundedBoxGeometry(0.4, 0.02, 0.05, 1, 0.008), new MeshBasicMaterial({ color: 0x050908 }));
+  fenda.position.set(0, 0.515, 0.12);
+  const papel = new Mesh(
+    new PlaneGeometry(0.36, 1),
+    new MeshBasicMaterial({ map: texturaCupom(), side: DoubleSide, toneMapped: false }),
+  );
+  papel.geometry.translate(0, 0.5, 0);           // cresce para cima a partir da fenda
+  papel.position.set(0, 0.52, 0.12);
+  papel.rotation.x = -0.16;
+  papel.scale.y = 0.02;
+  impressora.add(corpo, fenda, papel);
+  impressora.position.set(0.98, 0, 0.34);
+  impressora.rotation.y = -0.35;
+  mundo.add(impressora);
+
+  // Sombra de contato: um borrão escuro sob o conjunto, muito mais barato que sombra de verdade.
+  const sombra = new Mesh(
+    new PlaneGeometry(4.6, 3.2),
+    new MeshBasicMaterial({ map: borrao(), transparent: true, depthWrite: false, toneMapped: false }),
+  );
+  sombra.rotation.x = -Math.PI / 2;
+  sombra.position.y = 0.012;
+  mundo.add(sombra);
+
+  // Poeira de luz: pontos que sobem devagar, para o ar da cena não ficar parado.
+  const totalPoeira = movel ? 60 : 160;
+  const posicoes = new Float32Array(totalPoeira * 3);
+  for (let i = 0; i < totalPoeira; i += 1) {
+    posicoes[i * 3] = (Math.random() - 0.5) * 7;
+    posicoes[i * 3 + 1] = Math.random() * 3.4;
+    posicoes[i * 3 + 2] = (Math.random() - 0.5) * 5;
+  }
+  const geoPoeira = new BufferGeometry();
+  geoPoeira.setAttribute("position", new BufferAttribute(posicoes, 3));
+  const poeira = new Points(geoPoeira, new PointsMaterial({
+    color: 0xd7f5c8, size: 0.022, transparent: true, opacity: 0.55, depthWrite: false, blending: AdditiveBlending,
+  }));
+  cena.add(poeira);
+
   const anel = new Mesh(
     new TorusGeometry(1.15, 0.012, 12, 80),
     new MeshBasicMaterial({ color: 0xd7f5c8, toneMapped: false }),
@@ -259,7 +365,7 @@ export function iniciar(canvas, palco, opcoes) {
   ];
   const quantidade = movel ? 3 : nomes.length;
   const orbitas = [];
-  const geoCartao = new PlaneGeometry(0.78, 0.44);
+  const geoCartao = new PlaneGeometry(0.56, 0.315);
   for (let i = 0; i < quantidade; i += 1) {
     const [nome, cor] = nomes[i];
     const cartao = new Mesh(
@@ -290,6 +396,8 @@ export function iniciar(canvas, palco, opcoes) {
   let agendado = false;
   let quadroId = 0;
   const t0 = performance.now();
+  let faseAtual = -1;
+  let piscaAtual = -1;
 
   function enquadrar() {
     const caixa = palco.getBoundingClientRect();
@@ -299,11 +407,17 @@ export function iniciar(canvas, palco, opcoes) {
     renderer.setSize(largura, altura, false);
     camera.aspect = largura / altura;
     if (camera.aspect < 0.9) {
-      mundo.scale.setScalar(0.92);
-      camera.position.set(0.12, 1.02, 4.55);
-      camera.lookAt(0, 0.22, 0);
-    } else {
+      // Celular: a cena inteira cabe na largura e fica na parte de cima, onde o texto não cobre.
       mundo.scale.setScalar(1);
+      frente.visible = false;
+      const meiaAltura = 1.95 / camera.aspect;
+      const distancia = meiaAltura / Math.tan((camera.fov * Math.PI) / 360);
+      const centro = 2.02 - meiaAltura;
+      camera.position.set(0, centro + 0.9, distancia);
+      camera.lookAt(0, centro, 0);
+    } else {
+      frente.visible = true;
+      mundo.scale.setScalar(0.9);
       camera.position.set(-0.35, 1.12, 5.25);
       camera.lookAt(-1.15, 0.55, 0);
     }
@@ -326,14 +440,32 @@ export function iniciar(canvas, palco, opcoes) {
     visor.rotation.x = -0.22 - p * 0.2;
     visor.rotation.z = p * 0.18;
     base.position.y = 0.22 - p * 0.08;
+    // A venda em laço: um item a cada 1,1 s, fecha, o cupom sai, e recomeça.
+    const ciclo = (t / 1.1) % (telaInfo.passos + 2.4);
+    const fase = Math.floor(ciclo);
+    if (fase !== faseAtual || Math.floor(t / 0.7) % 2 !== piscaAtual) {
+      faseAtual = fase;
+      piscaAtual = Math.floor(t / 0.7) % 2;
+      telaInfo.pintar(piscaAtual === 0, reduzido ? 3 : Math.min(fase + 1, telaInfo.passos - 1));
+    }
+    const saindo = Math.max(0, Math.min(1, (ciclo - (telaInfo.passos - 1)) / 1.5));
+    const alvoPapel = reduzido ? 0.62 : 0.02 + saindo * 0.6;
+    papel.scale.y += (alvoPapel - papel.scale.y) * 0.14;
+    papel.rotation.x = -0.16 - papel.scale.y * 0.28 + Math.sin(t * 2.2) * 0.012;
+    const pos = geoPoeira.attributes.position;
+    for (let i = 0; i < totalPoeira; i += 1) {
+      const y = pos.getY(i) + 0.0016 + (i % 5) * 0.0004;
+      pos.setY(i, y > 3.4 ? 0 : y);
+    }
+    pos.needsUpdate = !reduzido;
     anel.rotation.z = t * 0.8;
     anel.position.y = 0.19 + Math.sin(t * 1.4) * 0.02;
     orbitas.forEach((cartao) => {
-      const a = cartao.userData.angulo + t * 0.62;
+      const a = cartao.userData.angulo + t * 0.34;
       cartao.position.set(
-        1.05 + Math.cos(a) * 0.38,
-        0.95 + Math.sin(a * 2 + t) * 0.28 + p * 0.2,
-        Math.sin(a) * 0.85,
+        Math.cos(a) * 1.18,
+        0.3 + Math.sin(a * 2 + t) * 0.05 + p * 0.2,
+        Math.sin(a) * 1.18,
       );
       cartao.lookAt(camera.position);
     });
@@ -347,9 +479,6 @@ export function iniciar(canvas, palco, opcoes) {
       agendado = false;
       if (!ativo) return;
       desenhar(agora);
-      if (Math.floor(agora / 700) !== Math.floor((agora - 16) / 700)) {
-        telaInfo.pintar(Math.floor(agora / 700) % 2 === 0);
-      }
       pedir();
     });
   }
