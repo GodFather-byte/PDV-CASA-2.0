@@ -175,6 +175,17 @@ class TestXmlNfce(unittest.TestCase):
             xml_nfce.montar(dados(), xml_nfce.Emitente(**{**EMIT.__dict__, "uf": "RJ"}),
                             xml_nfce.Numeracao(1, 1, "00000002"), "producao")
 
+    def test_pix_e_cartao_levam_o_grupo_card(self):
+        """Rejeição 391 na SEFAZ-SP: Pix (17), como crédito e débito, exige o grupo `card`; dinheiro não leva."""
+        nfe, _ = self.montar(formas_pagamento=[{"forma_pagamento": "17", "valor_pagamento": "10.00"},
+                                               {"forma_pagamento": "03", "valor_pagamento": "5.00"},
+                                               {"forma_pagamento": "01", "valor_pagamento": "10.00"}])
+        tem = {d.findtext(f"{{{NS}}}tPag"): d.findtext(f"{{{NS}}}card/{{{NS}}}tpIntegra")
+               for d in nfe.iter(f"{{{NS}}}detPag")}
+        self.assertEqual(tem, {"17": "2", "03": "2", "01": None})
+        assinatura.assinar(nfe, nfe.find(f"{{{NS}}}infNFe"), assinatura.Certificado.do_pfx(certificado_teste(), "1234"))
+        self.assertTrue(esquema().validate(nfe), esquema().error_log)
+
     def test_pagamento_que_nao_fecha(self):
         with self.assertRaisesRegex(ErroFiscal, "não fecham"):
             self.montar(formas_pagamento=[{"forma_pagamento": "01", "valor_pagamento": "20.00"}])
