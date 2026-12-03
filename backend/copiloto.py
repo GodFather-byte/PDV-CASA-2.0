@@ -38,7 +38,10 @@ MAX_RODADAS = 8
 MAX_ALTERACOES = 60
 TIPOS_PERMITIDOS = ("cadastro.salvar", "estoque.movimento", "produtos.importar")
 CAMPOS_PRODUTO = {"nome": str, "preco_cent": int, "custo_medio_cent": int, "preco_gelada_cent": int,
-                  "estoque_minimo": float, "cbarra": str, "ativo": int, "controla_estoque": int}
+                  "estoque_minimo": float, "cbarra": str, "ativo": int, "controla_estoque": int, "ncm": str}
+MAX_IMAGENS = 3                        # fotos por mensagem (só a última mensagem do usuário leva foto)
+MAX_IMAGEM_BYTES = 1_500_000           # depois de reduzida no caixa/navegador uma foto fica bem abaixo disso
+TIPOS_IMAGEM = ("image/jpeg", "image/png", "image/webp")
 TIPOS_ESTOQUE = ("entrada", "saida", "contagem", "quebra", "descarte")
 
 
@@ -105,7 +108,7 @@ def _produto_publico(p: dict) -> dict:
             "preco_cent": p.get("preco_cent"), "custo": reais(p.get("custo_medio_cent")),
             "estoque": p.get("qt_atual"), "estoque_minimo": p.get("estoque_minimo"),
             "controla_estoque": bool(p.get("controla_estoque")), "ativo": bool(p.get("ativo", 1)),
-            "codigo_barras": p.get("cbarra") or ""}
+            "codigo_barras": p.get("cbarra") or "", "ncm": p.get("ncm") or ""}
 
 
 def buscar_produtos(loja: Loja, termo: str = "", filtro: str = "", limite: int = 25) -> dict:
@@ -239,6 +242,15 @@ class Propostas:
                     erros.append(f"{p['nome']}: valor fora do limite")
                     continue
                 if campo == "nome" and not valor:
+                    continue
+                if campo == "ncm":
+                    valor = ncm_oficial.limpar(valor)
+                    if not ncm_oficial.existe(valor):
+                        erros.append(f"{p['nome']}: NCM {valor or '(vazio)'} não existe na tabela oficial "
+                                     "(use consultar_ncm)")
+                        continue
+                    valores[campo] = valor
+                    partes.append(f"NCM: {p.get('ncm') or '—'} → {valor} ({ncm_oficial.descricao(valor)[:90]})")
                     continue
                 if campo in ("ativo", "controla_estoque"):
                     valor = 1 if valor else 0

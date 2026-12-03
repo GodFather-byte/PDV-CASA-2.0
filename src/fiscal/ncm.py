@@ -137,7 +137,7 @@ SUGESTOES: tuple[tuple[tuple[str, ...], str, str], ...] = (
     (("charuto", "cigarrilha"), "24021000", "charuto"),
     (("carvao de coco", "carvao narguile"), "44029000", "carvão para narguilé"),
     (("papel aluminio", "aluminio"), "76071990", "papel alumínio"),
-    (("fumo para enrolar", "tabaco para enrolar"), "24031990", "fumo para enrolar"),
+    (("fumo para enrolar", "tabaco para enrolar"), "24031900", "fumo para enrolar"),
     (("essencia", "narguile", "fumo"), "24031100", "tabaco para narguilé"),
     (("piteira",), "48139000", "piteira de papel"),
     (("seda", "papel de enrolar"), "48131000", "papel para cigarro (seda)"),
