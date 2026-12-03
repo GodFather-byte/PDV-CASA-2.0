@@ -1,4 +1,5 @@
-"""Leitura da balança serial (Toledo/Filizola) sem hardware: a porta é simulada."""
+"""Leitura da balança serial sem hardware: uma balança simulada que se comporta como a Toledo Prix 3 Fit
+(protocolo P05: só responde ao ENQ, na velocidade em que foi configurada)."""
 from __future__ import annotations
 
 import sys
@@ -6,52 +7,105 @@ import types
 import unittest
 from unittest import mock
 
-from src.hardware.dispositivos import Balanca, DispositivoIndisponivel
+from src.hardware import dispositivos
+from src.hardware.dispositivos import Balanca, DispositivoIndisponivel, PesoInstavel, interpretar_peso
 
 
-def serial_falso(resposta: bytes):
+class BalancaSimulada:
+    """Faz o papel da porta serial. `respostas` saem uma por ENQ recebido; em outra velocidade, fica muda."""
+
+    def __init__(self, respostas, velocidade=2400):
+        self.respostas, self.velocidade = list(respostas), velocidade
+        self.aberturas, self.perguntas = [], 0
+        self._atual, self._pendente = None, b""
+
+    def abrir(self, porta, velocidade, timeout=None):
+        self.aberturas.append(velocidade)
+        self._atual = velocidade
+        return self
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def reset_input_buffer(self):
+        self._pendente = b""
+
+    def write(self, dado):
+        if dado == dispositivos.ENQ and self._atual == self.velocidade:
+            self.perguntas += 1
+            self._pendente = self.respostas.pop(0) if len(self.respostas) > 1 else self.respostas[0]
+
+    def read(self, n):
+        dado, self._pendente = self._pendente, b""
+        return dado
+
+
+def modulo_serial():
     mod = types.ModuleType("serial")
-
-    class SerialException(Exception):
-        pass
-
-    class Serial:
-        def __init__(self, *a, **kw):
-            self.escrito = b""
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *exc):
-            return False
-
-        def flushInput(self):
-            pass
-
-        def write(self, dado):
-            self.escrito += dado
-
-        def read(self, n):
-            return resposta
-
-    mod.Serial, mod.SerialException = Serial, SerialException
+    mod.SerialException = type("SerialException", (Exception,), {})
+    mod.Serial = None
     return mod
 
 
 class TesteBalanca(unittest.TestCase):
-    def ler(self, resposta, modelo="Toledo"):
-        with mock.patch.dict(sys.modules, {"serial": serial_falso(resposta)}), mock.patch("time.sleep"):
-            return Balanca(modelo, "COM1").ler_peso()
+    def setUp(self):
+        dispositivos._velocidade_que_funcionou.clear()
+        self.addCleanup(dispositivos._velocidade_que_funcionou.clear)
 
-    def test_peso_do_protocolo_toledo(self):
-        self.assertEqual(self.ler(b"\x0201234\x03"), 1.234)
-        self.assertEqual(self.ler(b"lixo\x02012500\x03"), 12.5)
+    def ler(self, simulada, modelo="Toledo"):
+        with mock.patch.dict(sys.modules, {"serial": modulo_serial()}):
+            return Balanca(modelo, "COM3", abrir=simulada.abrir, esperar=lambda _: None).ler_peso()
 
-    def test_resposta_irreconhecivel_ou_vazia(self):
-        with self.assertRaises(DispositivoIndisponivel):
-            self.ler(b"\x02ABCDE\x03")
-        with self.assertRaisesRegex(DispositivoIndisponivel, "não respondeu"):
-            self.ler(b"")
+    def test_interpreta_as_respostas_do_protocolo(self):
+        self.assertEqual(interpretar_peso(b"\x0201234\x03"), 1.234)
+        self.assertEqual(interpretar_peso(b"lixo\x02012500\x03"), 12.5)
+        self.assertEqual(interpretar_peso(b"\x0200100\x03\x0200350\x03"), 0.35)      # vale a última resposta inteira
+        self.assertIsNone(interpretar_peso(b""))
+        self.assertIsNone(interpretar_peso(b"\x02012"))                               # resposta pela metade
+        self.assertIsNone(interpretar_peso(b"\x02ABCDE\x03"))
+        with self.assertRaises(PesoInstavel):
+            interpretar_peso(b"\x02IIIII\x03")
+        with self.assertRaisesRegex(DispositivoIndisponivel, "negativo"):
+            interpretar_peso(b"\x02NNNNN\x03")
+        with self.assertRaisesRegex(DispositivoIndisponivel, "acima do limite"):
+            interpretar_peso(b"\x02SSSSS\x03")
+
+    def test_prix_3_fit_so_responde_ao_enq_e_na_velocidade_dela(self):
+        prix = BalancaSimulada([b"\x0200485\x03"], velocidade=2400)       # 485 g de sorvete
+        self.assertEqual(self.ler(prix), 0.485)
+        self.assertEqual((prix.aberturas, prix.perguntas), ([2400], 1))
+        ajustada = BalancaSimulada([b"\x0201250\x03"], velocidade=4800)   # o técnico deixou em 4800
+        self.assertEqual(self.ler(ajustada), 1.25)
+        self.assertEqual(ajustada.aberturas, [2400, 9600, 4800])
+        self.assertEqual(self.ler(ajustada), 1.25)                         # da segunda vez vai direto na que funcionou
+        self.assertEqual(ajustada.aberturas[3:], [4800])
+
+    def test_peso_oscilando_pergunta_de_novo_e_desiste_com_aviso(self):
+        parou = BalancaSimulada([b"\x02IIIII\x03", b"\x02IIIII\x03", b"\x0200730\x03"])
+        self.assertEqual(self.ler(parou), 0.73)
+        self.assertEqual(parou.perguntas, 3)
+        with self.assertRaisesRegex(DispositivoIndisponivel, "oscilando"):
+            self.ler(BalancaSimulada([b"\x02IIIII\x03"]))
+
+    def test_prato_vazio_negativo_e_balanca_muda(self):
+        with self.assertRaisesRegex(DispositivoIndisponivel, "marcando zero"):
+            self.ler(BalancaSimulada([b"\x0200000\x03"]))
+        with self.assertRaisesRegex(DispositivoIndisponivel, "negativo"):
+            self.ler(BalancaSimulada([b"\x02NNNNN\x03"]))
+        muda = BalancaSimulada([b""])
+        with self.assertRaisesRegex(DispositivoIndisponivel, "não respondeu.*C14 em P05A"):
+            self.ler(muda)
+        self.assertEqual(muda.aberturas, [2400, 9600, 4800])
+
+    def test_porta_que_nao_abre(self):
+        def abrir(*a, **kw):
+            raise OSError("could not open port 'COM3'")
+        with mock.patch.dict(sys.modules, {"serial": modulo_serial()}):
+            with self.assertRaisesRegex(DispositivoIndisponivel, "abrir a porta COM3"):
+                Balanca("Toledo", "COM3", abrir=abrir).ler_peso()
 
     def test_sem_pyserial_avisa_em_vez_de_quebrar(self):
         with mock.patch.dict(sys.modules, {"serial": None}):

@@ -2,10 +2,10 @@
 e gaveta de dinheiro (F11).
 
 A gaveta é aberta pelo pulso ESC/POS da impressora térmica (conector RJ-11 da impressora),
-que é o jeito padrão no varejo; veja `impressora_termica.py`. A balança (Toledo/Filizola) lê o
-peso pela porta serial (precisa do pyserial); como depende do equipamento ligado, que não dá
-para testar aqui, nunca foi homologada com um modelo real (ver `.ai/HANDOFF.md`) — sem balança
-configurada, ou se ela não responder, cai no modo manual (digitar o peso) com mensagem clara.
+que é o jeito padrão no varejo; veja `impressora_termica.py`. A balança lê o peso pela porta
+serial (precisa do pyserial) no protocolo da Toledo Prix 3 Fit/Plus (P05: ENQ -> STX peso ETX),
+testado com uma balança simulada; sem balança configurada, ou se ela não responder, cai no modo
+manual (digitar o peso) com mensagem clara.
 """
 from __future__ import annotations
 
@@ -16,56 +16,98 @@ class DispositivoIndisponivel(Exception):
     """O equipamento não está configurado ou o driver não está implementado."""
 
 
+ENQ, STX, ETX = b"\x05", b"\x02", b"\x03"
+# Toledo Prix 3 Fit/Plus sai de fábrica em 2400; o técnico pode ter deixado em 9600 ou 4800.
+VELOCIDADES = (2400, 9600, 4800)
+_velocidade_que_funcionou: dict[str, int] = {}      # por porta: evita testar as três a cada pesagem
+AVISOS_DA_BALANCA = {
+    "I": "O peso ainda está oscilando. Espere a balança parar e tente de novo.",
+    "N": "A balança está com peso negativo. Tire tudo do prato e zere a balança.",
+    "S": "Peso acima do limite da balança.",
+}
+
+
+class PesoInstavel(Exception):
+    """A balança respondeu, mas o peso ainda não parou."""
+
+
+def interpretar_peso(dado: bytes) -> float | None:
+    """Peso em kg tirado da resposta da balança (protocolo Toledo P05/Prt3, também usado pela Filizola):
+    STX + 5 ou 6 dígitos em gramas + ETX. Devolve None se não há resposta inteira. Levanta `PesoInstavel` para
+    'IIIII' e `DispositivoIndisponivel` para negativo ('NNNNN') e sobrecarga ('SSSSS')."""
+    import re
+    achado = None
+    for achado in re.finditer(rb"\x02\s*([0-9]{5,6}|I{5,6}|N{5,6}|S{5,6})\s*\x03", dado or b""):
+        pass                                                   # fica com a última resposta inteira
+    if achado is None:
+        return None
+    texto = achado.group(1).decode("ascii")
+    if texto.isdigit():
+        return int(texto) / 1000.0
+    if texto[0] == "I":
+        raise PesoInstavel(AVISOS_DA_BALANCA["I"])
+    raise DispositivoIndisponivel(AVISOS_DA_BALANCA[texto[0]])
+
+
 class Balanca:
-    def __init__(self, modelo: str = "Nenhuma", porta: str | None = None):
+    """Balança de balcão ligada na serial (ou no cabo USB que vira porta COM). Toledo Prix 3 Fit/Plus: na balança, o
+    parâmetro C14 tem de estar em P05A (ou Prt3 nas de visor LCD); o caixa pede o peso com ENQ."""
+
+    TENTATIVAS = 4                    # peso oscilando: pergunta de novo algumas vezes antes de desistir
+
+    def __init__(self, modelo: str = "Nenhuma", porta: str | None = None, abrir=None, esperar=None):
         self.modelo = modelo or "Nenhuma"
         self.porta = porta
+        self._abrir, self._esperar = abrir, esperar
 
     @property
     def configurada(self) -> bool:
         return self.modelo != "Nenhuma" and bool(self.porta)
 
+    def _perguntar(self, serial, velocidade: int) -> float | None:
+        """Pede o peso nesta velocidade. None = a balança não respondeu nada que se entenda."""
+        import time
+        esperar = self._esperar or time.sleep
+        abrir = self._abrir or serial.Serial
+        with abrir(self.porta, velocidade, timeout=0.6) as porta:
+            instavel = None
+            for _ in range(self.TENTATIVAS):
+                porta.reset_input_buffer()
+                porta.write(ENQ)
+                esperar(0.15)
+                try:
+                    peso = interpretar_peso(porta.read(32))
+                except PesoInstavel as erro:
+                    instavel = erro
+                    esperar(0.4)
+                    continue
+                if peso is not None or instavel is None:
+                    return peso
+            raise DispositivoIndisponivel(str(instavel))
+
     def ler_peso(self) -> float:
-        """Peso em kg. Comunica via Serial com Toledo ou Filizola."""
+        """Peso em kg."""
         if not self.configurada:
             raise DispositivoIndisponivel("Balança não configurada ou sem porta COM definida.")
-            
         try:
             import serial
         except ImportError:
             raise DispositivoIndisponivel("A balança precisa do pyserial instalado (pip install pyserial).") from None
-        import time
-
+        preferida = _velocidade_que_funcionou.get(self.porta)
+        ordem = ([preferida] if preferida else []) + [v for v in VELOCIDADES if v != preferida]
         try:
-            # Configuração padrão de porta serial para balanças BR (9600 ou 4800, 8, N, 1)
-            # Para Toledo Prix 3 e Filizola CS
-            with serial.Serial(self.porta, 9600, timeout=1) as ser:
-                ser.flushInput()
-                
-                if 'filizola' in self.modelo.lower():
-                    # Filizola responde ao ENQ (0x05)
-                    ser.write(b'\x05')
-                    time.sleep(0.1)
-                    
-                # Lê os próximos 20 bytes (normalmente manda pacotes de 6 a 10 bytes)
-                dado = ser.read(20)
-                
-                if not dado:
-                    raise DispositivoIndisponivel("Balança não respondeu (timeout). Verifique o cabo.")
-                    
-                # Protocolo Toledo (STX + 5 ou 6 bytes + ETX) ou Filizola
-                # Exemplo: b'\x0201234\x03'
-                import re
-                match = re.search(rb'\x02(\d{5,6})\x03', dado)
-                if match:
-                    peso_str = match.group(1).decode('ascii')
-                    # Assume 3 casas decimais (gramas -> kg)
-                    return int(peso_str) / 1000.0
-                else:
-                    raise DispositivoIndisponivel(f"Dados não reconhecidos no protocolo: {dado}")
-                    
-        except serial.SerialException as e:
-            raise DispositivoIndisponivel(f"Erro na porta serial {self.porta}: {e}")
+            for velocidade in ordem:
+                peso = self._perguntar(serial, velocidade)
+                if peso is not None:
+                    _velocidade_que_funcionou[self.porta] = velocidade
+                    if peso <= 0:
+                        raise DispositivoIndisponivel("A balança está marcando zero. Coloque o produto no prato.")
+                    return peso
+        except (serial.SerialException, OSError) as e:
+            raise DispositivoIndisponivel(f"Não consegui abrir a porta {self.porta} da balança: {e}") from None
+        _velocidade_que_funcionou.pop(self.porta, None)
+        raise DispositivoIndisponivel(
+            "A balança não respondeu. Confira o cabo, a porta COM e, na Prix 3 Fit, o parâmetro C14 em P05A.")
 
 
 class Gaveta:
