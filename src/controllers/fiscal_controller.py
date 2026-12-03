@@ -133,7 +133,8 @@ class FiscalController:
                   "situacao": resposta.situacao}
         for coluna, chave in (("numero", "numero"), ("serie", "serie"), ("chave", "chave_nfe"),
                               ("qrcode_url", "qrcode_url"), ("url_consulta", "url_consulta_nf"),
-                              ("caminho_xml", "caminho_xml_nota_fiscal"), ("caminho_danfe", "caminho_danfe")):
+                              ("caminho_xml", "caminho_xml_nota_fiscal"), ("caminho_danfe", "caminho_danfe"),
+                              ("protocolo", "protocolo")):
             if dados.get(chave):
                 campos[coluna] = str(dados[chave])[:1000]
         if resposta.situacao == "autorizada" and not nota["autorizada_em"]:
@@ -224,10 +225,15 @@ class FiscalController:
         return resposta.mensagem
 
     def contingencias(self) -> dict:
-        """Notas emitidas em contingência ainda não autorizadas: quantas e desde quando (prazo: próximo dia útil)."""
+        """Notas emitidas em contingência ainda não autorizadas: quantas, desde quando e quantas já passaram do prazo
+        (a transmissão tem de sair até o primeiro dia útil seguinte; antes de anteontem já venceu em qualquer semana
+        sem feriado prolongado)."""
         linha = self.banco.um("""SELECT COUNT(*) AS n, MIN(contingencia_em) AS desde FROM nfce_notas
                                   WHERE contingencia_em IS NOT NULL AND situacao = 'pendente'""")
-        return {"pendentes": int(linha["n"] or 0), "desde": linha["desde"]}
+        limite = fmt.somar_dias(fmt.hoje()[:10], -3)
+        atrasadas = self.banco.valor("""SELECT COUNT(*) FROM nfce_notas WHERE contingencia_em IS NOT NULL
+                                         AND situacao = 'pendente' AND substr(contingencia_em, 1, 10) <= ?""", (limite,))
+        return {"pendentes": int(linha["n"] or 0), "desde": linha["desde"], "atrasadas": int(atrasadas or 0)}
 
     def inutilizar(self, nota_id: int, justificativa: str) -> str:
         """Inutiliza na SEFAZ o número de uma nota rejeitada ou com erro que não será corrigida."""

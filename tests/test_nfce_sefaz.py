@@ -409,6 +409,7 @@ class TestQrCode(unittest.TestCase):
 import tempfile                                                       # noqa: E402
 
 from src.controllers.fiscal_controller import FiscalController       # noqa: E402
+from src.core import formatacao as fmt                                # noqa: E402
 from src.core.erros import ErroNegocio                                # noqa: E402
 from src.fiscal.sefaz.provedor import EmissaoPropria                  # noqa: E402
 from tests.test_nfce import BaseNfce                                  # noqa: E402
@@ -520,6 +521,13 @@ class TestEmissaoPropriaNaFila(BaseNfce):
         nfe = proc.find(f"{{{NS}}}NFe")
         self.assertTrue(esquema().validate(nfe), esquema().error_log)
         self.assertTrue(assinatura.verificar(nfe, nfe.find(f"{{{NS}}}infNFe")))
+        # O protocolo de autorização fica na nota e sai impresso no cupom fiscal, com a data da autorização.
+        self.assertEqual(nota["protocolo"], "135260000000777")
+        from src.fiscal import danfe
+        cupom = danfe.texto(self.banco, dict(nota), largura=48)[0]
+        self.assertIn("Protocolo de autorização: 135260000000777", cupom)
+        self.assertIn("Data de autorização:", cupom)
+        self.assertNotIn("Via do", cupom)
         self.fiscal.cancelar(nota["id"], "Cliente desistiu da compra no caixa")
         self.assertEqual(self.nota(vid)["situacao"], "cancelada")
         self.assertEqual(self.sefaz.cancelamentos[0][2], "135260000000777")
@@ -602,6 +610,18 @@ class TestEmissaoPropriaNaFila(BaseNfce):
         self.assertEqual(nota["impressa"], 1)                             # cupom saiu na hora
         from src.fiscal import danfe
         self.assertIn("EMITIDA EM CONTINGÊNCIA", danfe.texto(self.banco, dict(nota))[0])
+        # Em contingência saem duas vias, com a data da emissão (ainda não há autorização nem protocolo).
+        via = danfe.texto(self.banco, dict(nota), largura=48, via="Via do estabelecimento")[0]
+        self.assertIn("Via do estabelecimento", via)
+        self.assertNotIn("Protocolo de autorização", via)
+        self.assertIn(fmt.fmt_datahora(nota["contingencia_em"]), via)
+        normal = dict(nota, contingencia_em=None)
+        self.assertGreater(len(danfe.escpos(self.banco, dict(nota))), 1.8 * len(danfe.escpos(self.banco, normal)))
+        self.assertEqual(self.fiscal.contingencias()["atrasadas"], 0)
+        self.banco.executar("UPDATE nfce_notas SET contingencia_em = ? WHERE id = ?",
+                            (fmt.somar_dias(fmt.hoje()[:10], -4) + " 10:00:00", nota["id"]))
+        self.assertEqual(self.fiscal.contingencias()["atrasadas"], 1)
+        self.banco.executar("UPDATE nfce_notas SET contingencia_em = ? WHERE id = ?", (nota["contingencia_em"], nota["id"]))
         self.assertEqual(self.fiscal.contingencias()["pendentes"], 1)
         impressos = self.banco.valor("SELECT COUNT(*) FROM fila_impressao")
         # a internet voltou: consulta (não consta), envia o XML guardado e autoriza sem reimprimir

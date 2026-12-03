@@ -60,8 +60,9 @@ def chave_formatada(chave: str) -> str:
     return " ".join(digitos[i:i + 4] for i in range(0, len(digitos), 4))
 
 
-def texto(banco, nota: dict, largura: int | None = None) -> tuple[str, str]:
-    """(antes do QR Code, depois do QR Code)."""
+def texto(banco, nota: dict, largura: int | None = None, via: str = "") -> tuple[str, str]:
+    """(antes do QR Code, depois do QR Code). `via` ("Via do consumidor"...) sai no cupom de contingência, que a
+    loja imprime em duas vias."""
     from src.fiscal import nfce
     largura = largura or _colunas(banco)
     loja = banco.um("SELECT * FROM loja WHERE id = 1")
@@ -119,12 +120,19 @@ def texto(banco, nota: dict, largura: int | None = None) -> tuple[str, str]:
     a += _centro(f"CONSUMIDOR CPF: {cpf[:3]}.{cpf[3:6]}.{cpf[6:9]}-{cpf[9:]}" if len(cpf) == 11
                  else f"CONSUMIDOR CNPJ: {cpf[:2]}.{cpf[2:5]}.{cpf[5:8]}/{cpf[8:12]}-{cpf[12:]}" if len(cpf) == 14
                  else "CONSUMIDOR NÃO IDENTIFICADO", largura)
+    # A data do cupom é a da emissão (a venda), não a da autorização: em contingência a autorização vem depois.
+    emissao = nota.get("contingencia_em") or venda["fechada_em"] or nota.get("autorizada_em")
     a += _centro(f"NFC-e nº {nota.get('numero') or '-'}  Série {nota.get('serie') or '-'}  "
-                 f"{fmt.fmt_datahora(nota.get('autorizada_em'))}",
-                 largura)
+                 f"{fmt.fmt_datahora(emissao)}", largura)
     if _em_contingencia(nota):
         a += _centro("EMITIDA EM CONTINGÊNCIA", largura)
         a += _centro("Pendente de autorização", largura)
+        if via:
+            a += _centro(via, largura)
+    elif nota.get("protocolo"):
+        a += _centro(f"Protocolo de autorização: {nota['protocolo']}", largura)
+        if nota.get("autorizada_em"):
+            a += _centro(f"Data de autorização: {fmt.fmt_datahora(nota['autorizada_em'])}", largura)
     a += _centro("Consulta via leitor de QR Code", largura)
     depois = [""]
     if nota["ambiente"] == "homologacao":
@@ -145,10 +153,15 @@ def _em_contingencia(nota: dict) -> bool:
 
 
 def escpos(banco, nota: dict) -> bytes:
-    antes, depois = texto(banco, nota)
+    """Cupom fiscal pronto para a térmica. Em contingência saem duas vias (consumidor e estabelecimento): a loja
+    guarda a dela até a nota ser autorizada."""
     pequena = _letra_pequena(banco)              # o texto sai com as colunas da letra escolhida na máquina
-    corpo = term.texto_para_escpos(antes, cortar=False, negrito_linhas=1, letra_pequena=pequena)
-    if nota.get("qrcode_url"):
-        corpo += qrcode(nota["qrcode_url"])
-    corpo += term.texto_para_escpos(depois, cortar=True, letra_pequena=pequena)
+    vias = ("Via do consumidor", "Via do estabelecimento") if _em_contingencia(nota) else ("",)
+    corpo = b""
+    for via in vias:
+        antes, depois = texto(banco, nota, via=via)
+        corpo += term.texto_para_escpos(antes, cortar=False, negrito_linhas=1, letra_pequena=pequena)
+        if nota.get("qrcode_url"):
+            corpo += qrcode(nota["qrcode_url"])
+        corpo += term.texto_para_escpos(depois, cortar=True, letra_pequena=pequena)
     return corpo

@@ -110,7 +110,8 @@ class EmissaoPropria:
 
     def _concluir(self, chave: str, numero, serie, ret) -> Resposta:
         dados = {"numero": numero, "serie": serie, "chave_nfe": chave, "status_sefaz": ret.cstat,
-                 "qrcode_url": qrcode.url_online(chave, self.ambiente), "url_consulta_nf": qrcode.url_chave(self.ambiente)}
+                 "qrcode_url": qrcode.url_online(chave, self.ambiente), "url_consulta_nf": qrcode.url_chave(self.ambiente),
+                 "protocolo": ret.protocolo}
         assinada = self._arquivo(chave, "assinada")
         if ret.xml_protocolo and assinada.exists():
             proc = self._arquivo(chave, "nfe")

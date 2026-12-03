@@ -1,3 +1,12 @@
+# Handoff de 03/12/2026: protocolo no cupom fiscal e contingência revisada (branch `nfce-protocolo-e-contingencia`)
+
+- Esquema v63: `nfce_notas.protocolo`. O provedor próprio devolve o protocolo, `_aplicar` grava e o cupom imprime
+  "Protocolo de autorização" e "Data de autorização". Notas autorizadas antes disto ficam sem a linha.
+- Cupom: a data ao lado do número é a da EMISSÃO (antes era a da autorização, em branco na contingência).
+- Contingência: o cupom sai em duas vias (consumidor e estabelecimento); `contingencias()` conta as "atrasadas"
+  (mais de 3 dias sem transmitir) e a tela de notas avisa.
+- Não feito (ideias): tributos aproximados no cupom (Lei 12.741), cancelar e gerar nova venda, cupom por e-mail.
+
 # Handoff de 03/12/2026: balança lança sozinha e tela de notas organizada (branch `restaurante-balanca-e-notas`)
 
 - Caixa: produto marcado "Balança" pesa e LANÇA no Enter do código quando o peso veio da balança
