@@ -1,9 +1,21 @@
-# Handoff de 03/12/2026: NFC-e 297 (assinatura difere do calculado) no DeliciOz (branch `nfce-envelope-assinatura`)
+# Handoff de 02/12/2026: NFC-e 297, a causa de verdade (branch `nfce-297-e-teste-da-data`)
 
-- Homologação real: SEFAZ respondeu 107, a nota foi e voltou 297. Causa: o Envelope SOAP declarava `xmlns:soap12`, que
-  fica em escopo na NFe e entra na C14N inclusiva; a NFe tirada do envelope não batia com a assinatura. Agora o
-  envelope usa o SOAP como xmlns padrão (`cliente.envelope`). Teste em `test_nfce_sefaz` confere a assinatura da NFe
-  extraída do corpo enviado. Notas rejeitadas com 297: "Reenviar selecionada" depois de atualizar.
+- DeliciOz, homologação: a nota voltou 297 (assinatura difere do calculado). A troca do envelope (1.14.41) NÃO era a
+  causa. Eram duas coisas:
+  1. `assinatura._c14n` pedia ao lxml o C14N de um pedaço da árvore; com o namespace vindo do pai, os netos saem com
+     `xmlns=""`. Resumo e assinatura eram feitos sobre esse texto errado e `verificar` errava igual, por isso todo
+     teste passava. Agora o elemento é relido sozinho antes de canonicalizar. Conferido com o vetor oficial do
+     XML Signature (merlin, RSA-SHA1): o novo confere, o antigo não.
+  2. A `<NFe>` no lote e o `<evento>` no `envEvento` têm de levar o `xmlns` deles (Manual, "Declaração namespace");
+     o `append` do lxml apagava. Lote, evento e envelope agora são montados como texto (`cliente.solto`,
+     `corpo_autorizacao`, `evento_cancelamento` devolvem `str`); o nfeProc guarda a nota como foi assinada.
+- Testes novos conferem SEM o programa (`confere_sem_o_programa` em `tests/test_nfce_sefaz.py`): resumo pelo texto
+  bruto e `SignedInfo` canônico escrito à mão. Não trocar pela conferência do programa.
+- CI vermelho na main desde 03/12 00:00 UTC: `tests.test_ponte_pdv.TesteServicoPonte` usava o relógio de verdade e a
+  licença de teste (03/10/2026 + 60 dias) venceu. O `setUp` agora fixa o relógio como o `BaseTeste`.
+- A 1.14.41 foi construída mas ficou em piloto (não resolve a 297). Publicar a 1.14.42 com esta correção.
+- Falta: ver a primeira nota AUTORIZADA em homologação. No DeliciOz: instalar por cima e "Reenviar selecionada". Podem
+  aparecer outras rejeições de regra de negócio depois que a assinatura passar (responsável técnico em branco, ST).
 
 # Handoff de 02/12/2026: NFC-e própria confia na cadeia ICP-Brasil (branch `nfce-cadeia-icp`)
 
