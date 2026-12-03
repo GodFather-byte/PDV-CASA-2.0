@@ -1,3 +1,9 @@
+# Handoff de 02/12/2026: CNPJ do consumidor na NFC-e (branch `cnpj-na-venda`)
+
+- A pergunta do fechamento e o botão da tela de notas aceitam CPF (11) ou CNPJ (14): `nfce.documento_valido`,
+  `nfce.montar` devolve `cnpj_destinatario`, `xml_nfce` grava `<dest><CNPJ>`, o cupom mostra "CONSUMIDOR CNPJ". A
+  coluna continua `nfce_notas.cpf` / `vendas.cpf_nota` (guarda só dígitos). Testes em `test_nfce` e `test_nfce_sefaz`.
+
 # Handoff de 02/12/2026: copiloto com foto e NCM pela tabela oficial (branch `copiloto-foto-ncm`)
 
 - Tabela oficial de NCM embutida: `src/fiscal/ncm_oficial.py` (`existe`, `descricao`, `buscar`) lê

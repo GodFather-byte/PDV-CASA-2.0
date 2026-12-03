@@ -117,6 +117,7 @@ def texto(banco, nota: dict, largura: int | None = None) -> tuple[str, str]:
     a.append(traco)
     cpf = nota.get("cpf") or ""
     a += _centro(f"CONSUMIDOR CPF: {cpf[:3]}.{cpf[3:6]}.{cpf[6:9]}-{cpf[9:]}" if len(cpf) == 11
+                 else f"CONSUMIDOR CNPJ: {cpf[:2]}.{cpf[2:5]}.{cpf[5:8]}/{cpf[8:12]}-{cpf[12:]}" if len(cpf) == 14
                  else "CONSUMIDOR NÃO IDENTIFICADO", largura)
     a += _centro(f"NFC-e nº {nota.get('numero') or '-'}  Série {nota.get('serie') or '-'}  "
                  f"{fmt.fmt_datahora(nota.get('autorizada_em'))}",

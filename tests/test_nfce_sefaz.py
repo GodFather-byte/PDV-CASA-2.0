@@ -175,6 +175,14 @@ class TestXmlNfce(unittest.TestCase):
             xml_nfce.montar(dados(), xml_nfce.Emitente(**{**EMIT.__dict__, "uf": "RJ"}),
                             xml_nfce.Numeracao(1, 1, "00000002"), "producao")
 
+    def test_consumidor_com_cnpj_valido_no_schema(self):
+        nfe, _ = self.montar(cnpj_destinatario="11222333000181")
+        dest = nfe.find(f".//{{{NS}}}dest")
+        self.assertEqual((dest.findtext(f"{{{NS}}}CNPJ"), dest.find(f"{{{NS}}}CPF"), dest.findtext(f"{{{NS}}}indIEDest")),
+                         ("11222333000181", None, "9"))
+        assinatura.assinar(nfe, nfe.find(f"{{{NS}}}infNFe"), assinatura.Certificado.do_pfx(certificado_teste(), "1234"))
+        self.assertTrue(esquema().validate(nfe), esquema().error_log)
+
     def test_pix_e_cartao_levam_o_grupo_card(self):
         """Rejeição 391 na SEFAZ-SP: Pix (17), como crédito e débito, exige o grupo `card`; dinheiro não leva."""
         nfe, _ = self.montar(formas_pagamento=[{"forma_pagamento": "17", "valor_pagamento": "10.00"},

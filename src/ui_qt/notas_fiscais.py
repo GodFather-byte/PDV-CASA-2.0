@@ -59,7 +59,7 @@ class JanelaNotasFiscais(QDialog):
         self.estado = texto("", "secao")
         layout.addWidget(self.estado)
         self.grade = QTableWidget(0, 8)
-        self.grade.setHorizontalHeaderLabels(("Cupom", "Venda em", "Total", "Situação", "Nº NFC-e", "CPF",
+        self.grade.setHorizontalHeaderLabels(("Cupom", "Venda em", "Total", "Situação", "Nº NFC-e", "CPF/CNPJ",
                                               "Tentativas", "Mensagem"))
         self.grade.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.grade.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -71,7 +71,7 @@ class JanelaNotasFiscais(QDialog):
         barra = LinhaFluida(preencher=False)
         for atributo, rotulo, acao in (
             ("btn_reenviar", "Reenviar selecionada", self.reenviar),
-            ("btn_cpf", "CPF na nota", self.informar_cpf),
+            ("btn_cpf", "CPF/CNPJ na nota", self.informar_cpf),
             ("btn_reimprimir", "Reimprimir cupom fiscal", self.reimprimir),
             ("btn_cancelar", "Cancelar nota", self.cancelar),
             ("btn_inutilizar", "Inutilizar número", self.inutilizar),
@@ -153,7 +153,8 @@ class JanelaNotasFiscais(QDialog):
         nota_id = self._selecionada()
         if nota_id is None:
             return
-        cpf, ok = QInputDialog.getText(self, "CPF na nota", "CPF do consumidor (só para nota ainda não autorizada):")
+        cpf, ok = QInputDialog.getText(self, "CPF/CNPJ na nota",
+                                       "CPF ou CNPJ do consumidor (só para nota ainda não autorizada):")
         if ok:
             self._executar(self.fiscal.informar_cpf, nota_id, cpf)
 

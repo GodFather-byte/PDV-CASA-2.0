@@ -89,6 +89,22 @@ def _texto_qtd(qtd: float) -> str:
     return texto or "0"
 
 
+def cnpj_valido(cnpj: str) -> bool:
+    d = _so_digitos(cnpj)
+    if len(d) != 14 or d == d[0] * 14:
+        return False
+    for n, pesos in ((12, (5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2)), (13, (6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2))):
+        resto = sum(int(d[i]) * pesos[i] for i in range(n)) % 11
+        if int(d[n]) != (0 if resto < 2 else 11 - resto):
+            return False
+    return True
+
+
+def documento_valido(documento: str) -> bool:
+    """CPF (11 números) ou CNPJ (14) do consumidor que pediu o documento na nota."""
+    return cpf_valido(documento) or cnpj_valido(documento)
+
+
 def montar(banco, venda_id: int, ambiente: str, cpf: str | None = None, agora: datetime | None = None) -> dict:
     """Dados da NFC-e da venda, prontos para o provedor. Lança ErroFiscal com o que falta corrigir."""
     venda = banco.um("SELECT * FROM vendas WHERE id = ?", (venda_id,))
@@ -166,9 +182,9 @@ def montar(banco, venda_id: int, ambiente: str, cpf: str | None = None, agora: d
     }
     cpf = _so_digitos(cpf)
     if cpf:
-        if not cpf_valido(cpf):
-            raise ErroFiscal("CPF do consumidor inválido.")
-        dados["cpf_destinatario"] = cpf
+        if not documento_valido(cpf):
+            raise ErroFiscal("CPF ou CNPJ do consumidor inválido.")
+        dados["cnpj_destinatario" if len(cpf) == 14 else "cpf_destinatario"] = cpf
     return dados
 
 

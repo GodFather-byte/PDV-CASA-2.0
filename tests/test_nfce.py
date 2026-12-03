@@ -71,7 +71,7 @@ class TesteCpfNaVenda(BaseNfce):
     def test_cpf_pedido_no_fechamento_vai_para_a_nota(self):
         self.assertTrue(self.fiscal.pede_cpf())
         vid = self.vender((self.skol, 1))
-        with self.assertRaisesRegex(ErroNegocio, "CPF inválido"):
+        with self.assertRaisesRegex(ErroNegocio, "CPF ou CNPJ inválido"):
             self.fiscal.cpf_da_venda(vid, "111.111.111-11")
         self.assertEqual(self.fiscal.cpf_da_venda(vid, "529.982.247-25"), "52998224725")
         self.pagar(vid, "Dinheiro", self.banco.valor("SELECT total_cent FROM vendas WHERE id = ?", (vid,)))
@@ -80,6 +80,22 @@ class TesteCpfNaVenda(BaseNfce):
         self.assertEqual(self.nota(vid)["cpf"], "52998224725")
         self.assertEqual(nfce.montar(self.banco, vid, "homologacao", self.nota(vid)["cpf"])["cpf_destinatario"],
                          "52998224725")
+
+    def test_cnpj_da_empresa_do_cliente_vai_para_a_nota(self):
+        vid = self.vender((self.skol, 1))
+        with self.assertRaisesRegex(ErroNegocio, "CPF ou CNPJ inválido"):
+            self.fiscal.cpf_da_venda(vid, "11.222.333/0001-00")
+        self.assertEqual(self.fiscal.cpf_da_venda(vid, "11.222.333/0001-81"), "11222333000181")
+        self.pagar(vid, "Dinheiro", self.banco.valor("SELECT total_cent FROM vendas WHERE id = ?", (vid,)))
+        self.caixa.fechar(vid)
+        self.fiscal.registrar_novas()
+        nota = self.nota(vid)
+        self.assertEqual(nota["cpf"], "11222333000181")
+        dados = nfce.montar(self.banco, vid, "homologacao", nota["cpf"])
+        self.assertEqual(dados["cnpj_destinatario"], "11222333000181")
+        self.assertNotIn("cpf_destinatario", dados)
+        from src.fiscal import danfe
+        self.assertIn("CONSUMIDOR CNPJ: 11.222.333/0001-81", "\n".join(danfe.texto(self.banco, nota)))
 
     def test_sem_cpf_e_pergunta_desligada(self):
         vid = self.vender((self.skol, 1))

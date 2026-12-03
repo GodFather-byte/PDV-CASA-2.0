@@ -101,7 +101,7 @@ class FiscalController:
         for venda in novas:
             self.banco.inserir("nfce_notas", {"venda_id": venda["id"], "ref": venda["uuid"], "ambiente": ambiente,
                                               "situacao": "pendente", "criada_em": fmt.agora(),
-                                              "cpf": venda["cpf_nota"] if nfce.cpf_valido(venda["cpf_nota"] or "") else None})
+                                              "cpf": venda["cpf_nota"] if nfce.documento_valido(venda["cpf_nota"] or "") else None})
         return len(novas)
 
     def pede_cpf(self) -> bool:
@@ -109,10 +109,10 @@ class FiscalController:
         return self.ligada() and self.banco.cfg_bool("nfce_pedir_cpf", True)
 
     def cpf_da_venda(self, venda_id: int, cpf: str) -> str:
-        """Guarda na venda (ainda aberta) o CPF que vai na NFC-e. Vazio tira. Devolve só os dígitos."""
+        """Guarda na venda (ainda aberta) o CPF ou CNPJ que vai na NFC-e. Vazio tira. Devolve só os dígitos."""
         digitos = "".join(c for c in str(cpf or "") if c.isdigit())
-        if digitos and not nfce.cpf_valido(digitos):
-            raise ErroNegocio("CPF inválido. Confira os 11 números.")
+        if digitos and not nfce.documento_valido(digitos):
+            raise ErroNegocio("CPF ou CNPJ inválido. Confira os números (CPF tem 11, CNPJ tem 14).")
         self.banco.executar("UPDATE vendas SET cpf_nota = ? WHERE id = ?", (digitos or None, venda_id))
         return digitos
 
@@ -266,11 +266,11 @@ class FiscalController:
         return self.emitir(nota_id)
 
     def informar_cpf(self, nota_id: int, cpf: str) -> None:
-        if not nfce.cpf_valido(cpf):
-            raise ErroNegocio("CPF inválido.")
+        if not nfce.documento_valido(cpf):
+            raise ErroNegocio("CPF ou CNPJ inválido.")
         nota = self.banco.um("SELECT situacao FROM nfce_notas WHERE id = ?", (nota_id,))
         if nota is None or nota["situacao"] not in ("pendente", "rejeitada", "erro"):
-            raise ErroNegocio("O CPF só entra em nota que ainda não foi autorizada.")
+            raise ErroNegocio("O CPF ou CNPJ só entra em nota que ainda não foi autorizada.")
         self._gravar(nota_id, cpf="".join(c for c in cpf if c.isdigit()))
 
     def cancelar(self, nota_id: int, justificativa: str, automatico: bool = False) -> str:
