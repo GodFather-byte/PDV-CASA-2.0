@@ -29,6 +29,9 @@ def exigir_acesso(ctx, chave):
     return entidade
 
 
+LINHAS_NA_TELA = 500        # a grade mostra só o começo da lista; o resto se acha pela busca
+
+
 class FormularioCadastro(QDialog):
     def __init__(self, ctx, chave, id_=None, parent=None):
         super().__init__(parent)
@@ -556,6 +559,9 @@ class JanelaCadastro(QDialog):
             self.mensagem.setText(str(erro))
             self.grade.setRowCount(0)
             return False
+        total = len(linhas)
+        if total >= LINHAS_NA_TELA:
+            total = self._contar()
         self.grade.setRowCount(len(linhas))
         for numero, linha in enumerate(linhas):
             valores = self.ctx.cadastros.exibir(self.chave, linha)
@@ -575,16 +581,22 @@ class JanelaCadastro(QDialog):
             if linha["id"] == selecionado:
                 self.grade.selectRow(numero)
         ordem = ("padrão do cadastro" if self.ordem == self.entidade.ordem else "de cadastramento")
+        cortada = (f" Mostrando os {len(linhas)} primeiros: use a busca para achar os outros."
+                   if total > len(linhas) else "")
         self.mensagem.setText(
-            f"{len(linhas)} registro(s). Ordem {ordem}; "
-            f"{len(self.filtros)} filtro(s)" + ("; somente ativos." if self.apenas_ativos else "."))
+            f"{total} registro(s). Ordem {ordem}; "
+            f"{len(self.filtros)} filtro(s)" + ("; somente ativos." if self.apenas_ativos else ".") + cortada)
         return True
 
     def _listar(self):
         self.exigir_acesso()
         return self.ctx.cadastros.listar(
             self.chave, self.busca.text(), ordem=self.ordem,
-            apenas_ativos=self.apenas_ativos, filtros=self.filtros)
+            apenas_ativos=self.apenas_ativos, filtros=self.filtros, limite=LINHAS_NA_TELA)
+
+    def _contar(self):
+        return self.ctx.cadastros.contar(
+            self.chave, self.busca.text(), apenas_ativos=self.apenas_ativos, filtros=self.filtros)
 
     def ordenar(self):
         try:

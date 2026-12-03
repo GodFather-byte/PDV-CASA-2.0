@@ -18,6 +18,7 @@ SITUACOES = (
     ("normal", "Normal"), ("livre", "Sem controle"),
 )
 ROTULOS = dict(SITUACOES)
+LINHAS_NA_TELA = 500        # a grade mostra só o começo da lista; o resto se acha pela busca ou pelos filtros
 
 
 def _curta(quantidade):
@@ -302,6 +303,7 @@ class JanelaEstoque(QDialog):
         tabela.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         tabela.setAlternatingRowColors(True)
         tabela.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        tabela.horizontalHeader().setResizeContentsPrecision(60)     # mede a largura por 60 linhas, não por todas
         tabela.horizontalHeader().setStretchLastSection(True)
         return tabela
 
@@ -403,6 +405,8 @@ class JanelaEstoque(QDialog):
         self.aviso_cobertura.setVisible(adega)
         self.btn_pedido.setText("Gerar pedido Adega (filtros)" if adega else "Gerar pedido do que falta")
         self.btn_lista.setText("Lista de compras Adega (filtros)" if adega else "Lista de compras")
+        # A lista inteira fica em self.linhas (pedido e lista de compras usam); a grade mostra só o começo, senão
+        # uma loja com 20 mil produtos esperava segundos a cada abertura e a cada filtro.
         self.grade.blockSignals(True)
         try:
             self._preencher(self.grade, [
@@ -415,7 +419,7 @@ class JanelaEstoque(QDialog):
                  "—" if p["situacao"] == "livre" else fmt.fmt_brl(p["valor_cent"]),
                  fmt.fmt_datahora(p["ult_atualizacao"]) or "—", p["categoria"], p["prioridade"],
                  p.get("cobertura_rotulo", ""))
-                for p in linhas
+                for p in linhas[:LINHAS_NA_TELA]
             ], numericas=(4, 5, 6, 7, 8))
         finally:
             self.grade.blockSignals(False)
@@ -423,7 +427,7 @@ class JanelaEstoque(QDialog):
         self.produto = None
         self._habilitar_acoes(False)
         if produto_id is not None:
-            for indice, produto in enumerate(linhas):
+            for indice, produto in enumerate(linhas[:LINHAS_NA_TELA]):
                 if produto["id"] == produto_id:
                     self.grade.selectRow(indice)
                     break
@@ -434,6 +438,8 @@ class JanelaEstoque(QDialog):
         for chave, valor in self.alertas_estoque.items():
             valor.setText(str(resumo[chave]))
         self.mensagem.setText(
+            (f"{len(linhas)} produto(s) encontrado(s). Mostrando os {LINHAS_NA_TELA} primeiros: "
+             "use a busca ou os filtros para achar os outros.") if len(linhas) > LINHAS_NA_TELA else
             f"{len(linhas)} produto(s) encontrado(s)." if linhas else
             "Nenhum produto encontrado. Consulte também o filtro Sem controle.")
         return True

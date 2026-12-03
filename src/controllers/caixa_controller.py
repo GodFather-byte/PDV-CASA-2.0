@@ -483,7 +483,8 @@ class CaixaController(DivisaoContaMixin):
             chave = (i["produto_id"], i["temperatura"])
             quantidades[chave] = fmt.arred_qtd(quantidades.get(chave, 0) + i["quantidade"])
         for i in itens:
-            if (self.produtos.ler_regra_preco(dict(i)) or {}).get("base", {}).get("tipo") == "bandeira2":
+            retrato = self.produtos.ler_regra_preco(dict(i))
+            if (retrato or {}).get("base", {}).get("tipo") == "bandeira2":
                 preco = i["preco_base_cent"] + i["adicionais_cent"]      # na bandeira 2 o atacado fica suspenso
             else:
                 preco = self.produtos.preco_por_quantidade_adega(
@@ -499,7 +500,6 @@ class CaixaController(DivisaoContaMixin):
                     f"(faixa de atacado: {fmt.fmt_brl(i['preco_unit_cent'])} para {fmt.fmt_brl(preco)}). "
                     "Remova o pagamento desse item antes.")
             mudou_preco = preco != i["preco_unit_cent"] or total != i["total_cent"]
-            retrato = self.produtos.ler_regra_preco(dict(i))
             if retrato is not None or mudou_preco:
                 # Uma reprecificação de legado prova a faixa atual, não a origem da base antiga.
                 retrato = retrato or {
