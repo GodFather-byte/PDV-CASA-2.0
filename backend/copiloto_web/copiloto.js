@@ -54,8 +54,56 @@
     campo.placeholder = "Pergunte ou peça: \"aumente a Skol lata para 5,50\", \"o que vendeu hoje?\"";
     const enviar = el("button", "Enviar", "copiloto-enviar");
     enviar.type = "submit";
-    form.append(campo, enviar);
-    painel.append(topo, lista, form);
+    const MAX_FOTOS = 3;
+    let fotos = [];                     // {tipo, dados}: vão só na próxima mensagem e não ficam guardadas no aparelho
+    const arquivo = el("input");
+    arquivo.type = "file";
+    arquivo.accept = "image/*";
+    arquivo.multiple = true;
+    arquivo.hidden = true;
+    const foto = el("button", "📷", "copiloto-foto");
+    foto.type = "button";
+    foto.title = "Anexar foto (produto, prateleira, nota de compra)";
+    foto.setAttribute("aria-label", "Anexar foto");
+    const anexos = el("div", "", "copiloto-anexos");
+    anexos.hidden = true;
+
+    function reduzir(arq) {
+      // Foto do celular vem enorme: vira JPEG de até 1280 px antes de subir.
+      return new Promise((resolver, recusar) => {
+        const url = URL.createObjectURL(arq);
+        const img = new Image();
+        img.onload = () => {
+          const escala = Math.min(1, 1280 / Math.max(img.width, img.height));
+          const tela = document.createElement("canvas");
+          tela.width = Math.max(1, Math.round(img.width * escala));
+          tela.height = Math.max(1, Math.round(img.height * escala));
+          tela.getContext("2d").drawImage(img, 0, 0, tela.width, tela.height);
+          URL.revokeObjectURL(url);
+          resolver({ tipo: "image/jpeg", dados: tela.toDataURL("image/jpeg", 0.8).split(",")[1] });
+        };
+        img.onerror = () => { URL.revokeObjectURL(url); recusar(new Error("Não consegui abrir essa foto.")); };
+        img.src = url;
+      });
+    }
+
+    function mostrarAnexos(aviso) {
+      anexos.hidden = !fotos.length && !aviso;
+      anexos.textContent = aviso || (fotos.length ? fotos.length + " foto(s) anexada(s). Toque em Enviar." : "");
+    }
+
+    foto.addEventListener("click", () => arquivo.click());
+    arquivo.addEventListener("change", async () => {
+      let aviso = "";
+      for (const arq of Array.from(arquivo.files || [])) {
+        if (fotos.length >= MAX_FOTOS) { aviso = "No máximo " + MAX_FOTOS + " fotos por mensagem."; break; }
+        try { fotos.push(await reduzir(arq)); } catch (erro) { aviso = erro.message; }
+      }
+      arquivo.value = "";
+      mostrarAnexos(aviso);
+    });
+    form.append(arquivo, foto, campo, enviar);
+    painel.append(topo, lista, anexos, form);
     document.body.append(botao, painel);
 
     function rolar() { lista.scrollTop = lista.scrollHeight; }
@@ -105,19 +153,20 @@
       if (!estado.mensagens.length) {
         const boas = el("div", null, "copiloto-msg copiloto-dele");
         boas.textContent = estado.ativo
-          ? "Oi! Sou o " + estado.nome + ". Posso consultar vendas, estoque e preços, cadastrar produtos e ajustar preço e estoque. Toda alteração só vai para o caixa depois que você confirmar."
+          ? "Oi! Sou o " + estado.nome + ". Posso consultar vendas, estoque e preços, cadastrar produtos, ajustar preço e estoque e preencher o NCM pela tabela oficial. Também leio foto de produto ou de nota de compra. Toda alteração só vai para o caixa depois que você confirmar."
           : (estado.motivo || "O copiloto não está disponível agora.");
         lista.append(boas);
       }
       for (const m of estado.mensagens) {
         const b = el("div", null, "copiloto-msg " + (m.papel === "usuario" ? "copiloto-meu" : "copiloto-dele"));
-        b.textContent = m.texto;
+        b.textContent = (m.fotos ? "📷 " + m.fotos + " foto(s)\n" : "") + m.texto;
         lista.append(b);
         for (const p of m.propostas || []) lista.append(cartao(m, p));
       }
       if (estado.ocupado) lista.append(el("div", "Pensando…", "copiloto-msg copiloto-dele copiloto-pensando"));
       enviar.disabled = estado.ocupado || !estado.ativo;
       campo.disabled = !estado.ativo;
+      foto.disabled = estado.ocupado || !estado.ativo;
       rolar();
     }
 
@@ -136,11 +185,18 @@
       desenhar();
     }
 
-    async function mandar(texto) {
-      estado.mensagens.push({ papel: "usuario", texto: texto });
+    async function mandar(texto, imagens) {
+      const nova = { papel: "usuario", texto: texto };
+      if (imagens.length) nova.fotos = imagens.length;          // guarda só a quantidade, nunca a imagem
+      estado.mensagens.push(nova);
       estado.ocupado = true;
       desenhar();
-      const historico = estado.mensagens.slice(-LIMITE).map((m) => ({ papel: m.papel, texto: m.texto }));
+      const recentes = estado.mensagens.slice(-LIMITE);
+      const historico = recentes.map((m, i) => {
+        const item = { papel: m.papel, texto: m.texto };
+        if (m.fotos) item.imagens = i === recentes.length - 1 ? imagens : [{}];
+        return item;
+      });
       try {
         const r = await opcoes.enviar(historico);
         estado.mensagens.push({ papel: "copiloto", texto: r.texto || "", propostas: r.propostas || [] });
@@ -167,9 +223,12 @@
     form.addEventListener("submit", (ev) => {
       ev.preventDefault();
       const texto = campo.value.trim();
-      if (!texto || estado.ocupado || !estado.ativo) return;
+      if ((!texto && !fotos.length) || estado.ocupado || !estado.ativo) return;
       campo.value = "";
-      mandar(texto);
+      const imagens = fotos;
+      fotos = [];
+      mostrarAnexos("");
+      mandar(texto || "Veja a(s) foto(s).", imagens);
     });
     campo.addEventListener("keydown", (ev) => {
       if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); form.requestSubmit(); }

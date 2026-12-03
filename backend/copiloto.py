@@ -28,6 +28,8 @@ from sqlalchemy.orm import Session
 
 from backend import ia
 from backend.database import get_db
+from src.fiscal import ncm as ncm_sugestoes
+from src.fiscal import ncm_oficial
 
 PASTA_WEB = Path(__file__).resolve().parent / "copiloto_web"
 MODELO_PADRAO = "claude-haiku-5-5"
@@ -38,7 +40,10 @@ MAX_RODADAS = 8
 MAX_ALTERACOES = 60
 TIPOS_PERMITIDOS = ("cadastro.salvar", "estoque.movimento", "produtos.importar")
 CAMPOS_PRODUTO = {"nome": str, "preco_cent": int, "custo_medio_cent": int, "preco_gelada_cent": int,
-                  "estoque_minimo": float, "cbarra": str, "ativo": int, "controla_estoque": int}
+                  "estoque_minimo": float, "cbarra": str, "ativo": int, "controla_estoque": int, "ncm": str}
+MAX_IMAGENS = 3                        # fotos por mensagem (só a última mensagem do usuário leva foto)
+MAX_IMAGEM_BYTES = 1_500_000           # depois de reduzida no caixa/navegador uma foto fica bem abaixo disso
+TIPOS_IMAGEM = ("image/jpeg", "image/png", "image/webp")
 TIPOS_ESTOQUE = ("entrada", "saida", "contagem", "quebra", "descarte")
 
 
@@ -105,7 +110,7 @@ def _produto_publico(p: dict) -> dict:
             "preco_cent": p.get("preco_cent"), "custo": reais(p.get("custo_medio_cent")),
             "estoque": p.get("qt_atual"), "estoque_minimo": p.get("estoque_minimo"),
             "controla_estoque": bool(p.get("controla_estoque")), "ativo": bool(p.get("ativo", 1)),
-            "codigo_barras": p.get("cbarra") or ""}
+            "codigo_barras": p.get("cbarra") or "", "ncm": p.get("ncm") or ""}
 
 
 def buscar_produtos(loja: Loja, termo: str = "", filtro: str = "", limite: int = 25) -> dict:
@@ -165,6 +170,22 @@ def resumo_vendas(loja: Loja, de: str = "", ate: str = "") -> dict:
                               for p in r["produtos"]],
             "aviso": "" if vendas else "Nenhuma venda chegou à nuvem nesse período (o painel do dono precisa estar "
                                        "ligado no caixa para as vendas subirem)."}
+
+
+def consultar_ncm(termo: str = "", produto: str = "") -> dict:
+    """Procura na tabela oficial de NCM embutida no programa. `termo`: palavras da descrição oficial ou o começo do
+    código; `produto`: nome comercial, para a sugestão pronta do sistema (cerveja, água, picolé...)."""
+    resposta: dict = {"tabela": ncm_oficial.vigencia(), "candidatos": ncm_oficial.buscar(termo, 12) if termo else []}
+    for item in resposta["candidatos"]:
+        item["descricao"] = item["descricao"][:260]
+    sugestao = ncm_sugestoes.sugerir(produto or termo)
+    if sugestao and ncm_oficial.existe(sugestao[0]):
+        resposta["sugestao_do_sistema"] = {"ncm": sugestao[0], "para": sugestao[1],
+                                           "descricao": ncm_oficial.descricao(sugestao[0])[:260]}
+    if not resposta["candidatos"] and "sugestao_do_sistema" not in resposta:
+        resposta["aviso"] = ("Nada achado. A tabela usa os termos oficiais (ex.: refrigerante é 'águas adicionadas de "
+                             "açúcar', posição 2202). Tente outras palavras ou os 4 primeiros números.")
+    return resposta
 
 
 def situacao_caixas(loja: Loja) -> dict:
@@ -239,6 +260,15 @@ class Propostas:
                     erros.append(f"{p['nome']}: valor fora do limite")
                     continue
                 if campo == "nome" and not valor:
+                    continue
+                if campo == "ncm":
+                    valor = ncm_oficial.limpar(valor)
+                    if not ncm_oficial.existe(valor):
+                        erros.append(f"{p['nome']}: NCM {valor or '(vazio)'} não existe na tabela oficial "
+                                     "(use consultar_ncm)")
+                        continue
+                    valores[campo] = valor
+                    partes.append(f"NCM: {p.get('ncm') or '—'} → {valor} ({ncm_oficial.descricao(valor)[:90]})")
                     continue
                 if campo in ("ativo", "controla_estoque"):
                     valor = 1 if valor else 0
@@ -352,13 +382,19 @@ def _ferramentas(central: bool) -> list[dict]:
         f("situacao_caixas", "Caixas da loja: versão do programa, último contato com a nuvem e turno aberto."),
         f("contas_a_pagar", "Contas a pagar em aberto e quem deve na caderneta."),
         f("alteracoes_recentes", "Últimas alterações pedidas pela retaguarda/copiloto e se o caixa já aplicou."),
+        f("consultar_ncm", "Procura o NCM (classificação fiscal, 8 números) na tabela oficial que vem no programa. "
+                           "'termo': palavras da descrição oficial ou o começo do código (ex.: '2202'); 'produto': "
+                           "nome comercial para a sugestão pronta do sistema. Use sempre antes de propor um NCM.",
+          {"termo": {"type": "string"}, "produto": {"type": "string"}}),
         f("propor_alterar_produtos", "Prepara a alteração de produtos existentes (preço, custo, nome, estoque "
-                                     "mínimo, código de barras, ativo). Não grava: o usuário confirma na tela. Valores "
-                                     "em centavos inteiros (R$ 5,50 = 550).",
+                                     "mínimo, código de barras, ativo, NCM). Não grava: o usuário confirma na tela. "
+                                     "Valores em centavos inteiros (R$ 5,50 = 550). NCM: 8 números que existam na "
+                                     "tabela oficial.",
           {"alteracoes": {"type": "array", "items": {"type": "object", "properties": {
               "produto_id": numero_produto, "nome": {"type": "string"}, "preco_cent": {"type": "integer"},
               "custo_medio_cent": {"type": "integer"}, "preco_gelada_cent": {"type": "integer"},
               "estoque_minimo": {"type": "number"}, "cbarra": {"type": "string"}, "ativo": {"type": "boolean"},
+              "ncm": {"type": "string"},
               "controla_estoque": {"type": "boolean"}}, "required": ["produto_id"]}}}, ["alteracoes"]),
         f("propor_ajuste_estoque", "Prepara movimentos de estoque: entrada (chegou mercadoria), saida, contagem "
                                    "(o estoque passa a ser exatamente a quantidade), quebra ou descarte. Não grava: o "
@@ -398,6 +434,13 @@ def _sistema(nome: str, central: bool, origem: str) -> str:
         "cartão que aparece na tela. Antes de propor, busque o produto para ter o id certo; se houver mais de um "
         "parecido, pergunte qual. Reajuste em massa (ex.: 'aumente 10% as cervejas'): busque, calcule cada preço "
         "arredondando para os 10 centavos e proponha tudo numa proposta só.\n"
+        "NCM (classificação fiscal da nota): para preencher, busque os produtos (filtro sem_ncm), use consultar_ncm "
+        "para cada tipo de produto e proponha com propor_alterar_produtos (campo ncm). Só proponha código que veio de "
+        "consultar_ncm. Se ficar em dúvida entre dois códigos, diga a dúvida e pergunte em vez de chutar. Sempre "
+        "avise em uma frase que o contador da loja deve conferir, porque NCM errado muda o imposto.\n"
+        "Fotos: o usuário pode mandar foto de produto, prateleira, nota de compra ou lista escrita. Leia o que der "
+        "(nome, marca, volume, código de barras, preço) e use para achar o produto, sugerir o NCM ou preparar um "
+        "cadastro. Se a foto estiver ilegível, peça outra. Não descreva pessoas que apareçam na foto.\n"
         "Você não vende, não cancela venda, não abre nem fecha turno, não faz sangria, não emite nota fiscal e não "
         "mexe em senhas e permissões: diga que isso é feito no próprio caixa. Os dados da nuvem podem estar alguns "
         "minutos atrasados em relação ao caixa; as alterações confirmadas chegam ao caixa em segundos se ele estiver "
@@ -408,6 +451,8 @@ def _executar(db: Session, nome: str, entrada: dict, lojas: dict, propostas: dic
     entrada = entrada if isinstance(entrada, dict) else {}
     if nome == "listar_lojas":
         return {"lojas": listar_lojas(db)} if central else {"erro": "Ferramenta desconhecida."}
+    if nome == "consultar_ncm":
+        return consultar_ncm(str(entrada.get("termo") or ""), str(entrada.get("produto") or ""))
     try:
         loja = abrir_loja(entrada.get("loja") if central else None)
     except HTTPException as e:
@@ -467,21 +512,57 @@ def _chamar(corpo: dict, abrir=urlopen) -> dict:
         raise HTTPException(status_code=502, detail="Sem resposta da IA agora. Tente de novo.") from None
 
 
+def _imagens(mensagem: dict) -> list[dict]:
+    """Fotos da mensagem no formato da API: [{tipo, dados em base64}] -> blocos `image`. Recusa o que não é imagem."""
+    import base64
+    import binascii
+    fotos = mensagem.get("imagens")
+    if not fotos:
+        return []
+    if not isinstance(fotos, list) or len(fotos) > MAX_IMAGENS:
+        raise HTTPException(status_code=422, detail=f"Mande no máximo {MAX_IMAGENS} fotos por mensagem.")
+    blocos = []
+    for foto in fotos:
+        tipo = str((foto or {}).get("tipo") or "") if isinstance(foto, dict) else ""
+        dados = "".join(str((foto or {}).get("dados") or "").split()) if isinstance(foto, dict) else ""
+        if tipo not in TIPOS_IMAGEM or not dados:
+            raise HTTPException(status_code=422, detail="Foto em formato não aceito (use JPG ou PNG).")
+        try:
+            bruto = base64.b64decode(dados, validate=True)
+        except (binascii.Error, ValueError):
+            raise HTTPException(status_code=422, detail="Foto corrompida. Tire outra.") from None
+        if not bruto or len(bruto) > MAX_IMAGEM_BYTES:
+            raise HTTPException(status_code=422, detail="Foto grande demais. Tire outra mais de perto.")
+        assinaturas = {"image/jpeg": (b"\xff\xd8\xff",), "image/png": (b"\x89PNG\r\n\x1a\n",), "image/webp": (b"RIFF",)}
+        if not bruto.startswith(assinaturas[tipo]):
+            raise HTTPException(status_code=422, detail="O arquivo enviado não é uma foto.")
+        blocos.append({"type": "image", "source": {"type": "base64", "media_type": tipo, "data": dados}})
+    return blocos
+
+
 def _historico(mensagens) -> list[dict]:
     if not isinstance(mensagens, list) or not mensagens:
         raise HTTPException(status_code=422, detail="Escreva uma mensagem.")
+    recentes = [m for m in mensagens[-MAX_MENSAGENS:] if isinstance(m, dict) and m.get("papel") in ("usuario", "copiloto")]
     saida = []
-    for m in mensagens[-MAX_MENSAGENS:]:
-        if not isinstance(m, dict) or m.get("papel") not in ("usuario", "copiloto"):
-            continue
+    for posicao, m in enumerate(recentes):
         texto = str(m.get("texto") or "").strip()[:MAX_TEXTO]
+        # Só a última mensagem (a pergunta de agora) leva foto: as antigas viram um aviso, para não pagar de novo.
+        ultima = posicao == len(recentes) - 1
+        fotos = _imagens(m) if ultima and m["papel"] == "usuario" else []
+        if not fotos and m.get("imagens") and m["papel"] == "usuario":
+            texto = (texto + "\n" if texto else "") + "[o usuário mandou foto(s) nesta mensagem]"
+        if fotos and not texto:
+            texto = "Veja a(s) foto(s)."
         if not texto:
             continue
         papel = "user" if m["papel"] == "usuario" else "assistant"
-        if saida and saida[-1]["role"] == papel:
+        if saida and saida[-1]["role"] == papel and isinstance(saida[-1]["content"], str) and not fotos:
             saida[-1]["content"] += "\n" + texto
+        elif saida and saida[-1]["role"] == papel and fotos:
+            saida[-1]["content"] = [*fotos, {"type": "text", "text": saida[-1]["content"] + "\n" + texto}]
         else:
-            saida.append({"role": papel, "content": texto})
+            saida.append({"role": papel, "content": [*fotos, {"type": "text", "text": texto}] if fotos else texto})
     while saida and saida[0]["role"] != "user":
         saida.pop(0)
     if not saida or saida[-1]["role"] != "user":

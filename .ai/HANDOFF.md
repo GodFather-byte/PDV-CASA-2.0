@@ -1,3 +1,19 @@
+# Handoff de 02/12/2026: copiloto com foto e NCM pela tabela oficial (branch `copiloto-foto-ncm`)
+
+- Tabela oficial de NCM embutida: `src/fiscal/ncm_oficial.py` (`existe`, `descricao`, `buscar`) lê
+  `ncm_oficial_dados.py` (10.516 códigos de 8 dígitos, vigente em 02/12/2026), gerado por
+  `python -m tools.atualizar_ncm arquivo.json` (JSON do Siscomex). Os dois módulos estão em `autoteste.MODULOS`.
+- Copiloto (`backend/copiloto.py`): ferramenta `consultar_ncm` (tabela + sugestão de `src/fiscal/ncm.py`), campo `ncm`
+  em `propor_alterar_produtos` (só passa código que existe na tabela) e fotos: a última mensagem pode levar até 3
+  imagens (`imagens: [{tipo, dados base64}]`, JPEG/PNG/WebP, 1,5 MB cada, conferidas pela assinatura do arquivo).
+  Não há busca na internet: a consulta é na tabela.
+- Caixa: botão "📷 Foto" em `src/ui_qt/copiloto.py` (`reduzir_foto`: JPEG até 1280 px). Web: botão 📷 no widget
+  `backend/copiloto_web/` (reduz no navegador; a imagem não fica no localStorage). sw do painel: `painel-v29`.
+- Catálogo e sugestão do fumo para enrolar tinham NCM inexistente (24031990): agora 24031900. Teste garante que
+  sugestões e catálogos só trazem código da tabela.
+- 1.14.43 (Pix, grupo card) liberada. Ainda pendente: mensagem velha em nota autorizada; protocolo no cupom; passo
+  Linux do CI com `tools.rodar_testes`.
+
 # Handoff de 02/12/2026: CPF na nota pedido ao fechar a venda (branch `cpf-na-venda`)
 
 - Esquema v62: `vendas.cpf_nota`. Com a NFC-e ligada e `nfce_pedir_cpf` (padrão S, Configurações > Integrações), o

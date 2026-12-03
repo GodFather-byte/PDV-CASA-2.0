@@ -56,9 +56,16 @@ def info(base: str, cabecalho: dict, http=None) -> dict:
 
 
 def mensagem(base: str, cabecalho: dict, mensagens: list[dict], http=None) -> dict:
-    """Manda a conversa (papel usuario/copiloto + texto) e devolve {texto, propostas}."""
-    return _pedir(base, cabecalho, "POST", "/v1/copiloto/mensagem",
-                  {"mensagens": [{"papel": m["papel"], "texto": m["texto"]} for m in mensagens[-24:]]}, http)
+    """Manda a conversa (papel usuario/copiloto + texto) e devolve {texto, propostas}. Só a última mensagem leva as
+    fotos (`imagens`: [{tipo, dados em base64}]); das anteriores vai só a marca de que havia foto."""
+    recentes = mensagens[-24:]
+    corpo = []
+    for posicao, m in enumerate(recentes):
+        item = {"papel": m["papel"], "texto": m["texto"]}
+        if m.get("imagens"):
+            item["imagens"] = m["imagens"] if posicao == len(recentes) - 1 else [{}]
+        corpo.append(item)
+    return _pedir(base, cabecalho, "POST", "/v1/copiloto/mensagem", {"mensagens": corpo}, http)
 
 
 def confirmar(base: str, cabecalho: dict, proposta: dict, http=None) -> dict:
