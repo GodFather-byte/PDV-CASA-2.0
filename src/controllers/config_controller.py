@@ -167,6 +167,7 @@ CAMPOS_CONFIG = [
     ("nfce_resp_email", "NFC-e própria: e-mail do responsável técnico", "texto", "Integrações"),
     ("nfce_resp_fone", "NFC-e própria: telefone do responsável técnico", "texto", "Integrações"),
     ("nfce_imprimir", "NFC-e: imprimir o cupom fiscal assim que for autorizado", "sn", "Integrações"),
+    ("balanca_lanca_direto", "Balança: lançar o item assim que o peso for lido (sem segundo Enter)", "sn", "Caixa"),
     ("nfce_pedir_cpf", "NFC-e: perguntar o CPF ou CNPJ do cliente ao fechar a venda", "sn", "Integrações"),
     ("nfce_cfop_padrao", "NFC-e: CFOP padrão dos produtos (confirmar com o contador)", "texto", "Integrações"),
     ("nfce_icms_padrao", "NFC-e: CSOSN ou CST do ICMS padrão (Simples: 102)", "texto", "Integrações"),

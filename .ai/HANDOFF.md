@@ -1,3 +1,14 @@
+# Handoff de 03/12/2026: balança lança sozinha e tela de notas organizada (branch `restaurante-balanca-e-notas`)
+
+- Caixa: produto marcado "Balança" pesa e LANÇA no Enter do código quando o peso veio da balança
+  (`balanca_lanca_direto`, padrão S, Configurações > Caixa). Peso digitado à mão ainda espera o segundo Enter.
+- Notas fiscais (`src/ui_qt/notas_fiscais.py`): período (30 dias por padrão), busca (cupom, nº da nota, CPF/CNPJ,
+  chave), chave de acesso com "Copiar chave", botão "Opções da NFC-e" (testar SEFAZ, ligar/desligar, inutilizar) e
+  nota autorizada não mostra mais erro de tentativa antiga (`_mensagem`). `FiscalController.notas` ganhou `de`, `ate`
+  e `busca`.
+- Fila de ideias para restaurante (o dono ainda vai escolher): cancelar e gerar nova venda, cupom por e-mail,
+  protocolo de autorização no cupom, taxa de serviço/couvert, divisão de conta, impressão por setor.
+
 # Handoff de 03/12/2026: site com chamada mais forte (branch `site-mais-forte`)
 
 - `backend/site_web/index.html`: hero novo ("Internet caiu? Seu caixa continua vendendo."), seção `#novidades`

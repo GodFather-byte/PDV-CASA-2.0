@@ -111,6 +111,37 @@ class TesteCpfNaVenda(BaseNfce):
         self.assertFalse(self.fiscal.pede_cpf())
 
 
+class TesteListaDeNotas(BaseNfce):
+    def test_periodo_e_busca(self):
+        primeira = self.fechar((self.skol, 1))
+        self.avancar(days=3)
+        segunda = self.vender((self.skol, 2))
+        self.fiscal.cpf_da_venda(segunda, "529.982.247-25")
+        self.pagar(segunda, "Dinheiro", self.banco.valor("SELECT total_cent FROM vendas WHERE id = ?", (segunda,)))
+        self.caixa.fechar(segunda)
+        self.fiscal.processar()
+        dia = lambda vid: self.banco.valor("SELECT substr(fechada_em, 1, 10) FROM vendas WHERE id = ?", (vid,))
+        ids = lambda **filtros: [n["venda_id"] for n in self.fiscal.notas(**filtros)]
+        self.assertEqual(ids(), [segunda, primeira])
+        self.assertEqual(ids(de=dia(segunda)), [segunda])
+        self.assertEqual(ids(ate=dia(primeira)), [primeira])
+        self.assertEqual(ids(busca="529.982.247-25"), [segunda])
+        cupom = self.banco.valor("SELECT cupom FROM vendas WHERE id = ?", (primeira,))
+        self.assertIn(primeira, ids(busca=str(cupom)))            # o mesmo número pode ser cupom de uma e nota de outra
+        chave = self.nota(segunda)["chave"]
+        if chave:
+            self.assertIn(segunda, ids(busca=chave[-12:]))
+        self.assertEqual(ids(busca="nao-existe-999999"), [])
+
+    def test_tela_esconde_erro_antigo_em_nota_autorizada(self):
+        from src.ui_qt.notas_fiscais import _mensagem
+        self.assertEqual(_mensagem({"situacao": "autorizada", "mensagem": "Sem conexão com a SEFAZ (SSLError)."}),
+                         "Autorizado o uso da NF-e")
+        self.assertEqual(_mensagem({"situacao": "autorizada", "mensagem": "100 - Autorizado o uso da NF-e"}),
+                         "100 - Autorizado o uso da NF-e")
+        self.assertEqual(_mensagem({"situacao": "rejeitada", "mensagem": "391 - Rejeição"}), "391 - Rejeição")
+
+
 class TesteMontagem(BaseNfce):
     def test_itens_pagamentos_e_homologacao(self):
         vid = self.fechar((self.skol, 3), (self.agua, 1), pagamentos=[("Pix", 1000), ("Dinheiro", 2000)])

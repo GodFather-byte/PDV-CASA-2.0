@@ -1778,21 +1778,26 @@ class JanelaCaixa(QMainWindow):
         if ok and abriu:
             self.avisar("Comando de abertura enviado à gaveta.")
 
-    def balanca(self) -> None:
+    def balanca(self) -> bool:
+        """Põe na quantidade o peso do produto digitado. Devolve True quando o peso veio da balança (e não digitado à
+        mão), para o lançamento automático saber que pode seguir."""
         if not self._pode_operar() or self.modo_comissao:
-            return
+            return False
         p = self._produto_digitado(self.ent_codigo.text().strip())
         if not p:
-            return
+            return False
+        lido = True
         try:
             peso = self.ctx.balanca().ler_peso()
         except DispositivoIndisponivel as e:
+            lido = False
             peso = self._pedir_convertido("Balança", f"{e}\nPeso manual (kg):", fmt.para_qtd, self.ent_qtd.text())
             if peso is None:
-                return
+                return False
         self.ent_qtd.setText(_fmt_qtd(fmt.arred_qtd(peso)))
         self.ent_qtd.setFocus()
         self.ent_qtd.selectAll()
+        return lido
 
     def rodizio(self) -> None:
         """Liga (ou desliga, com 0 pessoas) o rodízio da mesa/comanda na tela, pelo CaixaController."""
@@ -2338,7 +2343,10 @@ class JanelaCaixa(QMainWindow):
             return
         if pedir_quantidade and not quantidade_codigo and not self.leitor:
             if p.get("balanca"):
-                self.balanca()                        # produto de balança: pesa direto e o peso vai para a quantidade
+                # Produto de balança: pesa direto. Com o peso lido da balança, lança sem pedir outro Enter (desliga em
+                # `balanca_lanca_direto`); peso digitado à mão ainda espera a conferência.
+                if self.balanca() and self.ctx.banco.cfg_bool("balanca_lanca_direto", True):
+                    self.lancar_item()
                 return
             self.ent_qtd.setText("1")
             self._mostrar_achado(p)

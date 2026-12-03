@@ -1,13 +1,14 @@
-"""Notas fiscais (NFC-e): a lista do que foi emitido, com reenviar, cancelar, CPF na nota e reimpressão.
+"""Notas fiscais (NFC-e): a lista do que foi emitido, com período, busca, chave de acesso, reenviar, cancelar,
+CPF/CNPJ na nota e reimpressão. As ações menos usadas ficam no botão "Opções da NFC-e".
 
 A emissão em si roda no `ServicoFiscal`, em segundo plano. Esta janela só mostra a situação e dá as ações do
 gerente. Ligar a emissão (homologação ou produção) também é por aqui, para gravar a hora em que começou.
 """
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtCore import QDate, Qt
+from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
-    QAbstractItemView, QComboBox, QDialog, QHBoxLayout, QInputDialog, QMessageBox, QPushButton,
-    QTableWidget, QTableWidgetItem, QVBoxLayout,
+    QAbstractItemView, QComboBox, QDateEdit, QDialog, QHBoxLayout, QInputDialog, QLineEdit, QMenu, QMessageBox,
+    QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout,
 )
 
 from src.controllers.fiscal_controller import FiscalController
@@ -28,6 +29,16 @@ def _situacao(nota) -> str:
     if "contingencia_em" in chaves and nota["contingencia_em"] and nota["situacao"] == "pendente":
         return "Contingência (a transmitir)"
     return SITUACOES.get(nota["situacao"], nota["situacao"])
+
+
+def _mensagem(nota) -> str:
+    """Texto da coluna Mensagem. Nota autorizada não mostra o erro de uma tentativa antiga (ex.: "Sem conexão")."""
+    texto_nota = nota["mensagem"] or ""
+    if nota["situacao"] == "autorizada" and not texto_nota.startswith(("100", "150")):
+        return "Autorizado o uso da NF-e"
+    return texto_nota
+
+
 AMBIENTES = {"desligada": "Desligada", "homologacao": "Homologação (teste, sem valor fiscal)",
              "producao": "Produção (vale como nota)"}
 
@@ -56,6 +67,23 @@ class JanelaNotasFiscais(QDialog):
         self.btn_atualizar.clicked.connect(self.atualizar)
         linha.addWidget(self.btn_atualizar)
         layout.addLayout(linha)
+        busca = QHBoxLayout()
+        hoje = QDate.fromString(fmt.hoje()[:10], "yyyy-MM-dd")
+        self.de, self.ate = QDateEdit(hoje.addDays(-30)), QDateEdit(hoje)
+        for campo, nome in ((self.de, "Vendas de"), (self.ate, "até")):
+            campo.setCalendarPopup(True)
+            campo.setDisplayFormat("dd/MM/yyyy")
+            campo.setAccessibleName(f"Período: {nome}")
+            campo.dateChanged.connect(self.atualizar)
+            busca.addWidget(texto(nome, "suave", False))
+            busca.addWidget(campo)
+        self.busca = QLineEdit()
+        self.busca.setPlaceholderText("Buscar por nº do cupom, nº da nota, CPF/CNPJ ou chave")
+        self.busca.setClearButtonEnabled(True)
+        self.busca.setAccessibleName("Buscar nota")
+        self.busca.textChanged.connect(self.atualizar)
+        busca.addWidget(self.busca, 1)
+        layout.addLayout(busca)
         self.estado = texto("", "secao")
         layout.addWidget(self.estado)
         self.grade = QTableWidget(0, 8)
@@ -67,6 +95,19 @@ class JanelaNotasFiscais(QDialog):
         self.grade.setAlternatingRowColors(True)
         self.grade.horizontalHeader().setStretchLastSection(True)
         layout.addWidget(self.grade)
+        linha_chave = QHBoxLayout()
+        linha_chave.addWidget(texto("Chave de acesso", "suave", False))
+        self.chave = QLineEdit()
+        self.chave.setReadOnly(True)
+        self.chave.setPlaceholderText("Selecione uma nota para ver a chave")
+        self.chave.setAccessibleName("Chave de acesso da nota selecionada")
+        linha_chave.addWidget(self.chave, 1)
+        self.btn_copiar = QPushButton("Copiar chave")
+        self.btn_copiar.clicked.connect(self.copiar_chave)
+        linha_chave.addWidget(self.btn_copiar)
+        layout.addLayout(linha_chave)
+        self.grade.itemSelectionChanged.connect(self._mostrar_chave)
+        self._chaves: dict = {}
         self.mensagem = texto("", "aviso")
         barra = LinhaFluida(preencher=False)
         for atributo, rotulo, acao in (
@@ -74,10 +115,9 @@ class JanelaNotasFiscais(QDialog):
             ("btn_cpf", "CPF/CNPJ na nota", self.informar_cpf),
             ("btn_reimprimir", "Reimprimir cupom fiscal", self.reimprimir),
             ("btn_cancelar", "Cancelar nota", self.cancelar),
-            ("btn_inutilizar", "Inutilizar número", self.inutilizar),
         ):
             botao = QPushButton(rotulo)
-            if atributo in ("btn_cancelar", "btn_inutilizar"):
+            if atributo == "btn_cancelar":
                 botao.setObjectName("perigo")
             botao.clicked.connect(acao)
             setattr(self, atributo, botao)
@@ -85,13 +125,18 @@ class JanelaNotasFiscais(QDialog):
         layout.addLayout(barra)
         rodape = QHBoxLayout()
         rodape.addWidget(self.mensagem, 1)
-        for atributo, rotulo, acao in (("btn_testar", "Testar SEFAZ", self.testar_sefaz),
-                                       ("btn_ligar", "Ligar / desligar emissão", self.ligar),
-                                       ("btn_fechar", "Fechar (Esc)", self.close)):
-            botao = QPushButton(rotulo)
-            botao.clicked.connect(acao)
-            setattr(self, atributo, botao)
-            rodape.addWidget(botao)
+        self.btn_opcoes = QPushButton("Opções da NFC-e")
+        self.menu_opcoes = QMenu(self)
+        self.acoes_menu = {}
+        for chave_acao, rotulo, acao in (("testar", "Testar SEFAZ", self.testar_sefaz),
+                                         ("ligar", "Ligar / desligar emissão", self.ligar),
+                                         ("inutilizar", "Inutilizar número da nota selecionada", self.inutilizar)):
+            self.acoes_menu[chave_acao] = self.menu_opcoes.addAction(rotulo, acao)
+        self.btn_opcoes.setMenu(self.menu_opcoes)
+        rodape.addWidget(self.btn_opcoes)
+        self.btn_fechar = QPushButton("Fechar (Esc)")
+        self.btn_fechar.clicked.connect(self.close)
+        rodape.addWidget(self.btn_fechar)
         layout.addLayout(rodape)
         QShortcut(QKeySequence("F5"), self, activated=self.atualizar)
         self.atualizar()
@@ -108,7 +153,8 @@ class JanelaNotasFiscais(QDialog):
         self.estado.setText(f"Emissão: {AMBIENTES.get(ambiente, ambiente)}"
                             + (" • " + " • ".join(partes) if partes else ""))
         try:
-            notas = self.fiscal.notas(self.filtro.currentData())
+            notas = self.fiscal.notas(self.filtro.currentData(), de=self.de.date().toString("yyyy-MM-dd"),
+                                      ate=self.ate.date().toString("yyyy-MM-dd"), busca=self.busca.text())
         except Exception as erro:
             self.mensagem.setText(f"Não foi possível ler as notas: {erro}")
             return False
@@ -117,13 +163,26 @@ class JanelaNotasFiscais(QDialog):
             valores = (nota["cupom"] or "", fmt.fmt_datahora(nota["fechada_em"]), fmt.fmt_num(nota["total_cent"]),
                        _situacao(nota),
                        f"{nota['numero'] or ''}/{nota['serie'] or ''}".strip("/"), nota["cpf"] or "",
-                       nota["tentativas"], nota["mensagem"] or "")
+                       nota["tentativas"], _mensagem(nota))
             for coluna, valor in enumerate(valores):
                 celula = QTableWidgetItem(str(valor))
                 celula.setData(Qt.ItemDataRole.UserRole, nota["id"])
                 self.grade.setItem(linha, coluna, celula)
-        self.mensagem.setText(f"{len(notas)} nota(s), das mais novas para as mais antigas.")
+        self._chaves = {nota["id"]: nota.get("chave") or "" for nota in notas}
+        self._mostrar_chave()
+        self.mensagem.setText(f"{len(notas)} nota(s) no período, das mais novas para as mais antigas.")
         return True
+
+    def _mostrar_chave(self):
+        linhas = self.grade.selectionModel().selectedRows() if self.grade.selectionModel() else []
+        nota_id = self.grade.item(linhas[0].row(), 0).data(Qt.ItemDataRole.UserRole) if linhas else None
+        self.chave.setText(self._chaves.get(nota_id, ""))
+        self.btn_copiar.setEnabled(bool(self.chave.text()))
+
+    def copiar_chave(self):
+        if self.chave.text():
+            QGuiApplication.clipboard().setText(self.chave.text())
+            self.mensagem.setText("Chave de acesso copiada.")
 
     def _selecionada(self):
         linhas = self.grade.selectionModel().selectedRows()
