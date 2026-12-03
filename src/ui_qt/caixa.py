@@ -3292,12 +3292,29 @@ class JanelaCaixa(QMainWindow):
                 if info["excedente"] > 0:
                     credito = self.dialogos.confirmar("Caderneta", f"O valor excede a dívida em {fmt.fmt_brl(info['excedente'])}.\n"
                                                        "Acrescentar o excedente ao crédito? (Não = devolver como troco)")
+        if not self._pedir_cpf_da_nota(v):
+            return
         ok, venda = self._executar(self.ctx.caixa.fechar, v["id"], garcom, pessoas, credito)
         if not ok:
             self.recarregar()
             return
         self.venda_id = None
         self._pos_fechamento(venda)
+
+    def _pedir_cpf_da_nota(self, v: dict) -> bool:
+        """Com a NFC-e ligada, pergunta o CPF do cliente antes de fechar. Enter em branco = sem CPF; Esc volta para a
+        venda sem fechar. Pagamento de caderneta (sem itens) não gera nota e não pergunta."""
+        from src.controllers.fiscal_controller import FiscalController
+        fiscal = FiscalController(self.ctx.banco)
+        if not fiscal.pede_cpf() or v["total_cent"] <= 0:
+            return True
+        while True:
+            texto = self.dialogos.pedir_texto("CPF na nota", "CPF do cliente (Enter em branco = sem CPF):", padrao="")
+            if texto is None:
+                return False
+            ok, _ = self._executar(fiscal.cpf_da_venda, v["id"], texto)
+            if ok:
+                return True
 
     def _escolher_garcom(self) -> int | None:
         ativos = self.ctx.cadastros.listar("operadores", apenas_ativos=True)

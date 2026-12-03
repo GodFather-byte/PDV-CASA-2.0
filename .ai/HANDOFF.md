@@ -1,3 +1,11 @@
+# Handoff de 02/12/2026: CPF na nota pedido ao fechar a venda (branch `cpf-na-venda`)
+
+- Esquema v62: `vendas.cpf_nota`. Com a NFC-e ligada e `nfce_pedir_cpf` (padrão S, Configurações > Integrações), o
+  caixa Qt pergunta o CPF antes de fechar (`caixa._pedir_cpf_da_nota`; Enter em branco = sem CPF, Esc volta).
+  `FiscalController.cpf_da_venda` valida e grava; `registrar_novas` copia para `nfce_notas.cpf`. Testes em `test_nfce`.
+- Em andamento na branch `copiloto-foto-ncm` (WIP): tabela oficial de NCM embutida (`src/fiscal/ncm_oficial.py`,
+  gerada por `tools/atualizar_ncm.py`), copiloto propondo NCM e recebendo foto.
+
 # Handoff de 02/12/2026: NFC-e própria autorizando no DeliciOz; Pix com grupo `card` (branch `nfce-pix-grupo-card`)
 
 - Com a 1.14.42 a 297 sumiu. Veio 245 (CNPJ não credenciado): o dono credenciou no portal da NFC-e de SP e as notas
