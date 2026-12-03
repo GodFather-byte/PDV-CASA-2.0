@@ -65,18 +65,33 @@ class Balanca:
         return self.modelo != "Nenhuma" and bool(self.porta)
 
     def _perguntar(self, serial, velocidade: int) -> float | None:
-        """Pede o peso nesta velocidade. None = a balança não respondeu nada que se entenda."""
+        """Pede o peso nesta velocidade. None = a balança não respondeu nada que se entenda; o que chegou (se chegou
+        algo) fica em `self.recebido` para o aviso mostrar."""
         import time
         esperar = self._esperar or time.sleep
         abrir = self._abrir or serial.Serial
         with abrir(self.porta, velocidade, timeout=0.6) as porta:
+            # Balança em modo contínuo manda o peso sozinha: escuta um instante antes de perguntar.
+            # Só na descoberta: depois que a velocidade é conhecida, a pesagem não espera por isso.
+            sozinha = porta.read(64) if _velocidade_que_funcionou.get(self.porta) != velocidade else b""
+            if sozinha:
+                self.recebido[velocidade] = sozinha
+                try:
+                    peso = interpretar_peso(sozinha)
+                except PesoInstavel:
+                    peso = None
+                if peso is not None:
+                    return peso
             instavel = None
             for _ in range(self.TENTATIVAS):
                 porta.reset_input_buffer()
                 porta.write(ENQ)
                 esperar(0.15)
+                dado = porta.read(32)
+                if dado:
+                    self.recebido[velocidade] = dado
                 try:
-                    peso = interpretar_peso(porta.read(32))
+                    peso = interpretar_peso(dado)
                 except PesoInstavel as erro:
                     instavel = erro
                     esperar(0.4)
@@ -84,6 +99,14 @@ class Balanca:
                 if peso is not None or instavel is None:
                     return peso
             raise DispositivoIndisponivel(str(instavel))
+
+    def _o_que_chegou(self) -> str:
+        """Os bytes que a balança mandou, em hexadecimal, para o suporte descobrir o protocolo dela."""
+        if not self.recebido:
+            return " Nada chegou pela porta: cabo, porta COM ou a saída serial da balança desligada (C14)."
+        partes = [f"{velocidade}: {dado[:24].hex(' ')}" for velocidade, dado in self.recebido.items()]
+        return (" A balança mandou dados que o caixa não entendeu; fotografe esta mensagem para o suporte. "
+                + " | ".join(partes))
 
     def ler_peso(self) -> float:
         """Peso em kg."""
@@ -93,6 +116,7 @@ class Balanca:
             import serial
         except ImportError:
             raise DispositivoIndisponivel("A balança precisa do pyserial instalado (pip install pyserial).") from None
+        self.recebido: dict[int, bytes] = {}
         preferida = _velocidade_que_funcionou.get(self.porta)
         ordem = ([preferida] if preferida else []) + [v for v in VELOCIDADES if v != preferida]
         try:
@@ -107,7 +131,8 @@ class Balanca:
             raise DispositivoIndisponivel(f"Não consegui abrir a porta {self.porta} da balança: {e}") from None
         _velocidade_que_funcionou.pop(self.porta, None)
         raise DispositivoIndisponivel(
-            "A balança não respondeu. Confira o cabo, a porta COM e, na Prix 3 Fit, o parâmetro C14 em P05A.")
+            "A balança não respondeu. Confira o cabo, a porta COM e, na Prix 3 Fit, o parâmetro C14 em P05A."
+            + self._o_que_chegou())
 
 
 class Gaveta:
