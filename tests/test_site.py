@@ -198,6 +198,8 @@ class TesteSite(unittest.TestCase):
         for trecho in ('id="novidades"', "Copiloto com IA", "Venda por peso", "CPF ou CNPJ na nota",
                        'id="trocar"', "Mensal sem fidelidade", "Instalação grátis na sua loja"):
             self.assertIn(trecho, texto)
+        for casa in ("Casa Verde", "DeliciOz", "EA Superações"):              # lojas que o dono autorizou citar
+            self.assertIn(f"<strong>{casa}</strong>", texto)
         self.assertLess(texto.index('id="novidades"'), texto.index('id="trocar"'))
         self.assertLess(texto.index('id="trocar"'), texto.index('id="edicoes"'))
         # Propaganda sem promessa que o programa ainda não cumpre: NFC-e própria segue em homologação.
