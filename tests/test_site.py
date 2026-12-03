@@ -196,6 +196,7 @@ class TesteSite(unittest.TestCase):
             texto = self.http.get("/").text
         self.assertIn("Internet caiu?", texto)
         for trecho in ('id="novidades"', "Copiloto com IA", "Venda por peso", "CPF ou CNPJ na nota",
+                       "A rede caiu.", 'class="faixa-grande clara"',
                        'id="trocar"', "Mensal sem fidelidade", "Instalação grátis na sua loja"):
             self.assertIn(trecho, texto)
         for casa in ("Casa Verde", "DeliciOz", "EA Superações"):              # lojas que o dono autorizou citar
