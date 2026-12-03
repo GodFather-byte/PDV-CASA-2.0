@@ -160,3 +160,13 @@
 - Agora o canvas ocupa o hero inteiro. O terminal tem material físico, chão espelhado, anel e cartões dos planos girando. O mouse inclina a cena; o scroll afasta a tela da base. O celular usa a mesma cena, mais leve. A foto do balcão só entra se não houver WebGL ou a cena falhar. Com movimento reduzido o terminal aparece parado.
 - Preços e WhatsApp `5511927382887` não mudaram. Sem merge e sem deploy.
 - Reempacotar a cena, com `three@0.170.0` ao lado de `backend/site_web/fonte/cena.mjs`: `esbuild cena.mjs --bundle --format=esm --minify --outfile=../cena-webgl.js`.
+
+## Cena 3D do site (branch `site-cena-3d`, aguardando OK do dono para o merge)
+
+- `backend/site_web/fonte/cena.mjs` (fonte) e `cena-webgl.js` (empacotado): a tela do terminal agora mostra a venda
+  acontecendo em laço (item a item, total somando, "Venda fechada no Pix"), impressora térmica ao lado com o cupom
+  saindo, sombra de contato, poeira de luz, cartões dos programas em órbita baixa (não cobrem mais a tela nem o texto).
+- Celular: a cena inteira passa a caber na largura e fica acima do texto (antes só aparecia um pedaço ampliado da tela
+  atrás do título).
+- Reempacotar: igual ao que já está anotado abaixo (esbuild + three@0.170.0), mantendo a 1ª linha de licença.
+- Só site: não precisa de instalador; depois do merge o Render publica sozinho.
