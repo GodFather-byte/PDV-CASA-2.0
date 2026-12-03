@@ -7,6 +7,7 @@ from datetime import datetime
 from types import SimpleNamespace
 
 from src.controllers.fiscal_controller import FiscalController
+from src.core.erros import ErroNegocio
 from src.fiscal import danfe, nfce
 from src.fiscal.focus import Focus, Resposta
 from tests.test_caixa import BaseCaixa
@@ -64,6 +65,34 @@ class BaseNfce(BaseCaixa):
 
     def nota(self, vid):
         return dict(self.banco.um("SELECT * FROM nfce_notas WHERE venda_id = ?", (vid,)))
+
+
+class TesteCpfNaVenda(BaseNfce):
+    def test_cpf_pedido_no_fechamento_vai_para_a_nota(self):
+        self.assertTrue(self.fiscal.pede_cpf())
+        vid = self.vender((self.skol, 1))
+        with self.assertRaisesRegex(ErroNegocio, "CPF inválido"):
+            self.fiscal.cpf_da_venda(vid, "111.111.111-11")
+        self.assertEqual(self.fiscal.cpf_da_venda(vid, "529.982.247-25"), "52998224725")
+        self.pagar(vid, "Dinheiro", self.banco.valor("SELECT total_cent FROM vendas WHERE id = ?", (vid,)))
+        self.caixa.fechar(vid)
+        self.fiscal.registrar_novas()
+        self.assertEqual(self.nota(vid)["cpf"], "52998224725")
+        self.assertEqual(nfce.montar(self.banco, vid, "homologacao", self.nota(vid)["cpf"])["cpf_destinatario"],
+                         "52998224725")
+
+    def test_sem_cpf_e_pergunta_desligada(self):
+        vid = self.vender((self.skol, 1))
+        self.assertEqual(self.fiscal.cpf_da_venda(vid, "  "), "")          # Enter em branco: nota sem CPF
+        self.pagar(vid, "Dinheiro", self.banco.valor("SELECT total_cent FROM vendas WHERE id = ?", (vid,)))
+        self.caixa.fechar(vid)
+        self.fiscal.registrar_novas()
+        self.assertIsNone(self.nota(vid)["cpf"])
+        self.banco.cfg_set("nfce_pedir_cpf", "N")
+        self.assertFalse(self.fiscal.pede_cpf())
+        self.banco.cfg_set("nfce_pedir_cpf", "S")
+        self.fiscal.ligar("desligada")
+        self.assertFalse(self.fiscal.pede_cpf())
 
 
 class TesteMontagem(BaseNfce):
