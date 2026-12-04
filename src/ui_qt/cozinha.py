@@ -3,7 +3,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView, QComboBox, QDialog, QHBoxLayout, QHeaderView, QPushButton,
-    QTableWidget, QTableWidgetItem, QVBoxLayout,
+    QTableWidgetItem, QVBoxLayout,
 )
 
 from src.database import rede
@@ -11,6 +11,7 @@ from src.controllers.config_controller import modulos_desligados
 from src.core.erros import ErroNegocio, ErroPermissao
 from src.core.formatacao import fmt_qtd
 from src.ui_qt.tema import texto
+from src.ui_qt.grade import Grade
 
 
 SITUACOES = {"pendente": "Pendente", "em_preparo": "Em preparo", "entregue": "Entregue"}
@@ -43,7 +44,7 @@ class JanelaCozinha(QDialog):
         self.contagem = texto("", "secao")
         barra.addWidget(self.contagem)
         layout.addLayout(barra)
-        self.grade = QTableWidget(0, 6)
+        self.grade = Grade(0, 6)
         self.grade.setHorizontalHeaderLabels(
             ("Posição", "Produto", "Qtd.", "Observação", "Espera", "Situação"))
         self.grade.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)

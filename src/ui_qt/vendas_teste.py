@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QAbstractItemView, QDialog, QFormLayout, QHBoxLayout, QLineEdit, QMessageBox, QPushButton, QTableWidget,
+    QAbstractItemView, QDialog, QFormLayout, QHBoxLayout, QLineEdit, QMessageBox, QPushButton,
     QTableWidgetItem, QVBoxLayout,
 )
 
@@ -11,6 +11,7 @@ from src.controllers.vendas_teste_controller import TurnoFechado, VendasTesteCon
 from src.core import formatacao as fmt
 from src.core.erros import ErroNegocio
 from src.ui_qt.tema import texto
+from src.ui_qt.grade import Grade
 
 
 def _senha() -> QLineEdit:
@@ -82,7 +83,7 @@ class JanelaApagarVendasTeste(QDialog):
         for w in (texto("De:"), self.inicio, texto("até:"), self.fim, buscar):
             linha.addWidget(w)
         layout.addLayout(linha)
-        self.tabela = QTableWidget(0, 5)
+        self.tabela = Grade(0, 5)
         self.tabela.setHorizontalHeaderLabels(["Apagar", "Cupom", "Data", "Situação", "Total"])
         self.tabela.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.tabela.itemChanged.connect(lambda _: self._atualizar_total())

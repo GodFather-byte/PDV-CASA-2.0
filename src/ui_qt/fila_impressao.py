@@ -3,12 +3,13 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView, QDialog, QGridLayout, QMessageBox, QPushButton,
-    QTableWidget, QTableWidgetItem, QVBoxLayout,
+    QTableWidgetItem, QVBoxLayout,
 )
 
 from src.core import formatacao as fmt
 from src.core.erros import ErroPermissao
 from src.ui_qt.tema import texto
+from src.ui_qt.grade import Grade
 
 
 STATUS = {
@@ -38,7 +39,7 @@ class JanelaFilaImpressao(QDialog):
             "Atualização manual (F5); esta janela não processa a fila.", "suave"))
         self.indicador = texto("")
         layout.addWidget(self.indicador)
-        self.grade = QTableWidget(0, 8)
+        self.grade = Grade(0, 8)
         self.grade.setHorizontalHeaderLabels((
             "Nº", "Gerado em", "Destino", "Documento", "Situação",
             "Tentativas", "Próxima tentativa", "Último erro",

@@ -4,7 +4,7 @@ from __future__ import annotations
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView, QComboBox, QDialog, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem,
-    QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout,
+    QPushButton, QTableWidgetItem, QVBoxLayout,
 )
 
 from src.controllers.catalogo import CatalogoController, catalogo
@@ -12,6 +12,7 @@ from src.controllers.config_controller import modulos_desligados
 from src.core import formatacao as fmt
 from src.core.erros import ErroNegocio, ErroPermissao, ErroValidacao
 from src.ui_qt.tema import texto
+from src.ui_qt.grade import Grade
 
 TODOS = "Todos"
 
@@ -70,7 +71,7 @@ class JanelaCatalogo(QDialog):
         filtros.addWidget(rotulo_subgrupo)
         filtros.addWidget(self.cmb_subgrupo)
         layout.addLayout(filtros)
-        self.tabela = QTableWidget(0, 3)
+        self.tabela = Grade(0, 3)
         self.tabela.setHorizontalHeaderLabels(("Produto", "Subgrupo", "Preço (R$)"))
         self.tabela.setShowGrid(False)
         self.tabela.setAlternatingRowColors(True)

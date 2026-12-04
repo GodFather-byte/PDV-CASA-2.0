@@ -18,7 +18,7 @@ import sqlite3
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout,
-    QHBoxLayout, QGridLayout, QHeaderView, QLineEdit, QPushButton, QScrollArea, QTableWidget,
+    QHBoxLayout, QGridLayout, QHeaderView, QLineEdit, QPushButton, QScrollArea,
     QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget,
 )
 
@@ -27,6 +27,7 @@ from src.core.erros import ErroNegocio, ErroPermissao
 from src.core.relatorio import para_csv, para_pdf, para_texto
 from src.ui_qt.tema import texto
 from src.ui_qt.visualizador import JanelaVisualizador
+from src.ui_qt.grade import Grade
 
 
 FILTROS = {
@@ -271,7 +272,7 @@ class JanelaRelatorios(QDialog):
 
     @staticmethod
     def _grade():
-        grade = QTableWidget()
+        grade = Grade()
         grade.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         grade.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         grade.setAlternatingRowColors(True)

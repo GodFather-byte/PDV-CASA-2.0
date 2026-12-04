@@ -8,13 +8,14 @@ from PySide6.QtCore import QDate, Qt
 from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView, QComboBox, QDateEdit, QDialog, QHBoxLayout, QInputDialog, QLineEdit, QMenu, QMessageBox,
-    QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout,
+    QPushButton, QTableWidgetItem, QVBoxLayout,
 )
 
 from src.controllers.fiscal_controller import FiscalController
 from src.core import formatacao as fmt
 from src.core.erros import ErroNegocio
 from src.ui_qt.tema import LinhaFluida, texto
+from src.ui_qt.grade import Grade
 
 SITUACOES = {
     "pendente": "Aguardando envio", "processando": "Na SEFAZ", "autorizada": "Autorizada",
@@ -86,7 +87,7 @@ class JanelaNotasFiscais(QDialog):
         layout.addLayout(busca)
         self.estado = texto("", "secao")
         layout.addWidget(self.estado)
-        self.grade = QTableWidget(0, 8)
+        self.grade = Grade(0, 8)
         self.grade.setHorizontalHeaderLabels(("Cupom", "Venda em", "Total", "Situação", "Nº NFC-e", "CPF/CNPJ",
                                               "Tentativas", "Mensagem"))
         self.grade.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)

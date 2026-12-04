@@ -5,13 +5,14 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView, QComboBox, QDialog, QFileDialog, QFormLayout,
     QHBoxLayout, QHeaderView, QInputDialog, QLineEdit, QMessageBox,
-    QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout,
+    QPushButton, QTableWidgetItem, QVBoxLayout,
 )
 
 from src.controllers.estoque_controller import TIPOS
 from src.core import formatacao as fmt
 from src.core.erros import ErroNegocio, ErroPermissao
 from src.ui_qt.tema import texto
+from src.ui_qt.grade import Grade
 
 
 LIMITE_LANCAMENTOS = 300
@@ -143,7 +144,7 @@ class JanelaLancamentosEstoque(QDialog):
 
     @staticmethod
     def _tabela(cabecalhos):
-        tabela = QTableWidget(0, len(cabecalhos))
+        tabela = Grade(0, len(cabecalhos))
         tabela.setHorizontalHeaderLabels(cabecalhos)
         tabela.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         tabela.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)

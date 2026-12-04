@@ -422,6 +422,9 @@ def ajustar_tabelas(janela) -> None:
     pesar."""
     from PySide6.QtWidgets import QHeaderView, QTableView
     for tabela in janela.findChildren(QTableView):
+        soltar = getattr(tabela, "soltar_colunas", None)
+        if soltar is not None:              # `Grade` que acabou de encher: mede agora, o ajuste decide pelo modo real
+            soltar()
         cabecalho = tabela.horizontalHeader()
         modelo = tabela.model()
         if modelo is None or cabecalho.count() == 0 or tabela.property("_will_colunas"):

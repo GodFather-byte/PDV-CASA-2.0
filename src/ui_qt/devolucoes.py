@@ -5,13 +5,14 @@ import uuid as _uuid
 
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QDialog, QFormLayout, QHBoxLayout, QHeaderView, QInputDialog,
-    QLineEdit, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout,
+    QLineEdit, QMessageBox, QPushButton, QTableWidgetItem, QVBoxLayout,
 )
 
 from src.controllers.devolucoes_controller import MODULO, MODOS, DevolucoesController
 from src.core import formatacao as fmt
 from src.core.erros import ErroNegocio
 from src.ui_qt.tema import texto
+from src.ui_qt.grade import Grade
 
 COLUNAS = ["Produto", "Vendida", "Devolvida", "Saldo", "Líquido", "A devolver", "Estoque"]
 TENTATIVAS_SUPERVISOR = 3
@@ -43,7 +44,7 @@ class JanelaDevolucoes(QDialog):
         busca.addWidget(self.cabecalho, 1)
         layout.addLayout(busca)
 
-        self.grade = QTableWidget(0, len(COLUNAS))
+        self.grade = Grade(0, len(COLUNAS))
         self.grade.setHorizontalHeaderLabels(COLUNAS)
         self.grade.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.grade.setSelectionBehavior(QAbstractItemView.SelectRows)

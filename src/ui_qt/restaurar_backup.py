@@ -10,12 +10,13 @@ import sqlite3
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView, QDialog, QFileDialog, QHBoxLayout, QHeaderView, QInputDialog, QLineEdit,
-    QMessageBox, QPlainTextEdit, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout,
+    QMessageBox, QPlainTextEdit, QPushButton, QTableWidgetItem, QVBoxLayout,
 )
 
 from src.core.erros import ErroNegocio, ErroPermissao
 from src.database import protecao
 from src.ui_qt.tema import texto
+from src.ui_qt.grade import Grade
 
 
 class JanelaRestaurarBackup(QDialog):
@@ -35,7 +36,7 @@ class JanelaRestaurarBackup(QDialog):
         layout.addWidget(aviso)
         self.resumo = texto("", "suave")
         layout.addWidget(self.resumo)
-        self.grade = QTableWidget(0, 2)
+        self.grade = Grade(0, 2)
         self.grade.setHorizontalHeaderLabels(("Data e hora / arquivo", "Pasta"))
         self.grade.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.grade.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -160,7 +161,7 @@ class JanelaVerificarBackup(QDialog):
         self.ultima = texto("", "suave")
         self.ultima.setWordWrap(True)
         layout.addWidget(self.ultima)
-        self.grade = QTableWidget(0, 2)
+        self.grade = Grade(0, 2)
         self.grade.setHorizontalHeaderLabels(("Backup local", "Pasta"))
         self.grade.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.grade.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)

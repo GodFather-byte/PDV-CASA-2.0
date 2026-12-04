@@ -1,12 +1,13 @@
 """Notas de compra que o dono enviou pelo painel: a fila de conferência do caixa."""
 from PySide6.QtWidgets import (
-    QAbstractItemView, QDialog, QHBoxLayout, QHeaderView, QInputDialog, QPushButton, QTableWidget,
+    QAbstractItemView, QDialog, QHBoxLayout, QHeaderView, QInputDialog, QPushButton,
     QTableWidgetItem, QVBoxLayout,
 )
 
 from src.core import formatacao as fmt
 from src.core.erros import ErroNegocio, ErroPermissao
 from src.ui_qt.tema import texto
+from src.ui_qt.grade import Grade
 
 SITUACOES = {"lancada": "Lançada no estoque", "recusada": "Recusada"}
 
@@ -28,7 +29,7 @@ class JanelaNotasDono(QDialog):
         layout.addWidget(texto(
             "O dono subiu estas notas de compra pelo painel. Confira os itens e confirme para dar entrada no estoque. "
             "Nada entra sozinho. O que você decidir aqui aparece para ele no painel.", "suave"))
-        self.grade = QTableWidget(0, 4)
+        self.grade = Grade(0, 4)
         self.grade.setHorizontalHeaderLabels(["Fornecedor", "Nota", "Enviada em", "Situação"])
         self.grade.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.grade.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)

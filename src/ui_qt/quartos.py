@@ -29,6 +29,7 @@ from src.core.erros import ErroNegocio, ErroPermissao
 from src.hardware import campainha
 from src.ui_qt.painel_mesas import CORES as CORES_MESAS, ESTADOS as ESTADOS_MESAS, _fonte
 from src.ui_qt.tema import texto, ajustar_janela
+from src.ui_qt.grade import Grade
 
 REPETIR_TOQUE_SEG = 60      # tempo esgotado: toca de novo a cada minuto até liberar
 VERIFICAR_CAMPAINHAS_SEG = 30
@@ -389,7 +390,7 @@ class DialogoGarotasNoite(QDialog):
         self.resize(720, 460)
         lay = QVBoxLayout(self)
         linhas = ctrl.garotas_da_noite()
-        self.tabela = QTableWidget(len(linhas), 6)
+        self.tabela = Grade(len(linhas), 6)
         self.tabela.setHorizontalHeaderLabels(["Código", "Garota", "Entradas", "Tempo", "Shows", "Passou do tempo"])
         self.tabela.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         for i, r in enumerate(linhas):
@@ -574,7 +575,7 @@ class DialogoHistoricoQuartos(QDialog):
         botao.clicked.connect(self.atualizar)
         filtros.addWidget(botao)
         lay.addLayout(filtros)
-        self.tabela = QTableWidget(0, 6)
+        self.tabela = Grade(0, 6)
         self.tabela.setHorizontalHeaderLabels(
             ["Quarto", "Código", "Profissional", "Entrada", "Saída", "Operador"])
         self.tabela.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)

@@ -6,13 +6,14 @@ nem substitui a consulta de cupons do caixa clássico.
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView, QDialog, QFormLayout, QFrame, QHBoxLayout, QHeaderView,
-    QLineEdit, QPushButton, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout,
+    QLineEdit, QPushButton, QTableWidgetItem, QTabWidget, QVBoxLayout,
 )
 
 from src.controllers.relatorio_vendas import virada_dia
 from src.core import formatacao as fmt
 from src.core.erros import ErroNegocio, ErroPermissao
 from src.ui_qt.tema import texto
+from src.ui_qt.grade import Grade
 
 
 class JanelaRelatorioVendas(QDialog):
@@ -74,7 +75,7 @@ class JanelaRelatorioVendas(QDialog):
 
     @staticmethod
     def _grade():
-        grade = QTableWidget()
+        grade = Grade()
         grade.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         grade.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         grade.setAlternatingRowColors(True)

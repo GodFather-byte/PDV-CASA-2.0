@@ -6,7 +6,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
     QFileDialog, QFormLayout, QHBoxLayout, QHeaderView, QLineEdit, QMessageBox,
-    QPushButton, QScrollArea, QTableWidget, QTableWidgetItem, QTabWidget,
+    QPushButton, QScrollArea, QTableWidgetItem, QTabWidget,
     QVBoxLayout, QWidget,
 )
 
@@ -15,6 +15,7 @@ from src.core import edicao, formatacao as fmt
 from src.core.erros import ErroNegocio, ErroPermissao
 from src.core.relatorio import Coluna, Relatorio, para_csv, para_texto
 from src.ui_qt.tema import LinhaFluida, texto
+from src.ui_qt.grade import Grade
 
 
 def exigir_acesso(ctx, chave):
@@ -371,7 +372,7 @@ class FormularioCombo(QDialog):
         linha.addWidget(self.quantidade)
         linha.addWidget(incluir)
         layout.addLayout(linha)
-        self.grade = QTableWidget(0, 2)
+        self.grade = Grade(0, 2)
         self.grade.setHorizontalHeaderLabels(["Produto", "Qtd."])
         self.grade.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         layout.addWidget(self.grade, 1)
@@ -525,7 +526,7 @@ class JanelaCadastro(QDialog):
         if not self._mostra_lucro:
             self.colunas = [c for c in self.colunas if c.nome not in ("custo_medio_cent", "ult_preco_cent")]
         extras = ["Lucro", "Margem"] if self._mostra_lucro else []
-        self.grade = QTableWidget(0, len(self.colunas) + len(extras))
+        self.grade = Grade(0, len(self.colunas) + len(extras))
         self.grade.setHorizontalHeaderLabels([c.rotulo for c in self.colunas] + extras)
         self.grade.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.grade.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)

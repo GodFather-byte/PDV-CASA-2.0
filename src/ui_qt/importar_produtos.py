@@ -8,7 +8,7 @@ from PySide6.QtGui import QColor, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QLineEdit,
     QHBoxLayout, QHeaderView, QLabel, QMessageBox, QPushButton, QRadioButton,
-    QTableWidget, QTableWidgetItem, QVBoxLayout,
+    QTableWidgetItem, QVBoxLayout,
 )
 
 from src.controllers.importacao_produtos import ImportacaoNFe, ImportacaoProdutos, Previa, PreviaNFe, ler_tabela
@@ -17,6 +17,7 @@ from src.core import formatacao as fmt
 from src.core.erros import ErroNegocio, ErroPermissao
 from src.ui_qt import tema
 from src.ui_qt.tema import texto
+from src.ui_qt.grade import Grade
 
 
 ROTULOS_ACAO = {"criar": "Criar", "atualizar": "Atualizar", "recusar": "Recusado"}
@@ -107,7 +108,7 @@ class JanelaImportarProdutos(QDialog):
         self.resumo = texto("Escolha uma planilha para analisar.", "suave")
         self.resumo.setWordWrap(True)
         layout.addWidget(self.resumo)
-        self.grade = QTableWidget(0, len(self.COLUNAS))
+        self.grade = Grade(0, len(self.COLUNAS))
         self.grade.setHorizontalHeaderLabels(self.COLUNAS)
         # Preço e estoque se editam na própria prévia (planilha feita com IA costuma vir sem preço): o valor digitado
         # volta para a linha da planilha e a prévia é refeita pelas mesmas regras da importação.
@@ -423,7 +424,7 @@ class JanelaImportarNFe(QDialog):
         categoria.addWidget(self.grupo)
         categoria.addStretch()
         layout.addLayout(categoria)
-        self.grade = QTableWidget(len(previa.itens), 9)
+        self.grade = Grade(len(previa.itens), 9)
         self.grade.setHorizontalHeaderLabels((
             "Produto da nota", "EAN/GTIN", "Quantidade", "Custo novo", "Custo atual",
             "Sugerido (30%)", "Fator", "Associar produto", "Preço manual (R$)"))

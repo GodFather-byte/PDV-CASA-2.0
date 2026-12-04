@@ -3,12 +3,13 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QDialog, QHBoxLayout, QLabel, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QMessageBox,
+    QDialog, QHBoxLayout, QLabel, QPushButton, QTableWidgetItem, QVBoxLayout, QMessageBox,
 )
 
 from src.controllers.estoque_controller import EstoqueController
 from src.core import formatacao as fmt
 from src.core.erros import ErroNegocio
+from src.ui_qt.grade import Grade
 
 
 class JanelaContagem(QDialog):
@@ -22,7 +23,7 @@ class JanelaContagem(QDialog):
             "Digite a quantidade contada. A perda é o que falta em relação ao saldo do sistema, "
             "valorizada pelo último custo. Só grava ao aplicar."
         ))
-        self.tabela = QTableWidget(0, 6)
+        self.tabela = Grade(0, 6)
         self.tabela.setHorizontalHeaderLabels(
             ["Produto", "Teórico", "Contado", "Diferença", "Perda (un)", "Perda (R$)"])
         layout.addWidget(self.tabela)

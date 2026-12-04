@@ -2,12 +2,13 @@
 import uuid
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QFormLayout, QGroupBox,
-    QHBoxLayout, QLineEdit, QPushButton, QScrollArea, QSpinBox, QTableWidget, QTableWidgetItem,
+    QHBoxLayout, QLineEdit, QPushButton, QScrollArea, QSpinBox, QTableWidgetItem,
     QVBoxLayout, QWidget)
 from src.controllers.opcoes_produto_controller import OpcoesProdutoController
 from src.core import formatacao as fmt
 from src.core.erros import ErroNegocio
 from src.ui_qt.tema import texto
+from src.ui_qt.grade import Grade
 
 
 class DialogoEscolherOpcoes(QDialog):
@@ -97,7 +98,7 @@ class DialogoCadastroOpcoes(QDialog):
         form.addRow("Mínimo de escolhas", minimo)
         form.addRow("Máximo de escolhas", maximo)
         coluna.addLayout(form)
-        tabela = QTableWidget(0, 2)
+        tabela = Grade(0, 2)
         tabela.setHorizontalHeaderLabels(["Opção", "Preço adicional (R$)"])
         tabela.setMinimumHeight(150)
         for o in dados["opcoes"]:

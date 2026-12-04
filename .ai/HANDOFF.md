@@ -1,3 +1,36 @@
+# Handoff de 04/12/2026: tela travava ao recarregar a grade (branch `grade-rapida`)
+
+As lojas mandaram pela vigia (`erros_caixa`): DeliciOz 11 s parado ao salvar um produto (02/12) e E&A 2 93 s no mesmo
+lugar, com o programa fechado travado (03/12), sempre em `cadastros.atualizar` → `setItem`. A 1.14.50 não pegava: ela
+corta a lista em 500 linhas e o defeito é outro.
+
+Causa: com coluna em `ResizeToContents`, o Qt mede de novo todas as colunas automáticas a cada `setItem` numa tabela
+**visível** (custo com o quadrado das linhas). Abrir a tela não sofre, porque enche escondida: por isso a medição de
+03/12 não viu. Recarregar com a janela já aberta (offscreen, máquina rápida):
+
+| Tela | Antes | Depois |
+|---|---|---|
+| Lista de produtos, 150 produtos | 11,7 s | 0,02 s |
+| Lista de produtos, 400 produtos | 99 s | 0,06 s |
+| Lista de produtos, 500 linhas (loja de 20 mil) | 155 s | 0,15 s |
+| Estoque, 500 linhas | 21,7 s | 0,2 s |
+
+- `src/ui_qt/grade.py`: `Grade(QTableWidget)` para as colunas automáticas no primeiro `setItem` de uma tabela visível
+  e as solta numa chamada enfileirada, que chega antes do desenho (a tela já pinta com a largura nova).
+  `setColumnCount` solta antes de trocar as colunas; `soltar_colunas()` mede na hora.
+- As 36 tabelas de `src/ui_qt` nascem de `Grade` (só o construtor e o import mudaram). `tema.ajustar_tabelas` chama
+  `soltar_colunas()` antes de olhar o modo das colunas.
+- `tests/test_grade.py` conta medições pelo `sizeHint` do desenhista da célula, sem cronômetro: uma medição por
+  recarga, controle com `QTableWidget` puro (57.600 medições para 240 células) e recusa `QTableWidget(` solto em `src/`.
+- Lançar item no caixa não mudou (a grade de itens já escapava, `insertRow` deixa o layout pendente): 14 a 30 ms
+  com venda de 30 a 200 itens, igual à main.
+
+O que as lojas também mandaram e não mexi: o backup do fechamento de turno roda na frente da tela (Casa Verde, 9 s,
+`caixa.ir_para_fechamento` → `backup_automatico`) e o "instalar se livre" baixa o pacote na frente da tela (DeliciOz,
+12 s, `atualizacoes.instalar_se_livre` → `cliente.baixar`). E&A 2 e Resenha 011 estão na 1.14.38 com o turno aberto há
+dias: só atualizam na tela de entrada ou pelo "Atualizar o caixa agora" da central. Sem retrato na nuvem: Belo Grill
+desde 30/11, E&A da 1.14.29 desde 26/11, Império desde 20/11 (não existe aviso de loja sumida).
+
 # Handoff de 04/12/2026: alarme falso de "caixa caído" (branch `alarme-caixa-caido-ocioso`)
 
 O e-mail "caixa(s) caído(s)" tocava com o caixa ligado e só parado: 16 alertas de 29/11 a 04/12, 11 da Resenha 011.
@@ -29,7 +62,8 @@ Medido com 20 mil produtos num banco em disco (offscreen, máquina rápida; comp
 - `_reprecificar_balcao` lia o retrato de preço de cada item duas vezes a cada lançamento, validando datas com
   `strptime`: agora uma leitura por item e a validação fica em memória (`_instante_valido`).
 - `caixa._estilo_painel_cartoes` não reaplica estilo igual; cabeçalho da grade do estoque mede 60 linhas.
-- Testes em `tests/test_loja_grande.py`. **Está na main sem versão nova**: entra no próximo instalador.
+- Testes em `tests/test_loja_grande.py`. Saiu na 1.14.50. A tabela mede **abrir** a tela; recarregar com ela aberta
+  é o handoff de 04/12 (`grade-rapida`).
 
 O que ainda pesa (não mexi): `tema._rolar_conteudo` ao abrir janelas grandes (~250 ms), `estoque._painel` roda duas
 vezes por abertura (resumo e lista), `caixa.recarregar` refaz a grade inteira a cada item (~10 ms com 30 itens),
