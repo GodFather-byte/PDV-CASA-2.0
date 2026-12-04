@@ -123,7 +123,9 @@ class TesteCentralMelhorias(BaseNuvem):
 
     # ---------------------------------------------------------------- alertas
     def test_alerta_de_caixa_caido_com_turno_aberto_sai_uma_vez(self):
+        import time
         from backend import alertas_fornecedor
+        from backend.memoria_nuvem import memoria
         from backend.erros_caixa import ErroCaixa
         from backend.painel import PainelCaixa
         agora = datetime(2026, 11, 29, 22, 0, 0)
@@ -140,7 +142,9 @@ class TesteCentralMelhorias(BaseNuvem):
             db.add(ErroCaixa(chave_loja="ADEGA-1", assinatura="b" * 20, nivel="warning", modulo="rede",
                              mensagem="Lento", criado_em="2026-11-29 21:00:00", atualizado_em="2026-11-29 21:30:00"))
             db.commit()
-            with patch.object(alertas_fornecedor, "_inicio", 0.0):   # fora da carência do deploy, ninguém sondando
+            memoria.zerar()                                # outro teste pode ter deixado ADEGA-1 sondando
+            self.addCleanup(memoria.zerar)
+            with patch.object(alertas_fornecedor, "_inicio", time.monotonic() - 3600):   # fora da carência do deploy
                 r = alertas_fornecedor.varrer(db, agora)
             self.assertEqual(r["enviados"], 2)
             corpo = self.emails[-1][2]
