@@ -5,12 +5,13 @@ existente, o menu chama `exigir_acesso()`, que reconsulta o operador e recorta a
 """
 from PySide6.QtGui import QColor, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
-    QAbstractItemView, QDialog, QHBoxLayout, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout,
+    QAbstractItemView, QDialog, QHBoxLayout, QPushButton, QTableWidgetItem, QVBoxLayout,
 )
 
 from src.controllers.alertas_controller import CATEGORIAS, ROTULO_NIVEL, AlertasController
 from src.core.erros import ErroPermissao
 from src.ui_qt.tema import texto
+from src.ui_qt.grade import Grade
 
 ROTULO_SECAO = {"estoque": "estoque (Relatórios de estoque)", "operacao": "operação (Relatórios informativos)"}
 CORES_NIVEL = {"critico": ("#6d343d", "#fff2ef"), "aviso": ("#f0cd87", "#382700"),
@@ -33,7 +34,7 @@ class JanelaAlertas(QDialog):
         layout.addLayout(cabecalho)
         self.secoes_texto = texto("", "suave")
         layout.addWidget(self.secoes_texto)
-        self.grade = QTableWidget(0, 4)
+        self.grade = Grade(0, 4)
         self.grade.setHorizontalHeaderLabels(("Nível", "Área", "Alerta", "Detalhe"))
         self.grade.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.grade.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)

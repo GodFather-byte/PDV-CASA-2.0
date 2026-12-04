@@ -17,6 +17,7 @@ from src.controllers.comissao_controller import LIMITE_CONFIRMAR_CENT
 from src.core import formatacao as fmt
 from src.core.erros import ErroNegocio
 from src.controllers.comissao_controller import entregar_via
+from src.ui_qt.grade import Grade
 
 
 
@@ -505,7 +506,7 @@ class DialogoAcerto(QDialog):
 def _tabela(colunas: list[str], elastica: int = 1) -> QTableWidget:
     """As colunas ficam do tamanho do que mostram (título e dados inteiros); a `elastica` ocupa o que sobra. Antes
     todas tinham a largura padrão e a elástica ficava com um resto que cortava o nome e a data."""
-    t = QTableWidget(0, len(colunas))
+    t = Grade(0, len(colunas))
     t.setHorizontalHeaderLabels(colunas)
     t.setEditTriggers(QAbstractItemView.NoEditTriggers)
     t.setSelectionBehavior(QAbstractItemView.SelectRows)

@@ -3,13 +3,14 @@ from __future__ import annotations
 
 from PySide6.QtWidgets import (
     QAbstractItemView, QComboBox, QDialog, QFormLayout, QHBoxLayout, QHeaderView,
-    QLineEdit, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout,
+    QLineEdit, QPushButton, QTableWidgetItem, QVBoxLayout,
 )
 
 from src.controllers.retornaveis_controller import AVISO, TIPOS, RetornaveisController
 from src.core import formatacao as fmt
 from src.core.erros import ErroNegocio, ErroPermissao
 from src.ui_qt.tema import texto
+from src.ui_qt.grade import Grade
 
 
 class JanelaRetornaveis(QDialog):
@@ -67,7 +68,7 @@ class JanelaRetornaveis(QDialog):
 
     @staticmethod
     def _tabela(cabecalhos):
-        tabela = QTableWidget(0, len(cabecalhos))
+        tabela = Grade(0, len(cabecalhos))
         tabela.setHorizontalHeaderLabels(cabecalhos)
         tabela.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         tabela.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)

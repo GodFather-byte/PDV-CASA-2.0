@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 from PySide6.QtWidgets import (
-    QAbstractItemView, QDialog, QHBoxLayout, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout,
+    QAbstractItemView, QDialog, QHBoxLayout, QMessageBox, QPushButton, QTableWidgetItem, QVBoxLayout,
 )
 
 from src.core import formatacao as fmt
 from src.core.erros import ErroNegocio
 from src.sync import backup_nuvem
 from src.ui_qt.tema import texto
+from src.ui_qt.grade import Grade
 
 
 class JanelaBackupNuvem(QDialog):
@@ -28,7 +29,7 @@ class JanelaBackupNuvem(QDialog):
             "suave"))
         nivel, situacao = backup_nuvem.situacao(ctx.banco)
         layout.addWidget(texto(situacao, "aviso" if nivel != "ok" else "suave"))
-        self.tabela = QTableWidget(0, 3)
+        self.tabela = Grade(0, 3)
         self.tabela.setHorizontalHeaderLabels(["Backup de", "Tamanho", "Versão"])
         self.tabela.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.tabela.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)

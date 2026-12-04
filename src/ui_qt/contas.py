@@ -10,13 +10,14 @@ from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QDialog, QFormLayout, QFrame,
     QGridLayout, QHBoxLayout, QHeaderView, QInputDialog, QLineEdit,
-    QMessageBox, QPushButton, QSpinBox, QTableWidget, QTableWidgetItem,
+    QMessageBox, QPushButton, QSpinBox, QTableWidgetItem,
     QVBoxLayout,
 )
 
 from src.core import formatacao as fmt
 from src.core.erros import ErroNegocio, ErroPermissao
 from src.ui_qt.tema import texto
+from src.ui_qt.grade import Grade
 
 
 class JanelaContas(QDialog):
@@ -118,7 +119,7 @@ class JanelaContas(QDialog):
             "Vencimento", "Entrada", "Quitação", "Descrição", "Plano / Sub plano",
             "Tipo financeiro", "Valor", "Documento", "Previsão", "Parcela", "Situação",
         ]
-        self.grade = QTableWidget(0, len(cabecalhos))
+        self.grade = Grade(0, len(cabecalhos))
         self.grade.setHorizontalHeaderLabels(cabecalhos)
         self.grade.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.grade.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)

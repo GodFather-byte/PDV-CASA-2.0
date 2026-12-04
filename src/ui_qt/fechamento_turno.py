@@ -10,10 +10,11 @@ from typing import Callable
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QAbstractItemView, QDialog, QFrame, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QPushButton,
-                               QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+                               QTableWidgetItem, QVBoxLayout, QWidget)
 
 from src.controllers import conferencia_turno
 from src.core import formatacao as fmt
+from src.ui_qt.grade import Grade
 
 # Linhas do fechamento de módulos opcionais: zeradas e com o módulo desligado (boate), não aparecem.
 _LINHAS_OPCIONAIS = {"entregas_pendentes": "usar_delivery", "venda_caderneta": "usar_caderneta",
@@ -59,7 +60,7 @@ class DialogoMaquininha(QDialog):
         grade.addWidget(total, fim + 1, 2)
         grade.setColumnStretch(0, 1)
         raiz.addLayout(grade)
-        self.tabela = QTableWidget(0, 4)
+        self.tabela = Grade(0, 4)
         self.tabela.setHorizontalHeaderLabels(["Forma", "Hora", "Cupom / posição", "Valor (R$)"])
         self.tabela.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.tabela.setSelectionMode(QAbstractItemView.NoSelection)

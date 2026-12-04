@@ -22,6 +22,7 @@ from src.core import formatacao as fmt
 from src.core.erros import ErroNegocio, ErroPermissao, ErroValidacao
 from src.ui_qt import tema
 from src.ui_qt.tema import texto
+from src.ui_qt.grade import Grade
 
 DIAS_SEMANA = ("seg", "ter", "qua", "qui", "sex", "sáb", "dom")
 
@@ -70,7 +71,7 @@ def _campo_data(iso=None) -> QDateEdit:
 
 
 def _tabela(cabecalhos, elastica: int | None = None) -> QTableWidget:
-    t = QTableWidget(0, len(cabecalhos))
+    t = Grade(0, len(cabecalhos))
     t.setHorizontalHeaderLabels(cabecalhos)
     t.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
     t.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -762,7 +763,7 @@ class JanelaHotel(QDialog):
         layout.addLayout(barra)
         self.inicio_mapa = fmt.agora_dt().date() - timedelta(days=1)
         self.dias_mapa = 14
-        self.grade_mapa = QTableWidget(0, self.dias_mapa)
+        self.grade_mapa = Grade(0, self.dias_mapa)
         self.grade_mapa.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.grade_mapa.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.grade_mapa.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)

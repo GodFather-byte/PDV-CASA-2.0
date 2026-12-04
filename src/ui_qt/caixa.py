@@ -27,7 +27,6 @@ from PySide6.QtGui import QColor, QFont, QKeySequence, QPainter, QPixmap, QShort
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QDialog, QFormLayout, QFrame, QGridLayout, QHBoxLayout,
                                QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow,
                                QMenu, QMessageBox, QPlainTextEdit, QPushButton, QSizePolicy, QSpinBox, QStackedWidget,
-                               QTableWidget,
                                QTableWidgetItem, QVBoxLayout, QWidget)
 
 from src.database import rede
@@ -47,6 +46,7 @@ from src.ui_qt import comissao
 from src.ui_qt.foto_produto import QuadroFoto
 from src.ui_qt.painel_mesas import CORES as CORES_MESAS, PainelMesas
 from src.ui_qt.relogio import RelogioCaixa
+from src.ui_qt.grade import Grade
 
 PAGINA_SEM_OPERADOR, PAGINA_ABERTURA, PAGINA_VENDA = range(3)
 TENTATIVAS_SUPERVISOR = 3
@@ -587,7 +587,7 @@ class JanelaCaixa(QMainWindow):
         self.lista_produtos.itemActivated.connect(lambda _item: self.lancar_item())
         self.lista_produtos.hide()
         self.lista_produtos.installEventFilter(self)     # digitar na lista volta para o campo da busca
-        self.tabela = QTableWidget(0, 6)
+        self.tabela = Grade(0, 6)
         self.tabela.setObjectName("itens")
         self.tabela.setAccessibleName("Itens da venda")
         self.tabela.setHorizontalHeaderLabels(["Código", "Produto", "Un.", "Preço", "Qtd.", "Total"])

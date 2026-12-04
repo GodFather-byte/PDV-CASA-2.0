@@ -18,6 +18,7 @@ from src.core import edicao
 from src.core.erros import ErroNegocio, ErroPermissao
 from src.database import rede
 from src.ui_qt.tema import texto
+from src.ui_qt.grade import Grade
 
 
 class JanelaCaixasDaLoja(QDialog):
@@ -65,7 +66,7 @@ class JanelaCaixasDaLoja(QDialog):
         self.estado_wifi.setTextInteractionFlags(Qt.TextSelectableByMouse)
         layout.addWidget(self.estado_wifi)
         layout.addWidget(texto("Caixas adicionais"))
-        self.tabela = QTableWidget(0, 4)
+        self.tabela = Grade(0, 4)
         self.tabela.setHorizontalHeaderLabels(["Caixa", "Computador", "Situação", "Ligado desde"])
         self.tabela.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.tabela.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)

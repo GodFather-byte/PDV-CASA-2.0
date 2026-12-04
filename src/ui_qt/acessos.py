@@ -2,11 +2,12 @@
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView, QComboBox, QDialog, QHBoxLayout, QMessageBox,
-    QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout,
+    QPushButton, QTableWidgetItem, QVBoxLayout,
 )
 
 from src.core.erros import ErroNegocio, ErroPermissao
 from src.ui_qt.tema import texto
+from src.ui_qt.grade import Grade
 
 
 class JanelaAcessos(QDialog):
@@ -25,7 +26,7 @@ class JanelaAcessos(QDialog):
         layout.addWidget(texto(
             "Com o módulo Quartos ligado, a operação dos quartos fica disponível nos níveis 0 a 4 em qualquer turno. "
             "A alteração das configurações continua restrita.", "suave"))
-        self.grade = QTableWidget(0, 3)
+        self.grade = Grade(0, 3)
         self.grade.setHorizontalHeaderLabels(("Grupo", "Módulo", "Nível mínimo"))
         self.grade.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.grade.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)

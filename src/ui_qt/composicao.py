@@ -3,7 +3,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView, QComboBox, QDialog, QFormLayout, QHBoxLayout,
-    QHeaderView, QLineEdit, QMessageBox, QPushButton, QTableWidget,
+    QHeaderView, QLineEdit, QMessageBox, QPushButton,
     QTableWidgetItem, QVBoxLayout,
 )
 
@@ -11,6 +11,7 @@ from src.controllers.config_controller import modulos_desligados
 from src.core import formatacao as fmt
 from src.core.erros import ErroNegocio, ErroPermissao
 from src.ui_qt.tema import texto
+from src.ui_qt.grade import Grade
 
 
 class JanelaComposicao(QDialog):
@@ -71,7 +72,7 @@ class JanelaComposicao(QDialog):
         acoes.addWidget(self.custo, 1)
         layout.addLayout(acoes)
 
-        self.grade = QTableWidget(0, 5)
+        self.grade = Grade(0, 5)
         self.grade.setHorizontalHeaderLabels(
             ["Código", "Insumo", "Unidade", "Quantidade", "Custo"])
         self.grade.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)

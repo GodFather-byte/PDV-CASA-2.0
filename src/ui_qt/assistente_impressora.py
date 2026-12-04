@@ -7,7 +7,7 @@ import sys
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView, QComboBox, QDialog, QHBoxLayout, QLabel, QMessageBox, QPushButton,
-    QPlainTextEdit, QTableWidget, QTableWidgetItem, QVBoxLayout,
+    QPlainTextEdit, QTableWidgetItem, QVBoxLayout,
 )
 
 from src.controllers import impressao_assistente as assistente
@@ -15,6 +15,7 @@ from src.core.erros import ErroPermissao
 from src.hardware import impressoras_so, perfis_impressora
 from src.ui_qt import tema
 from src.ui_qt.tema import texto
+from src.ui_qt.grade import Grade
 
 
 class JanelaAssistenteImpressora(QDialog):
@@ -39,7 +40,7 @@ class JanelaAssistenteImpressora(QDialog):
             "não estão disponíveis nesta janela. Use o driver do fabricante nas configurações do Windows.",
             "aviso"))
 
-        self.grade = QTableWidget(0, 4)
+        self.grade = Grade(0, 4)
         self.grade.setHorizontalHeaderLabels(("Impressora", "Porta e driver", "Situação", "Na fila"))
         self.grade.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.grade.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)

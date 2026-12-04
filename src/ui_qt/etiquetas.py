@@ -9,7 +9,7 @@ from pathlib import Path
 
 from PySide6.QtWidgets import (
     QAbstractItemView, QComboBox, QDialog, QFileDialog, QHBoxLayout, QMessageBox, QPushButton,
-    QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout,
+    QSpinBox, QTableWidgetItem, QVBoxLayout,
 )
 
 from src.controllers.etiqueta_controller import MAX_COPIAS_ITEM, MODELOS, TEMPERATURAS, EtiquetaController
@@ -17,6 +17,7 @@ from src.core import edicao, formatacao as fmt
 from src.core.erros import ErroNegocio, ErroPermissao
 from src.ui_qt.tema import texto
 from src.ui_qt.visualizador import JanelaVisualizador
+from src.ui_qt.grade import Grade
 
 MODULO = "lanc_estoque"
 
@@ -35,7 +36,7 @@ class JanelaEtiquetas(QDialog):
         layout = QVBoxLayout(self)
         layout.addWidget(texto("Selecione os produtos (Ctrl/Shift para vários).", "suave"))
         precos = {r["id"]: r["preco_cent"] for r in ctx.banco.todos("SELECT id, preco_cent FROM produtos")}
-        self.grade = QTableWidget(len(self.produtos), 3)
+        self.grade = Grade(len(self.produtos), 3)
         self.grade.setHorizontalHeaderLabels(["Código", "Produto", "Preço cadastro"])
         self.grade.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.grade.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)

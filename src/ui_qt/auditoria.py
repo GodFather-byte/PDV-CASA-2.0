@@ -4,11 +4,12 @@ import json
 from PySide6.QtWidgets import (
     QAbstractItemView, QComboBox, QDialog, QFormLayout, QHBoxLayout,
     QHeaderView, QLineEdit, QPlainTextEdit, QPushButton, QSplitter,
-    QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from src.core.erros import ErroNegocio
 from src.ui_qt.tema import texto
+from src.ui_qt.grade import Grade
 
 
 ACOES = (
@@ -57,7 +58,7 @@ class JanelaAuditoria(QDialog):
         aplicar.clicked.connect(self.filtrar)
         filtros.addWidget(aplicar)
         layout.addLayout(filtros)
-        self.grade = QTableWidget(0, 7)
+        self.grade = Grade(0, 7)
         self.grade.setHorizontalHeaderLabels(
             ["Evento", "Quando", "Operador (ID)", "Origem", "Entidade", "Registro", "Ação"])
         self.grade.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)

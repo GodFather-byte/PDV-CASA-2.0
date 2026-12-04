@@ -76,7 +76,7 @@ MODULOS = [
     "src.controllers.foto_produto_controller", "src.ui_qt.foto_produto", "src.core.codigo_instalacao",
     "src.core.endereco_nuvem", "src.core.vigia_travamento",
     "src.sync.instalacao_nuvem",
-    "src.ui_qt.app", "src.ui_qt.tema", "src.ui_qt.sinais", "src.ui_qt.login", "src.ui_qt.cadastros", "src.ui_qt.caixa", "src.ui_qt.auditoria",
+    "src.ui_qt.app", "src.ui_qt.tema", "src.ui_qt.grade", "src.ui_qt.sinais", "src.ui_qt.login", "src.ui_qt.cadastros", "src.ui_qt.caixa", "src.ui_qt.auditoria",
     "src.ui_qt.comissao", "src.ui_qt.assistente_impressora", "src.ui_qt.composicao",
     "src.ui_qt.configuracoes", "src.ui_qt.estoque", "src.ui_qt.fila_impressao", "src.ui_qt.notas_fiscais", "src.ui_qt.pix",
     "src.ui_qt.importar_produtos", "src.ui_qt.catalogo", "src.ui_qt.relatorio_vendas", "src.ui_qt.relatorios",
