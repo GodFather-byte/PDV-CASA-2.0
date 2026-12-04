@@ -13,6 +13,14 @@ A varredura não acorda o Neon sozinha (antes ela rodava a cada 10 min o dia tod
 Ela vai "de carona": só roda quando este processo acabou de usar o banco (um caixa mandou vendas, o painel abriu).
 Para não perder a queda da única loja aberta, há um vigia só de memória: quando uma loja que sondava a nuvem
 (GET /v1/sync/pedido a cada 25 s) fica calada MINUTOS_CAIDO, a varredura roda uma vez por conta própria.
+
+Caixa parado não é caixa caído. Com o turno aberto e sem venda há 15 min, o caixa fica ocioso e para de mandar o
+retrato de propósito (src/sync/ociosidade.py), para o banco dormir; só a virada do dia (por volta de 06:15) manda
+um retrato. Ele continua sondando a nuvem a cada 25 s, e isso só mexe na memória. Por isso a loja que sondou há
+menos de MINUTOS_SONDAGEM_VIVA não entra como caída: a queda de verdade (luz, internet, programa fechado) também
+cala a sondagem. Depois de um deploy a memória zera; nos primeiros CARENCIA_SEG não se avisa queda nenhuma, para os
+caixas terem tempo de perguntar de novo. Limite: a sondagem é por loja, não por caixa (loja com dois caixas e só um
+caído não é avisada enquanto o outro sondar).
 """
 from __future__ import annotations
 
@@ -35,10 +43,13 @@ HORAS_ERRO = 2
 INTERVALO_SEG = 600
 DIAS_GUARDAR = 60
 JANELA_CARONA_SEG = 60      # o banco foi usado há menos de 1 min: ainda está acordado, a varredura não custa nada
+MINUTOS_SONDAGEM_VIVA = 10  # a loja sondou a nuvem há menos que isso: o caixa está ligado, só ocioso
+CARENCIA_SEG = 5 * 60       # depois de um deploy a memória das sondagens está vazia: espera os caixas perguntarem
 
 _trava = threading.Lock()
 _proxima = 0.0
 _ultima_varredura = 0.0     # relógio monotônico do início da última varredura deste processo
+_inicio = time.monotonic()  # quando este processo subiu (a memória das sondagens começa vazia)
 
 
 class AlertaFornecedor(Base):
@@ -62,16 +73,31 @@ def _ja_avisado(db, chave: str) -> bool:
     return db.get(AlertaFornecedor, chave[:200]) is not None
 
 
-def caixas_caidos(db, agora: datetime) -> list[dict]:
-    """Caixas de lojas ativas cujo último retrato tinha turno aberto e que estão calados há mais de uma hora."""
+def lojas_sondando(agora: float | None = None) -> set[str] | None:
+    """Lojas que sondaram a nuvem há menos de MINUTOS_SONDAGEM_VIVA (caixa ligado). Só memória.
+    None durante a carência depois de um deploy: ainda não dá para saber quem está ligado."""
+    from backend.memoria_nuvem import memoria
+    agora = time.monotonic() if agora is None else agora
+    if agora - _inicio < CARENCIA_SEG:
+        return None
+    return {chave for chave, ultima in memoria.sondagens().items() if agora - ultima < MINUTOS_SONDAGEM_VIVA * 60}
+
+
+def caixas_caidos(db, agora: datetime, sondando: set[str] | None = None) -> list[dict]:
+    """Caixas de lojas ativas cujo último retrato tinha turno aberto, que estão calados há mais de uma hora e cuja
+    loja também parou de sondar a nuvem. `sondando` são as lojas com sondagem recente (padrão: a memória)."""
     from backend.main import Loja
     from backend.painel import PainelCaixa
+    if sondando is None:
+        sondando = lojas_sondando()
+        if sondando is None:
+            return []                                   # carência depois do deploy: não sabe quem está ligado
     nomes = {l.chave_loja: l.nome for l in db.query(Loja).filter_by(ativa=True)}
     limite, velho = _fmt(agora - timedelta(minutes=MINUTOS_CAIDO)), _fmt(agora - timedelta(hours=HORAS_CAIDO_MAX))
     saida = []
     for c in db.query(PainelCaixa).filter(PainelCaixa.recebido_em <= limite, PainelCaixa.recebido_em >= velho):
-        if c.chave_loja not in nomes:
-            continue
+        if c.chave_loja not in nomes or c.chave_loja in sondando:
+            continue                                    # loja inativa, ou caixa ligado e só ocioso (ainda sonda)
         try:
             foto = json.loads(c.dados)
         except (TypeError, ValueError):
