@@ -1,3 +1,17 @@
+# Handoff de 04/12/2026: alarme falso de "caixa caído" (branch `alarme-caixa-caido-ocioso`)
+
+O e-mail "caixa(s) caído(s)" tocava com o caixa ligado e só parado: 16 alertas de 29/11 a 04/12, 11 da Resenha 011.
+Causa: o cliente fica ocioso de propósito (turno aberto, sem venda há 15 min, `src/sync/ociosidade.py`) e não manda
+retrato; só a virada do dia (~06:15) manda um. A nuvem (`backend/alertas_fornecedor.py`) chamava de queda qualquer
+turno aberto sem retrato há 60 min, e cada retrato novo (06:15) gerava outro alerta (~07:20 todo dia).
+
+- `caixas_caidos` agora pula a loja que sondou `GET /v1/sync/pedido` há menos de `MINUTOS_SONDAGEM_VIVA` (10 min).
+  A sondagem é só memória (`memoria.sondagens()`), não acorda o banco. Queda de verdade cala a sondagem e avisa.
+- Carência de `CARENCIA_SEG` (5 min) depois de subir o processo: a memória começa vazia, não avisa queda nenhuma.
+- Limite: a sondagem é por loja. Loja com dois caixas e só um caído não é avisada enquanto o outro sondar.
+- Testes em `tests/test_central_melhorias.py` (ocioso que sonda não avisa, sem sondar avisa, carência).
+- Só nuvem: não precisa de instalador novo, entra no próximo deploy do Render.
+
 # Handoff de 03/12/2026: caixa rápido em loja grande (branch `caixa-rapido-loja-grande`)
 
 O dono quer o caixa "sem engasgo até em computador antigo", pensando em loja de variedades com milhares de produtos.

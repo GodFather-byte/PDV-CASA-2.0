@@ -123,7 +123,9 @@ class TesteCentralMelhorias(BaseNuvem):
 
     # ---------------------------------------------------------------- alertas
     def test_alerta_de_caixa_caido_com_turno_aberto_sai_uma_vez(self):
+        import time
         from backend import alertas_fornecedor
+        from backend.memoria_nuvem import memoria
         from backend.erros_caixa import ErroCaixa
         from backend.painel import PainelCaixa
         agora = datetime(2026, 11, 29, 22, 0, 0)
@@ -140,7 +142,10 @@ class TesteCentralMelhorias(BaseNuvem):
             db.add(ErroCaixa(chave_loja="ADEGA-1", assinatura="b" * 20, nivel="warning", modulo="rede",
                              mensagem="Lento", criado_em="2026-11-29 21:00:00", atualizado_em="2026-11-29 21:30:00"))
             db.commit()
-            r = alertas_fornecedor.varrer(db, agora)
+            memoria.zerar()                                # outro teste pode ter deixado ADEGA-1 sondando
+            self.addCleanup(memoria.zerar)
+            with patch.object(alertas_fornecedor, "_inicio", time.monotonic() - 3600):   # fora da carência do deploy
+                r = alertas_fornecedor.varrer(db, agora)
             self.assertEqual(r["enviados"], 2)
             corpo = self.emails[-1][2]
             self.assertIn("ADEGA-1", corpo)
@@ -151,6 +156,56 @@ class TesteCentralMelhorias(BaseNuvem):
             quantos = len(self.emails)
             self.assertEqual(alertas_fornecedor.varrer(db, agora + timedelta(minutes=10))["enviados"], 0)
             self.assertEqual(len(self.emails), quantos)
+
+    def _retrato_parado(self, db, loja="ADEGA-1"):
+        from backend.painel import PainelCaixa
+        db.add(PainelCaixa(chave_loja=loja, terminal_id="t1", terminal=1, recebido_em="2026-12-04 06:15:09",
+                           dados=json.dumps({"caixa": {"operador": "ADM"}})))   # turno aberto, sem venda desde ontem
+        db.commit()
+
+    def test_caixa_ocioso_que_ainda_sonda_nao_e_caido(self):
+        """Caixa ligado e parado (sem venda) não manda retrato, mas sonda a nuvem: não é queda."""
+        import time
+        from backend import alertas_fornecedor
+        from backend.memoria_nuvem import memoria
+        memoria.zerar()
+        self.addCleanup(memoria.zerar)
+        memoria.lembrar_token("token-adega", "ADEGA-1")
+        memoria.consultar_loja("token-adega")                              # o caixa sondou agora há pouco
+        with nuvem.SessionLocal() as db, patch.object(alertas_fornecedor, "_inicio", time.monotonic() - 3600):
+            self._retrato_parado(db)
+            r = alertas_fornecedor.varrer(db, datetime(2026, 12, 4, 7, 21, 0))
+        self.assertEqual(r["enviados"], 0)
+        self.assertEqual(self.emails, [])
+
+    def test_caixa_que_parou_de_sondar_e_caido(self):
+        """Luz, internet ou programa fechado: a sondagem também cala, e aí avisa."""
+        import time
+        from backend import alertas_fornecedor
+        from backend.memoria_nuvem import memoria
+        memoria.zerar()
+        self.addCleanup(memoria.zerar)
+        memoria.lembrar_token("token-adega", "ADEGA-1")
+        memoria.consultar_loja("token-adega")
+        memoria._sondagens["ADEGA-1"] = time.monotonic() - (alertas_fornecedor.MINUTOS_SONDAGEM_VIVA + 1) * 60
+        with nuvem.SessionLocal() as db, patch.object(alertas_fornecedor, "_inicio", time.monotonic() - 3600):
+            self._retrato_parado(db)
+            r = alertas_fornecedor.varrer(db, datetime(2026, 12, 4, 7, 21, 0))
+        self.assertEqual(r["enviados"], 1)
+        self.assertIn("ADEGA-1", self.emails[-1][2])
+
+    def test_logo_depois_do_deploy_nao_avisa_queda(self):
+        """A memória das sondagens começa vazia: nos primeiros minutos não dá para saber quem está ligado."""
+        import time
+        from backend import alertas_fornecedor
+        from backend.memoria_nuvem import memoria
+        memoria.zerar()
+        self.addCleanup(memoria.zerar)
+        with patch.object(alertas_fornecedor, "_inicio", time.monotonic()):
+            self.assertIsNone(alertas_fornecedor.lojas_sondando())
+            with nuvem.SessionLocal() as db:
+                self._retrato_parado(db)
+                self.assertEqual(alertas_fornecedor.caixas_caidos(db, datetime(2026, 12, 4, 7, 21, 0)), [])
 
     def test_alerta_sem_destino_nao_envia(self):
         from backend import alertas_fornecedor

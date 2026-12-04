@@ -142,6 +142,11 @@ class MemoriaNuvem:
         with self._trava:
             return self._sondagens.get(chave)
 
+    def sondagens(self) -> dict[str, float]:
+        """Cópia de chave da loja -> última sondagem (relógio monotônico) desde que o processo subiu. Só memória."""
+        with self._trava:
+            return dict(self._sondagens)
+
     def lojas_caladas(self, silencio_seg: float, agora: float | None = None) -> dict[str, float]:
         """Lojas que sondavam e pararam há pelo menos `silencio_seg` (e menos de um dia): chave -> última sondagem.
         Só memória: depois de um deploy fica vazio até os caixas perguntarem de novo."""
