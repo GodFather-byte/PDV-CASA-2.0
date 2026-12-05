@@ -1,3 +1,24 @@
+# Handoff de 05/12/2026: PDF de relatório sem acento e texto em colunas desalinhado (branch `pdf-acentos`)
+
+Dois defeitos achados gravando o tutorial em vídeo da adega (fechamento do caixa e relatórios) com a tela real:
+
+- **PDF sem letra acentuada** (`src/core/relatorio.py`, `para_pdf`): a fonte Courier ia sem `/Encoding` e a tabela
+  própria dela não tem acento: "Período" saía "Perodo" em qualquer leitor. Agora a fonte declara `/WinAnsiEncoding` e
+  o texto vai em cp1252 (o que não couber vira `?`). Teste: `test_pdf_mostra_letra_acentuada` em
+  `tests/test_custo_lucro.py`.
+- **Prévia de texto e cupom na tela com letra proporcional** (`src/ui_qt/visualizador.py`, `Documento` em
+  `src/ui_qt/caixa.py`): os dois pediam letra de largura fixa com `setFont`, mas a folha do tema define a família no
+  `QWidget` e isso vence o `setFont`: saía em Segoe UI, com as colunas tortas. Agora o campo se chama `colunas` e a
+  regra `QPlainTextEdit#colunas` de `tema.py` dá Consolas. O `Documento` também deixou de quebrar linha e alarga a
+  janela até a linha mais larga (cupom de 64 colunas não cabia nos 460 px). Testes em `tests/test_qt_visualizador.py`
+  (com a folha do tema ligada; sem a regra, falham).
+- Mesma causa, não mexi: `comissao.py` pede Georgia 24 e outros tamanhos por `setFont` e sai tudo em Segoe UI 13 px
+  (só o negrito pega). Quem quiser letra ou tamanho próprio tem de pedir pela folha de estilo.
+- Para o manual: o "Mais relatórios" do gerente (nível 3) não lista os relatórios de lucro, só o do ADM.
+
+Não precisa de versão só por isso: entra na próxima. O vídeo foi feito fora do repositório (projeto OpenFilm em
+`/tmp`, loja de demonstração "ADEGA MODELO"); nada dele está versionado.
+
 # Handoff de 04/12/2026: tela travava ao recarregar a grade (branch `grade-rapida`)
 
 As lojas mandaram pela vigia (`erros_caixa`): DeliciOz 11 s parado ao salvar um produto (02/12) e E&A 2 93 s no mesmo

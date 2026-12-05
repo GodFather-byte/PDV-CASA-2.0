@@ -100,6 +100,9 @@ QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QDateEdit {
 QLineEdit:hover, QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover, QDateEdit:hover { border-color: $destaque; }
 QLineEdit:disabled, QComboBox:disabled { color: $inativo; background: $fundo_inativo; }
 QPlainTextEdit, QTextEdit, QListWidget { background: $campo; border: 1px solid $borda; border-radius: 8px; }
+/* Cupom, fechamento e relatório em texto são montados em colunas e só alinham com letra de largura fixa. A família
+   definida no QWidget, no alto desta folha, vence o setFont do campo: a exceção tem de estar aqui, pelo nome do campo. */
+QPlainTextEdit#colunas { font-family: 'Consolas', 'Cascadia Mono', 'Courier New', monospace; }
 QComboBox QAbstractItemView { background: $painel; border: 1px solid $borda_forte; selection-color: $texto_selecao;
                               selection-background-color: $selecao; outline: 0; padding: 4px; }
 QTableWidget, QTableView { background: $campo; alternate-background-color: $linha_par; border: 1px solid $borda;

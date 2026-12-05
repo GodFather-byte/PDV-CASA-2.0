@@ -92,3 +92,16 @@ class TestePdfMinimo(unittest.TestCase):
         rel = Relatorio("Vazio", [Coluna("A", 8)])
         rel.add("ok")
         self.assertTrue(para_pdf(rel).startswith(b"%PDF"))
+
+    def test_pdf_mostra_letra_acentuada(self):
+        """A fonte declara WinAnsi e o texto vai na mesma codificação: sem isso o leitor de PDF some com o acento
+        ("Período" virava "Perodo", "às" virava "s")."""
+        rel = Relatorio("Fechamentos do caixa", [Coluna("Operação", 30)])
+        rel.criterios.append("Período: 29/11/2026 a 05/12/2026 (o dia vira às 06:00)")
+        rel.add("PORÇÃO DE AÇAÍ • ÁGUA")
+        pdf = para_pdf(rel)
+        self.assertIn(b"/BaseFont /Courier /Encoding /WinAnsiEncoding", pdf)
+        self.assertIn("Período".encode("cp1252"), pdf)
+        self.assertIn("às 06:00".encode("cp1252"), pdf)
+        self.assertIn("PORÇÃO DE AÇAÍ • ÁGUA".encode("cp1252"), pdf)       # a bolinha existe em WinAnsi, não em latin-1
+        self.assertNotIn(b"?", pdf.split(b"stream\n", 1)[1].split(b"\nendstream", 1)[0])
