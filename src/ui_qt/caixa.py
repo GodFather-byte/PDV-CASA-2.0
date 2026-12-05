@@ -23,7 +23,7 @@ import sys
 from string import Template
 
 from PySide6.QtCore import QEvent, QPoint, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QKeySequence, QPainter, QPixmap, QShortcut
+from PySide6.QtGui import QColor, QKeySequence, QPainter, QPixmap, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QDialog, QFormLayout, QFrame, QGridLayout, QHBoxLayout,
                                QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow,
                                QMenu, QMessageBox, QPlainTextEdit, QPushButton, QSizePolicy, QSpinBox, QStackedWidget,
@@ -236,12 +236,17 @@ class Documento(QDialog):
         caixa = QVBoxLayout(self)
         self.texto = QPlainTextEdit(texto)
         self.texto.setReadOnly(True)
-        self.texto.setFont(QFont("Consolas", 10))
+        self.texto.setObjectName("colunas")  # letra de largura fixa, pelo tema: o cupom é montado em colunas
+        self.texto.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
         caixa.addWidget(self.texto)
         fechar = QPushButton("Fechar")
         fechar.clicked.connect(self.close)
         caixa.addWidget(fechar, alignment=Qt.AlignRight)
-        self.resize(460, 560)
+        # A janela acompanha a linha mais larga: cupom de 64 colunas não cabe em 460 px, e linha quebrada desmonta as colunas.
+        self.texto.ensurePolished()
+        medida = self.texto.fontMetrics()
+        largura = max((medida.horizontalAdvance(linha) for linha in texto.splitlines()), default=0)
+        self.resize(max(460, largura + 80), 560)
 
 
 def _cartao() -> tuple[QFrame, QVBoxLayout]:

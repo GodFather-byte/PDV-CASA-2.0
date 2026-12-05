@@ -104,8 +104,10 @@ def para_pdf(rel: Relatorio) -> bytes:
     linhas = texto.split("\n")
     paginas = [linhas[i:i + 48] for i in range(0, max(len(linhas), 1), 48)]
 
+    # O texto vai em cp1252, que é a codificação WinAnsi declarada na fonte logo abaixo. Sem essa declaração a Courier
+    # usa a tabela própria dela, que não tem letra acentuada: "Período" saía "Perodo" em qualquer leitor de PDF.
     def esc(linha: str) -> str:
-        limpa = linha.encode("latin-1", "replace").decode("latin-1")
+        limpa = linha.encode("cp1252", "replace").decode("cp1252")
         return limpa.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
 
     conteudos = []
@@ -114,7 +116,7 @@ def para_pdf(rel: Relatorio) -> bytes:
         for linha in bloco:
             comandos.append(f"({esc(linha)}) Tj T*")
         comandos.append("ET")
-        conteudos.append("\n".join(comandos).encode("latin-1", "replace"))
+        conteudos.append("\n".join(comandos).encode("cp1252", "replace"))
     n_pag = len(conteudos)
     # objetos: 1 catalog, 2 pages, 3 font, 4.. conteúdos, depois páginas
     ids_fluxo = list(range(4, 4 + n_pag))
@@ -127,7 +129,7 @@ def para_pdf(rel: Relatorio) -> bytes:
     acrescentar(b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n")
     kids = " ".join(f"{i} 0 R" for i in ids_pagina)
     acrescentar(f"2 0 obj\n<< /Type /Pages /Count {n_pag} /Kids [{kids}] >>\nendobj\n".encode())
-    acrescentar(b"3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>\nendobj\n")
+    acrescentar(b"3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>\nendobj\n")
     for i, fluxo in enumerate(conteudos):
         acrescentar(f"{ids_fluxo[i]} 0 obj\n<< /Length {len(fluxo)} >>\nstream\n".encode() + fluxo + b"\nendstream\nendobj\n")
     for i in range(n_pag):

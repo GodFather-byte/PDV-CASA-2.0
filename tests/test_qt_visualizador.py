@@ -6,11 +6,14 @@ from unittest.mock import Mock, mock_open, patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QCoreApplication, QEvent
+from PySide6.QtGui import QFontDatabase, QFontInfo
 from PySide6.QtWidgets import QApplication, QMessageBox, QPlainTextEdit
 
 from src.core.erros import ErroPermissao
 from src.hardware.impressora_termica import ErroImpressao
 from src.controllers.contexto import Contexto
+from src.ui_qt import tema
+from src.ui_qt.caixa import Documento
 from src.ui_qt.visualizador import JanelaVisualizador
 from tests.base import BaseTeste
 
@@ -187,3 +190,56 @@ class TestVisualizadorQt(BaseTeste):
         self.ctx.operador = None
         with self.assertRaises(ErroPermissao):
             JanelaVisualizador(self.ctx, "Título", "Texto", modulo="rel_caixa")
+
+    def com_o_tema(self):
+        """Liga a folha de estilo do programa só neste teste: é ela que define a família de letra de todas as telas."""
+        anterior = self.aplicacao.styleSheet()
+        self.aplicacao.setStyleSheet(tema.ESTILO)
+        self.addCleanup(self.aplicacao.setStyleSheet, anterior)
+
+    def conferir_colunas(self, campo):
+        campo.ensurePolished()
+        pedidas = campo.font().families()
+        self.assertEqual(pedidas[0], "Consolas")
+        self.assertNotIn("Segoe UI", pedidas)
+        # Onde o sistema tem uma letra de largura fixa (Windows, e o Linux dos testes), as colunas alinham de fato.
+        if QFontInfo(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)).fixedPitch():
+            medida = campo.fontMetrics()
+            self.assertEqual(medida.horizontalAdvance("iiii"), medida.horizontalAdvance("WWWW"))
+
+    def test_previa_de_relatorio_usa_letra_de_largura_fixa_com_o_tema(self):
+        # O tema define a família no QWidget e isso vence o setFont do campo: a prévia saía em Segoe UI, com as colunas tortas.
+        self.com_o_tema()
+        janela = JanelaVisualizador(self.ctx, "Relatório", "PRODUTO      QTD\nSKOL LATA    116\n", modulo="rel_caixa")
+        self.addCleanup(janela.deleteLater)
+        self.conferir_colunas(janela.caixa)
+
+    def test_cupom_na_tela_usa_letra_de_largura_fixa_com_o_tema(self):
+        self.com_o_tema()
+        documento = Documento(None, "Cupom", "SKOL LATA 350ML      1 x 4,00      4,00\n")
+        self.addCleanup(documento.close)
+        self.conferir_colunas(documento.texto)
+
+    def test_cupom_de_64_colunas_cabe_inteiro_na_janela(self):
+        # Papel de 80 mm com letra pequena dá 64 colunas: a janela tem de alargar, e linha nenhuma pode quebrar.
+        self.com_o_tema()
+        documento = Documento(None, "Cupom", ("X" * 64 + "\n") * 80)
+        self.addCleanup(documento.close)
+        documento.show()
+        self.aplicacao.processEvents()
+        campo = documento.texto
+        self.assertEqual(campo.lineWrapMode(), QPlainTextEdit.LineWrapMode.NoWrap)
+        self.assertGreaterEqual(campo.viewport().width(), campo.fontMetrics().horizontalAdvance("X" * 64))
+
+    def test_cupom_estreito_mantem_a_janela_de_sempre(self):
+        self.com_o_tema()
+        documento = Documento(None, "Cupom", "X" * 32 + "\n")
+        self.addCleanup(documento.close)
+        self.assertEqual(documento.width(), 460)
+
+    def test_campo_de_texto_comum_segue_com_a_letra_do_programa(self):
+        self.com_o_tema()
+        campo = QPlainTextEdit()
+        self.addCleanup(campo.deleteLater)
+        campo.ensurePolished()
+        self.assertEqual(campo.font().families()[0], "Segoe UI")

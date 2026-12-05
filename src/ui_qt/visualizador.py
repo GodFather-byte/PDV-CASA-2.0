@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import sqlite3
 
-from PySide6.QtGui import QFontDatabase, QKeySequence, QShortcut
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QDialog, QFileDialog, QHBoxLayout, QMessageBox, QPlainTextEdit,
     QPushButton, QVBoxLayout,
@@ -48,7 +48,8 @@ class JanelaVisualizador(QDialog):
         self.caixa = QPlainTextEdit()
         self.caixa.setReadOnly(True)
         self.caixa.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
-        self.caixa.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
+        # A letra de largura fixa vem do tema, pelo nome do campo: setFont aqui não tem efeito (ver "colunas" em tema.py).
+        self.caixa.setObjectName("colunas")
         self.caixa.setPlainText(texto)
         layout.addWidget(self.caixa)
         self.mensagem = rotulo("", "aviso")
