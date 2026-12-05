@@ -450,7 +450,9 @@ class TesteJanela(BaseCaixa):
         self.assertIsNotNone(janela.qr.pixmap())
         self.assertFalse(janela.qr.pixmap().isNull())
         guardado = self.banco.cfg("porteiro_pin_hash")
-        self.assertNotIn(PIN, guardado)
+        # Mesmo caso do teste do PIN acima: o hash é hexadecimal aleatório e pode conter "2468" por acaso.
+        self.assertTrue(guardado.startswith("pbkdf2$"))
+        self.assertNotIn(PIN, guardado.split("$"))
         self.assertTrue(seguranca.conferir(PIN, guardado))
         self.assertEqual(self.banco.cfg("porteiro_ativo"), "S")
 

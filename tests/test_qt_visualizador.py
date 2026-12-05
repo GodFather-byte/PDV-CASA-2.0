@@ -232,8 +232,9 @@ class TestVisualizadorQt(BaseTeste):
         self.assertGreaterEqual(campo.viewport().width(), campo.fontMetrics().horizontalAdvance("X" * 64))
 
     def test_cupom_estreito_mantem_a_janela_de_sempre(self):
+        # Linha curta de propósito: no Windows dos testes não há fonte de verdade e cada letra mede 13 px de largura.
         self.com_o_tema()
-        documento = Documento(None, "Cupom", "X" * 32 + "\n")
+        documento = Documento(None, "Cupom", "TOTAL 10,00\n")
         self.addCleanup(documento.close)
         self.assertEqual(documento.width(), 460)
 
