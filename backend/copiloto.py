@@ -1,6 +1,7 @@
 """Copiloto: a IA que conversa com o dono, o caixa e o fornecedor e mexe na loja pela retaguarda.
 
 - Ele consulta o que a nuvem já tem da loja (espelho da retaguarda, vendas do painel, caixas) e responde em português.
+  As consultas de vendas e do caixa (hora a hora, cupom por cupom, turno, fechamentos) ficam em `copiloto_caixa.py`.
 - Ele não grava nada sozinho: as alterações viram propostas assinadas. A tela mostra cada uma com "Confirmar"; só a
   confirmação vira comando da retaguarda, que o caixa aplica como qualquer outra alteração feita de longe.
 - Fica de fora de propósito o que mexe com dinheiro e fisco no balcão: vender, cancelar, turno, sangria e NFC-e.
@@ -14,9 +15,7 @@ import hashlib
 import hmac
 import json
 import os
-import re
-import unicodedata
-from datetime import date, datetime, timedelta
+from datetime import datetime
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
@@ -26,7 +25,9 @@ from fastapi import APIRouter, Body, Depends, FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
 
+from backend import copiloto_caixa as caixa
 from backend import ia
+from backend.copiloto_caixa import norm as _norm, qtd as _qtd, reais
 from backend.database import get_db
 from src.fiscal import ncm as ncm_sugestoes
 from src.fiscal import ncm_oficial
@@ -37,6 +38,7 @@ CHAVE_CENTRAL = "CENTRAL"
 MAX_MENSAGENS = 24
 MAX_TEXTO = 4000
 MAX_RODADAS = 8
+MAX_RESPOSTA = 4096                    # tokens: vendas hora a hora com os produtos de um dia cheio passam de 2 mil
 MAX_ALTERACOES = 60
 TIPOS_PERMITIDOS = ("cadastro.salvar", "estoque.movimento", "produtos.importar")
 CAMPOS_PRODUTO = {"nome": str, "preco_cent": int, "custo_medio_cent": int, "preco_gelada_cent": int,
@@ -45,32 +47,11 @@ MAX_IMAGENS = 3                        # fotos por mensagem (só a última mensa
 MAX_IMAGEM_BYTES = 1_500_000           # depois de reduzida no caixa/navegador uma foto fica bem abaixo disso
 TIPOS_IMAGEM = ("image/jpeg", "image/png", "image/webp")
 TIPOS_ESTOQUE = ("entrada", "saida", "contagem", "quebra", "descarte")
+PERIODO = ("Datas AAAA-MM-DD, 'hoje' ou 'ontem'; sem datas = hoje (o dia de trabalho da loja); só 'de' = um dia. "
+           "Máximo 62 dias.")
 
 
 # ------------------------------------------------------------------ utilidades
-def _norm(texto) -> str:
-    t = unicodedata.normalize("NFKD", str(texto or "")).encode("ascii", "ignore").decode().lower()
-    return " ".join(re.sub(r"[^a-z0-9]+", " ", t).split())
-
-
-def reais(cent) -> str:
-    try:
-        cent = int(cent or 0)
-    except (TypeError, ValueError):
-        cent = 0
-    sinal = "-" if cent < 0 else ""
-    inteiro, resto = divmod(abs(cent), 100)
-    return f"{sinal}R$ {inteiro:,}".replace(",", ".") + f",{resto:02d}"
-
-
-def _qtd(valor) -> str:
-    try:
-        n = float(valor or 0)
-    except (TypeError, ValueError):
-        n = 0.0
-    return (f"{n:.4f}".rstrip("0").rstrip(".") or "0").replace(".", ",")
-
-
 def _segredo() -> bytes:
     base = os.environ.get("COPILOTO_SEGREDO") or os.environ.get("PDV_API_TOKEN") or "copiloto-sem-segredo"
     return hashlib.sha256(("copiloto:" + base).encode("utf-8")).digest()
@@ -136,40 +117,7 @@ def buscar_produtos(loja: Loja, termo: str = "", filtro: str = "", limite: int =
             "mostrando": min(len(lista), limite)}
 
 
-def _dias(de: str, ate: str) -> list[str]:
-    try:
-        ini = date.fromisoformat(de)
-        fim = date.fromisoformat(ate)
-    except (TypeError, ValueError):
-        raise ValueError("Datas no formato AAAA-MM-DD.") from None
-    if fim < ini:
-        ini, fim = fim, ini
-    if (fim - ini).days > 62:
-        raise ValueError("Consulte no máximo 62 dias por vez.")
-    return [(ini + timedelta(days=n)).isoformat() for n in range((fim - ini).days + 1)]
-
-
-def resumo_vendas(loja: Loja, de: str = "", ate: str = "") -> dict:
-    from backend.painel import _vendas_do_dia, resumo_do_dia
-    hoje = date.today().isoformat()
-    try:
-        dias = _dias(de or hoje, ate or de or hoje)
-    except ValueError as e:
-        return {"erro": str(e)}
-    vendas = []
-    for dia in dias:
-        vendas.extend(_vendas_do_dia(loja.db, loja.chave, dia))
-    r = resumo_do_dia(vendas)
-    v = r["vendas"]
-    return {"periodo": f"{dias[0]} a {dias[-1]}", "vendas_fechadas": v["quantidade"],
-            "faturamento": reais(v["faturamento_cent"]), "ticket_medio": reais(v["ticket_medio_cent"]),
-            "descontos": reais(v["desconto_cent"]), "canceladas": v["canceladas"],
-            "canceladas_valor": reais(v["canceladas_cent"]),
-            "formas_pagamento": [{"forma": f["tipo"], "valor": reais(f["valor_cent"])} for f in r["formas"]],
-            "mais_vendidos": [{"produto": p["nome"], "quantidade": _qtd(p["quantidade"]), "valor": reais(p["valor_cent"])}
-                              for p in r["produtos"]],
-            "aviso": "" if vendas else "Nenhuma venda chegou à nuvem nesse período (o painel do dono precisa estar "
-                                       "ligado no caixa para as vendas subirem)."}
+resumo_vendas = caixa.resumo_vendas
 
 
 def consultar_ncm(termo: str = "", produto: str = "") -> dict:
@@ -186,17 +134,6 @@ def consultar_ncm(termo: str = "", produto: str = "") -> dict:
         resposta["aviso"] = ("Nada achado. A tabela usa os termos oficiais (ex.: refrigerante é 'águas adicionadas de "
                              "açúcar', posição 2202). Tente outras palavras ou os 4 primeiros números.")
     return resposta
-
-
-def situacao_caixas(loja: Loja) -> dict:
-    from backend.painel import _ler_caixas
-    saida = []
-    for linha, dados in _ler_caixas(loja.db, loja.chave):
-        turno = dados.get("caixa") if isinstance(dados.get("caixa"), dict) else None
-        saida.append({"terminal": linha.terminal, "versao": dados.get("versao_programa") or "",
-                      "ultimo_contato": linha.recebido_em, "turno_aberto": bool(turno),
-                      "operador": (turno or {}).get("operador") or ""})
-    return {"caixas": saida} if saida else {"erro": "Nenhum caixa desta loja mandou dados para a nuvem ainda."}
 
 
 def contas_a_pagar(loja: Loja) -> dict:
@@ -369,6 +306,9 @@ def _ferramentas(central: bool) -> list[dict]:
                                  "required": req + (obrig or [])}}
 
     numero_produto = {"type": "integer", "description": "id do produto (de buscar_produtos)."}
+    datas = {"de": {"type": "string"}, "ate": {"type": "string"}}
+    faixa = {"hora_de": {"type": "integer", "description": "Hora inicial, 0 a 23."},
+             "hora_ate": {"type": "integer", "description": "Hora final, 0 a 23, inteira: 23 vai até 23:59."}}
     lista = [
         f("buscar_produtos", "Procura produtos da loja por nome, código ou código de barras, ou por filtro. "
                              "Devolve id, preço, custo e estoque. Use antes de propor qualquer alteração.",
@@ -376,10 +316,43 @@ def _ferramentas(central: bool) -> list[dict]:
            "filtro": {"type": "string", "enum": ["", "estoque_baixo", "sem_estoque", "sem_preco", "abaixo_custo",
                                                  "sem_ncm", "sem_codigo_barras", "sem_foto"]},
            "limite": {"type": "integer"}}),
-        f("resumo_vendas", "Vendas fechadas que chegaram à nuvem num período: faturamento, ticket, formas de "
-                           "pagamento e mais vendidos. Datas AAAA-MM-DD; sem datas = hoje. Máximo 62 dias.",
-          {"de": {"type": "string"}, "ate": {"type": "string"}}),
-        f("situacao_caixas", "Caixas da loja: versão do programa, último contato com a nuvem e turno aberto."),
+        f("resumo_vendas", "Resumo das vendas fechadas num período: faturamento, ticket médio, descontos, canceladas, "
+                           "devoluções, formas de pagamento, operadores, categorias, os 15 mais vendidos e, com mais de "
+                           "um dia, o total de cada dia. " + PERIODO, datas),
+        f("vendas_por_hora", "Vendas hora a hora, com os produtos vendidos em cada hora (quantidade e valor de cada "
+                             "um). Use para 'vendas por hora', 'o que vendeu às 22h', 'qual o horário mais forte' e "
+                             "'em que hora sai mais tal produto'. Com mais de um dia, cada hora soma os dias. "
+                             "hora_de e hora_ate (0 a 23) limitam a faixa; produto filtra pelo nome. " + PERIODO,
+          {**datas, **faixa, "produto": {"type": "string"},
+           "limite_produtos": {"type": "integer", "description": "Produtos por hora. Sem isto, vêm todos os que "
+                                                                 "cabem numa resposta."}}),
+        f("produtos_vendidos", "Tudo o que vendeu no período, produto por produto: quantidade, valor e categoria, "
+                               "mais o total por categoria. É a lista completa (o resumo só traz os 15 primeiros). "
+                               "termo filtra pelo nome; categoria pelo grupo; ordem: valor, quantidade ou nome. "
+                               + PERIODO,
+          {**datas, "termo": {"type": "string"}, "categoria": {"type": "string"},
+           "ordem": {"type": "string", "enum": ["valor", "quantidade", "nome"]},
+           "limite": {"type": "integer", "description": "Produtos na lista (padrão 80, máximo 300)."}}),
+        f("listar_vendas", "Vendas uma a uma (cupom por cupom): hora, operador, onde foi (balcão, comanda, mesa, "
+                           "entrega), total, pagamentos, itens, desconto e, nas canceladas, o motivo e quem cancelou. "
+                           "Filtros: operador, forma de pagamento, situacao, produto, cupom, com_desconto, valor "
+                           "mínimo e faixa de hora. 20 por página, da mais recente para a mais antiga; ordem "
+                           "'maiores' põe as de maior valor primeiro. " + PERIODO,
+          {**datas, **faixa, "operador": {"type": "string"},
+           "forma": {"type": "string", "description": "Forma de pagamento: dinheiro, pix, débito, crédito..."},
+           "situacao": {"type": "string", "enum": ["", "fechada", "cancelada"]}, "produto": {"type": "string"},
+           "cupom": {"type": "integer"}, "com_desconto": {"type": "boolean"},
+           "valor_minimo_cent": {"type": "integer", "description": "Só vendas a partir deste total, em centavos."},
+           "ordem": {"type": "string", "enum": ["recentes", "antigas", "maiores"]}, "pagina": {"type": "integer"}}),
+        f("situacao_caixas", "Cada caixa da loja agora: versão do programa, último contato com a nuvem e o turno "
+                             "aberto (operador, hora da abertura, valor inicial, vendas, recebido por forma de "
+                             "pagamento, sangrias, suprimentos e valor esperado na gaveta)."),
+        f("fechamentos_e_sangrias", "Turnos fechados (operador, abertura e fechamento, valor inicial, contado, "
+                                    "esperado, sobra ou falta, formas conferidas) e sangrias (valor, motivo, hora, "
+                                    "operador) de um período. Sem datas = últimos 7 dias; guarda cerca de 31 dias. "
+                                    "Datas AAAA-MM-DD, 'hoje' ou 'ontem'.", datas),
+        f("comandas_abertas", "Comandas e mesas abertas agora (bares e restaurantes): total, pago, quanto falta "
+                              "pagar, há quanto tempo está aberta e os itens."),
         f("contas_a_pagar", "Contas a pagar em aberto e quem deve na caderneta."),
         f("alteracoes_recentes", "Últimas alterações pedidas pela retaguarda/copiloto e se o caixa já aplicou."),
         f("consultar_ncm", "Procura o NCM (classificação fiscal, 8 números) na tabela oficial que vem no programa. "
@@ -418,17 +391,32 @@ def _ferramentas(central: bool) -> list[dict]:
     return lista
 
 
-def _sistema(nome: str, central: bool, origem: str) -> str:
+def _sistema(nome: str, central: bool, origem: str, dia_da_loja: str = "") -> str:
     hoje = datetime.now().strftime("%Y-%m-%d (%A) %H:%M")
+    dia = dia_da_loja or ("Cada loja tem o seu dia de trabalho, que vira de madrugada: nas ferramentas use 'hoje' e "
+                          "'ontem' e confira o período que elas devolvem.")
     quem = {"caixa": "o operador no caixa da loja", "dono": "o dono da loja pelo celular ou computador",
             "fornecedor": "o fornecedor do sistema (WB Sistemas), dono do WillPDV"}.get(origem, "o usuário")
     escopo = ("Você atende todas as lojas do fornecedor: use listar_lojas para achar a chave e passe 'loja' em cada "
               "ferramenta." if central else f"Você atende só a loja {nome}.")
     return (
         f"Você é o {nome}, o copiloto do WillPDV (sistema de caixa de bares, adegas, restaurantes, hotéis e lojas). "
-        f"Quem fala com você agora é {quem}. {escopo} Agora é {hoje}.\n"
-        "Responda sempre em português do Brasil, curto e direto, como um gerente experiente. Dinheiro em R$ com "
-        "vírgula. Use as ferramentas para consultar dados reais; nunca invente produto, preço, estoque ou venda.\n"
+        f"Quem fala com você agora é {quem}. {escopo} Agora é {hoje}. {dia}\n"
+        "Responda sempre em português do Brasil, direto, como um gerente experiente. Dinheiro em R$ com vírgula. Use "
+        "as ferramentas para consultar dados reais; nunca invente produto, preço, estoque ou venda. Se o dado não "
+        "está em nenhuma ferramenta, diga que a nuvem não guarda isso e que dá para ver no próprio caixa.\n"
+        "Vendas e caixa: responda completo e específico, com os números exatos que a ferramenta devolveu (valores, "
+        "quantidades, horas, cupons, nomes de produto e de operador). Não troque por resumo o que foi pedido em "
+        "detalhe, não arredonde e não deixe linha de fora. Vendas por hora: use vendas_por_hora e escreva um bloco "
+        "por hora, na ordem recebida: a hora, quantas vendas e o total, e embaixo cada produto com a quantidade e o "
+        "valor; feche com o total do período e a hora mais forte. O que vendeu, produto por produto: "
+        "produtos_vendidos. Uma venda, um cupom, um cancelamento ou um desconto: listar_vendas. Dinheiro no caixa, "
+        "turno e operador de agora: situacao_caixas. Fechamento, sobra, falta e sangria: fechamentos_e_sangrias. "
+        "Comandas e mesas abertas: comandas_abertas. Diga sempre o período consultado e, quando a ferramenta "
+        "informar, até que horas a nuvem está em dia. Se a ferramenta avisar que encurtou uma lista, diga o que ficou "
+        "de fora e como pedir. Pergunta simples continua com resposta curta.\n"
+        "Escreva em texto simples: a tela não mostra negrito, título nem tabela. Não use asterisco, cerquilha nem "
+        "barra vertical; ponha um item por linha e uma linha em branco entre os blocos.\n"
         "Para mudar algo (preço, custo, nome, estoque, cadastro novo) use as ferramentas propor_*: elas NÃO gravam, "
         "só preparam. Depois de propor, diga em uma frase o que vai mudar e peça para o usuário tocar em Confirmar no "
         "cartão que aparece na tela. Antes de propor, busque o produto para ter o id certo; se houver mais de um "
@@ -441,13 +429,15 @@ def _sistema(nome: str, central: bool, origem: str) -> str:
         "Fotos: o usuário pode mandar foto de produto, prateleira, nota de compra ou lista escrita. Leia o que der "
         "(nome, marca, volume, código de barras, preço) e use para achar o produto, sugerir o NCM ou preparar um "
         "cadastro. Se a foto estiver ilegível, peça outra. Não descreva pessoas que apareçam na foto.\n"
-        "Você não vende, não cancela venda, não abre nem fecha turno, não faz sangria, não emite nota fiscal e não "
-        "mexe em senhas e permissões: diga que isso é feito no próprio caixa. Os dados da nuvem podem estar alguns "
+        "Vendas, turno, fechamento e sangria você consulta e explica, mas não executa: você não vende, não cancela "
+        "venda, não abre nem fecha turno, não faz sangria, não emite nota fiscal e não mexe em senhas e permissões; "
+        "diga que isso é feito no próprio caixa. Os dados da nuvem podem estar alguns "
         "minutos atrasados em relação ao caixa; as alterações confirmadas chegam ao caixa em segundos se ele estiver "
         "ligado e com internet.")
 
 
-def _executar(db: Session, nome: str, entrada: dict, lojas: dict, propostas: dict, abrir_loja, central: bool) -> dict:
+def _executar(db: Session, nome: str, entrada: dict, lojas: dict, propostas: dict, abrir_loja, central: bool,
+              origem: str = "") -> dict:
     entrada = entrada if isinstance(entrada, dict) else {}
     if nome == "listar_lojas":
         return {"lojas": listar_lojas(db)} if central else {"erro": "Ferramenta desconhecida."}
@@ -463,10 +453,28 @@ def _executar(db: Session, nome: str, entrada: dict, lojas: dict, propostas: dic
         if nome == "buscar_produtos":
             return buscar_produtos(loja, str(entrada.get("termo") or ""), str(entrada.get("filtro") or ""),
                                    entrada.get("limite") or 25)
+        de, ate = str(entrada.get("de") or ""), str(entrada.get("ate") or "")
         if nome == "resumo_vendas":
-            return resumo_vendas(loja, str(entrada.get("de") or ""), str(entrada.get("ate") or ""))
+            return caixa.resumo_vendas(loja, de, ate)
+        if nome == "vendas_por_hora":
+            return caixa.vendas_por_hora(loja, de, ate, entrada.get("hora_de"), entrada.get("hora_ate"),
+                                         str(entrada.get("produto") or ""), entrada.get("limite_produtos"))
+        if nome == "produtos_vendidos":
+            return caixa.produtos_vendidos(loja, de, ate, str(entrada.get("termo") or ""),
+                                           str(entrada.get("categoria") or ""), str(entrada.get("ordem") or ""),
+                                           entrada.get("limite"))
+        if nome == "listar_vendas":
+            return caixa.listar_vendas(
+                loja, de, ate, entrada.get("hora_de"), entrada.get("hora_ate"), str(entrada.get("operador") or ""),
+                str(entrada.get("forma") or ""), str(entrada.get("situacao") or ""), str(entrada.get("produto") or ""),
+                entrada.get("cupom"), bool(entrada.get("com_desconto")), entrada.get("valor_minimo_cent"),
+                str(entrada.get("ordem") or ""), entrada.get("pagina"))
         if nome == "situacao_caixas":
-            return situacao_caixas(loja)
+            return caixa.situacao_caixas(loja, origem)
+        if nome == "fechamentos_e_sangrias":
+            return caixa.fechamentos_e_sangrias(loja, de, ate)
+        if nome == "comandas_abertas":
+            return caixa.comandas_abertas(loja)
         if nome == "contas_a_pagar":
             return contas_a_pagar(loja)
         if nome == "alteracoes_recentes":
@@ -576,13 +584,19 @@ def conversar(db: Session, *, nome: str, origem: str, mensagens, abrir_loja, reg
     historico = _historico(mensagens)
     modelo = os.environ.get("COPILOTO_MODELO") or MODELO_PADRAO
     ferramentas = _ferramentas(central)
-    sistema = _sistema(nome, central, origem)
+    dia_da_loja = ""
+    if not central:
+        try:
+            dia_da_loja = caixa.contexto_do_dia(abrir_loja(None))
+        except HTTPException:
+            dia_da_loja = ""
+    sistema = _sistema(nome, central, origem, dia_da_loja)
     lojas: dict = {}
     propostas: dict = {}
     entrada = saida = 0
     texto = ""
     for _ in range(MAX_RODADAS):
-        dados = _chamar({"model": modelo, "max_tokens": 2048, "system": sistema, "tools": ferramentas,
+        dados = _chamar({"model": modelo, "max_tokens": MAX_RESPOSTA, "system": sistema, "tools": ferramentas,
                          "messages": historico}, abrir)
         uso = dados.get("usage") or {}
         entrada += int(uso.get("input_tokens") or 0) + int(uso.get("cache_read_input_tokens") or 0) \
@@ -591,12 +605,16 @@ def conversar(db: Session, *, nome: str, origem: str, mensagens, abrir_loja, reg
         blocos = [b for b in dados.get("content") or [] if isinstance(b, dict)]
         texto = "\n".join(b.get("text", "") for b in blocos if b.get("type") == "text").strip()
         chamadas = [b for b in blocos if b.get("type") == "tool_use"]
+        if dados.get("stop_reason") == "max_tokens" and texto:
+            # Sem o aviso, a lista acabaria no meio de uma linha e o usuário acharia que aquilo era tudo.
+            texto += ("\n\n(A resposta ficou longa e parou aqui. Peça a continuação, um período menor ou uma parte "
+                      "de cada vez.)")
         if dados.get("stop_reason") != "tool_use" or not chamadas:
             break
         historico.append({"role": "assistant", "content": blocos})
         resultados = []
         for b in chamadas:
-            r = _executar(db, str(b.get("name")), b.get("input"), lojas, propostas, abrir_loja, central)
+            r = _executar(db, str(b.get("name")), b.get("input"), lojas, propostas, abrir_loja, central, origem)
             resultados.append({"type": "tool_result", "tool_use_id": b.get("id"),
                                "content": json.dumps(r, ensure_ascii=False, default=str)[:30000]})
         historico.append({"role": "user", "content": resultados})
