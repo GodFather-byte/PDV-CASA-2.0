@@ -1,3 +1,27 @@
+# Handoff de 05/12/2026: copiloto responde vendas hora a hora e tudo do caixa (branch `copiloto-vendas-por-hora`)
+
+Pedido do dono: a IA dos caixas tem de buscar os produtos vendidos hora a hora e responder tudo do caixa, com detalhe.
+
+- É só nuvem: não precisa de versão nova do caixa. `backend/copiloto_caixa.py` (novo) tem as consultas de vendas e do
+  caixa; o `backend/copiloto.py` registra as ferramentas e conversa. Ferramentas novas: `vendas_por_hora` (cada hora
+  com as vendas e os produtos; filtra por produto e faixa de hora), `produtos_vendidos` (lista completa e categorias),
+  `listar_vendas` (cupom por cupom: itens, pagamentos, troco, desconto, cancelamento; ordem `maiores`),
+  `fechamentos_e_sangrias` e `comandas_abertas`. `resumo_vendas` ganhou operadores, categorias, total por dia e
+  devoluções; `situacao_caixas` ganhou o turno aberto inteiro.
+- "Hoje" passou a ser o dia de trabalho da loja (`virada_dia_hora` do retrato). Antes era o dia do calendário: depois
+  da meia-noite, "quanto vendi hoje" vinha quase vazio. As ferramentas aceitam `hoje` e `ontem`.
+- A hora é a do fechamento da venda (o item não tem hora na nuvem). Com mais de um dia, cada hora soma os dias.
+- Tamanho: a consulta encurta a lista sozinha (`LIMITE_TEXTO`, 24 mil caracteres; `LINHAS_NA_RESPOSTA`, 170 linhas de
+  produto) e diz o que ficou de fora. A resposta do modelo subiu para 4096 tokens e avisa quando para no meio.
+- Instruções do modelo: resposta completa e específica para vendas e caixa, em texto simples (as telas não mostram
+  Markdown).
+- No caixa (`origem == "caixa"`) o copiloto não diz o valor esperado na gaveta do turno aberto, por causa da contagem
+  cega do fechamento. No painel do dono e na central, diz. Decisão minha: o dono pode pedir para liberar.
+- Não foi testado com a IA de verdade (cada pergunta gasta a conta da Anthropic do dono): os testes simulam a API
+  (`tests/test_copiloto_caixa.py`) e as consultas foram conferidas com a loja de demonstração do tutorial.
+- Fica para depois, se pedirem: lucro por período no copiloto, vendas por hora separadas por dia e envio automático
+  (WhatsApp ou e-mail) das vendas por hora.
+
 # Handoff de 05/12/2026: PDF de relatório sem acento e texto em colunas desalinhado (branch `pdf-acentos`)
 
 Dois defeitos achados gravando o tutorial em vídeo da adega (fechamento do caixa e relatórios) com a tela real:

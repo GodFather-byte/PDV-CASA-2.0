@@ -110,8 +110,8 @@ class JanelaCopiloto(QWidget):
         self.rolagem.setWidget(self.area)
         layout.addWidget(self.rolagem, 1)
         self.campo = QPlainTextEdit()
-        self.campo.setPlaceholderText('Ex.: "quanto vendi hoje?", "Skol lata agora custa 5,50", "chegaram 2 caixas de '
-                                      'Heineken"')
+        self.campo.setPlaceholderText('Ex.: "vendas por hora de hoje e o que vendeu", "Skol lata agora custa 5,50", '
+                                      '"chegaram 2 caixas de Heineken"')
         self.campo.setFixedHeight(70)
         self.campo.setAccessibleName("Mensagem para o copiloto")
         self.campo.installEventFilter(self)

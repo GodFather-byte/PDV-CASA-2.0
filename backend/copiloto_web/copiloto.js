@@ -51,7 +51,7 @@
     const campo = el("textarea");
     campo.rows = 2;
     campo.maxLength = 3000;
-    campo.placeholder = "Pergunte ou peça: \"aumente a Skol lata para 5,50\", \"o que vendeu hoje?\"";
+    campo.placeholder = "Pergunte ou peça: \"vendas por hora de hoje\", \"aumente a Skol lata para 5,50\"";
     const enviar = el("button", "Enviar", "copiloto-enviar");
     enviar.type = "submit";
     const MAX_FOTOS = 3;
@@ -153,7 +153,7 @@
       if (!estado.mensagens.length) {
         const boas = el("div", null, "copiloto-msg copiloto-dele");
         boas.textContent = estado.ativo
-          ? "Oi! Sou o " + estado.nome + ". Posso consultar vendas, estoque e preços, cadastrar produtos, ajustar preço e estoque e preencher o NCM pela tabela oficial. Também leio foto de produto ou de nota de compra. Toda alteração só vai para o caixa depois que você confirmar."
+          ? "Oi! Sou o " + estado.nome + ". Posso mostrar as vendas hora a hora com o que vendeu, cada cupom, o caixa aberto, fechamentos e sangrias; consultar estoque e preços; cadastrar produtos, ajustar preço e estoque e preencher o NCM pela tabela oficial. Também leio foto de produto ou de nota de compra. Toda alteração só vai para o caixa depois que você confirmar."
           : (estado.motivo || "O copiloto não está disponível agora.");
         lista.append(boas);
       }
