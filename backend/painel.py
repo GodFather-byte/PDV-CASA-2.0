@@ -1419,6 +1419,50 @@ def instalar(app: FastAPI, Loja, autenticar) -> APIRouter:
             raise HTTPException(status_code=502, detail=f"E-mail não enviado: {str(erro)[:160]}") from None
         return {"mensagem": status, "dia": ontem}
 
+    # ---- vendas de um horário (a noite, das 20h às 8h) por e-mail, em PDF
+    @router.get("/v1/painel/relatorio-horario")
+    def relatorio_horario_ver(sessao: PainelSessao = Depends(sessao_ativa), db: Session = Depends(get_db)):
+        from backend import relatorio_horario
+        _loja(db, sessao.chave_loja)
+        return relatorio_horario.config(db, sessao.chave_loja)
+
+    @router.post("/v1/painel/relatorio-horario")
+    def relatorio_horario_salvar(dados: dict = Body(...), sessao: PainelSessao = Depends(sessao_ativa),
+                                 db: Session = Depends(get_db)):
+        from backend import relatorio_horario
+        _loja(db, sessao.chave_loja)
+        dados = dados or {}
+        try:
+            return relatorio_horario.salvar(db, sessao.chave_loja, bool(dados.get("ativo")),
+                                            str(dados.get("emails") or "")[:400],
+                                            dados.get("hora_inicio", 20), dados.get("hora_fim", 8))
+        except ValueError as erro:
+            raise HTTPException(status_code=422, detail=str(erro)) from None
+
+    @router.post("/v1/painel/relatorio-horario/enviar-agora")
+    def relatorio_horario_agora(sessao: PainelSessao = Depends(sessao_ativa), db: Session = Depends(get_db)):
+        """Manda já o horário mais recente que fechou para os e-mails da loja. No máximo 3 por hora por loja."""
+        from backend import relatorio_diario, relatorio_horario
+        _loja(db, sessao.chave_loja)
+        if not relatorio_horario.emails_da_loja(db, sessao.chave_loja):
+            raise HTTPException(status_code=422, detail="Salve pelo menos um e-mail antes.")
+        if not relatorio_diario.pode_enviar_agora(sessao.chave_loja):
+            raise HTTPException(status_code=429, detail="Já foram 3 envios nesta hora. Tente mais tarde.")
+        try:
+            status = relatorio_horario.enviar_agora(db, sessao.chave_loja)
+        except Exception as erro:                          # noqa: BLE001 - mostra o motivo ao dono
+            raise HTTPException(status_code=502, detail=f"E-mail não enviado: {str(erro)[:160]}") from None
+        return {"mensagem": status}
+
+    @router.get("/v1/painel/relatorio-horario/pdf")
+    def relatorio_horario_pdf(sessao: PainelSessao = Depends(sessao_ativa), db: Session = Depends(get_db)):
+        """O PDF do horário mais recente que fechou, para ver ou imprimir sem esperar o e-mail."""
+        from backend import relatorio_horario
+        _loja(db, sessao.chave_loja)
+        nome, conteudo = relatorio_horario.pdf_do_ultimo(db, sessao.chave_loja)
+        return Response(content=conteudo, media_type="application/pdf", headers={
+            "Content-Disposition": f'attachment; filename="{nome}"', "Cache-Control": "no-store"})
+
     # ---- fechamentos de caixa guardados na nuvem e avisados por e-mail
     @router.get("/v1/painel/fechamentos")
     def fechamentos_lista(limite: int = 40, sessao: PainelSessao = Depends(sessao_ativa), db: Session = Depends(get_db)):

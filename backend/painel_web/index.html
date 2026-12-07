@@ -985,6 +985,31 @@
           </form>
         </section>
 
+        <section class="bloco" id="bloco-relatorio-horario">
+          <h2>Vendas de um horário em PDF</h2>
+          <p class="legenda">Para conferir um turno. Quando o horário fecha (por exemplo, das 20h às 8h, a noite), chega
+            no e-mail um PDF com as vendas daquele intervalo: formas de pagamento, hora a hora, operadores, produtos,
+            venda por venda com os itens, cancelamentos, descontos e o caixa.</p>
+          <form id="form-relatorio-horario" class="form-relatorio" novalidate>
+            <div class="linha-horario">
+              <label for="horario-inicio">Das</label>
+              <select id="horario-inicio" aria-label="Hora em que o horário começa"></select>
+              <label for="horario-fim">até as</label>
+              <select id="horario-fim" aria-label="Hora em que o horário termina e o PDF é enviado"></select>
+            </div>
+            <label for="horario-emails">E-mails (até 3; em branco vale os do relatório diário)</label>
+            <input id="horario-emails" type="text" inputmode="email" autocomplete="email" maxlength="300"
+                   placeholder="supervisor@exemplo.com">
+            <label class="linha-check"><input id="horario-ativo" type="checkbox"> Mandar o PDF quando o horário fechar</label>
+            <div class="acoes-relatorio">
+              <button type="submit" class="botao-principal" id="horario-salvar">Salvar</button>
+              <button type="button" class="botao-secundario" id="horario-agora">Enviar o último agora</button>
+              <button type="button" class="botao-secundario" id="horario-pdf">Baixar o PDF do último</button>
+            </div>
+            <p id="horario-status" class="legenda" aria-live="polite"></p>
+          </form>
+        </section>
+
         <section class="bloco" id="bloco-fechamentos">
           <h2>Fechamento de caixa por e-mail</h2>
           <p class="legenda">Cada vez que um caixa fecha o turno, chega no e-mail a folha do fechamento, as vendas do

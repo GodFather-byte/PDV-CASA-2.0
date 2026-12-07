@@ -1,3 +1,47 @@
+# Handoff de 07/12/2026: vendas de um horário (a noite, das 20h às 8h) por e-mail, em PDF (branch `vendas-por-horario-pdf`)
+
+Pedido do dono: o supervisor das E&A Superações precisa das vendas das 20h de um dia às 8h do outro, mandadas às 8h
+para o mesmo e-mail dos relatórios, em PDF.
+
+- É só nuvem: não precisa de versão nova do caixa. `backend/relatorio_horario.py` (novo; tabela `relatorios_horario`,
+  uma linha por loja: ligado, e-mails, hora de início e de fim, último horário enviado e o status).
+- O horário é por loja (padrão 20h às 8h; o fim pode cair no dia seguinte). Liga no painel do dono, aba Relatórios,
+  "Vendas de um horário em PDF": as duas horas, os e-mails (em branco vale os do relatório diário), "Enviar o último
+  agora" (3 por hora, o mesmo limite do relatório diário) e "Baixar o PDF do último". Ligar ou trocar a hora pelo
+  painel não manda o horário que já fechou: o próximo sai sozinho.
+- O e-mail: resumo no corpo (total, formas, hora a hora, pontos de atenção) e o PDF anexo com oito seções: resumo,
+  formas de pagamento, hora a hora (toda hora do intervalo, mesmo sem venda), operadores, produtos, venda por venda
+  com os itens, cancelamentos e descontos, caixa (sangrias do intervalo, turnos fechados nele e o turno aberto).
+  Compara com o mesmo horário de uma semana antes. Se o serviço de e-mail recusar o anexo, vai o relatório inteiro em
+  texto. A Brevo aceita PDF anexo: conferido em 07/12 com um fechamento de verdade da loja 2.
+- PDF: `backend/pdf_relatorio.py` (novo, sem biblioteca). Courier e Courier-Bold, 95 colunas, 67 linhas por folha,
+  título, seção com régua, cabeçalho de tabela repetido na folha seguinte, bloco que não se parte (`junto`), rodapé com
+  a página. Linha comprida é cortada: quem monta quebra antes (`frase`, dentro de `montar`).
+- Quando sai. O corte é pela hora que o caixa carimbou na venda. Quando o horário fecha, a nuvem pede ao caixa que
+  mande já o que tem (`memoria.pedir`, o pedido do botão "Atualizar agora"; o caixa lê a cada 25 s, mesmo parado) e o
+  relatório sai quando todo caixa visto nas últimas 24 h falou depois do fim do horário (`momento` do retrato, que é
+  o relógio do caixa): um a dois minutos. Caixa que não responde segura o relatório por 20 min e ele sai com o aviso
+  do último contato. Loja sem contato desde antes do horário recebe quando voltar, até 12 h; depois o status diz que
+  não saiu. Sem o pedido, caixa parado (sem venda há 15 min) não fala com a nuvem e o relatório das 8h sairia às 8h20.
+- `vendas_pendentes_envio` do retrato é a fila de ANTES do envio que o trouxe. Para saber o que falta de verdade, o
+  relatório desconta as vendas recebidas desde aquele envio (`situacao_dos_caixas`). O número cru daria alarme falso
+  em todo relatório.
+- Disparo (`disparar_em_segundo_plano`, no middleware, ao lado do relatório diário): só memória. Confere na hora
+  marcada (o fim do próximo horário; um minuto depois enquanto espera o caixa ou o e-mail falhou) e, fora dela, só de
+  carona, a cada 5 min e com o banco já acordado por outra requisição. A linha é reservada antes do envio; e-mail que
+  falha volta para a fila (4 tentativas, 5 min entre elas).
+- Pontos de atenção do relatório: dados incompletos, fila do caixa, relógio do computador fora de hora (5 min ou mais:
+  a hora das vendas e o corte saem errados; a loja 2 teve isso em 03 e 04/12), cancelamentos, itens cancelados,
+  descontos, tudo vendido no login ADM, turno aberto há mais de 30 h.
+- **Ligado nas quatro lojas E&A** em 07/12, direto no banco, das 20h às 8h: a loja 2 usa o e-mail do relatório diário
+  dela e as outras receberam o mesmo endereço. Só a loja 2 manda dados hoje. O da noite de 06 para 07/12 foi mandado
+  como exemplo.
+- Testes: `tests/test_relatorio_horario.py` (entrou na lista que libera o deploy da nuvem). `tests/test_banco_dorme.py`
+  desliga o disparo no módulo inteiro, porque a passada usa o banco em outra linha de execução.
+
+**Se pedirem:** mais de um horário por loja (hoje é um); o mesmo PDF para o dia inteiro (horário das 8h às 8h já
+serve); o PDF também no copiloto.
+
 # Handoff de 07/12/2026: fechamento de caixa por e-mail, folha guardada na nuvem e forma que começa marcada
 
 Pedido do dono: receber cada fechamento de caixa das adegas E&A Superações por e-mail (ele acompanha os fechamentos

@@ -1329,6 +1329,102 @@
     }
   }
 
+  /** Baixa um PDF de uma rota do painel (precisa da sessão, então não serve um link comum). */
+  async function baixarPdf(caminho, nomeDoArquivo, status, botao) {
+    botao.disabled = true;
+    try {
+      const cabecalhos = { "X-PDV-Painel": "1", "X-PDV-Leitura": "1" };
+      if (estado.token && estado.token !== SESSAO_COOKIE) cabecalhos.Authorization = "Bearer " + estado.token;
+      const resposta = await fetch(API_BASE + caminho, { headers: cabecalhos, cache: "no-store", credentials: "same-origin" });
+      if (resposta.status === 401) { encerrarSessao(false); return; }
+      if (!resposta.ok) throw new ErroApi(resposta.status, "Não consegui baixar o PDF.");
+      const enviado = /filename="([^"]+)"/.exec(resposta.headers.get("Content-Disposition") || "");
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(await resposta.blob());
+      link.download = enviado ? enviado[1] : nomeDoArquivo;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+    } catch (e) {
+      status.textContent = e.message || "Não consegui baixar o PDF.";
+    } finally {
+      botao.disabled = false;
+    }
+  }
+
+  /** Vendas de um horário em PDF (aba Relatórios): a noite, das 20h às 8h, ou o horário que a loja escolher. */
+  let horarioMexido = false;      // o dono está mudando: a atualização automática da tela não desfaz
+
+  function preencherHoras(select, escolhida) {
+    if (!select.options.length) {
+      for (let hora = 0; hora < 24; hora += 1) {
+        const opcao = document.createElement("option");
+        opcao.value = String(hora);
+        opcao.textContent = String(hora).padStart(2, "0") + ":00";
+        select.append(opcao);
+      }
+    }
+    select.value = String(escolhida);
+  }
+
+  async function carregarRelatorioHorario() {
+    const status = $("horario-status");
+    try {
+      const c = await chamarApi("/relatorio-horario");
+      if (!horarioMexido) {
+        preencherHoras($("horario-inicio"), c.hora_inicio);
+        preencherHoras($("horario-fim"), c.hora_fim);
+        $("horario-emails").value = (c.emails || []).join(", ");
+        $("horario-ativo").checked = !!c.ativo;
+      }
+      const partes = [];
+      if (!c.email_configurado) partes.push("O envio de e-mail ainda não está configurado no servidor: fale com o suporte.");
+      if (c.ultimo_status) partes.push("Último envio: " + c.ultimo_status);
+      else if (c.ativo) partes.push("Ligado. O primeiro PDF chega quando o horário " + c.horario + " fechar.");
+      if (c.ativo && !(c.emails || []).length && (c.emails_do_relatorio || []).length) {
+        partes.push("Vai para o e-mail do relatório diário.");
+      }
+      status.textContent = partes.join(" ");
+    } catch (e) {
+      if (e.status !== 401) status.textContent = e.message || "Não consegui carregar o relatório do horário.";
+    }
+  }
+
+  async function salvarRelatorioHorario(evento) {
+    evento.preventDefault();
+    const status = $("horario-status");
+    const botao = $("horario-salvar");
+    botao.disabled = true;
+    try {
+      const c = await chamarApi("/relatorio-horario", { metodo: "POST", corpo: {
+        ativo: $("horario-ativo").checked, emails: $("horario-emails").value,
+        hora_inicio: Number($("horario-inicio").value), hora_fim: Number($("horario-fim").value) } });
+      horarioMexido = false;
+      status.textContent = c.ativo ? "Salvo. O PDF das vendas " + c.horario + " chega quando o horário fechar."
+        : "Salvo. O envio está desligado.";
+    } catch (e) {
+      if (e.status !== 401) status.textContent = e.message || "Não consegui salvar.";
+    } finally {
+      botao.disabled = false;
+    }
+  }
+
+  async function enviarHorarioAgora() {
+    const status = $("horario-status");
+    const botao = $("horario-agora");
+    botao.disabled = true;
+    status.textContent = "Enviando…";
+    try {
+      const r = await chamarApi("/relatorio-horario/enviar-agora", { metodo: "POST", corpo: {} });
+      status.textContent = r.mensagem || "Enviado.";
+    } catch (e) {
+      if (e.status !== 401) status.textContent = e.message || "Não consegui enviar.";
+    } finally {
+      botao.disabled = false;
+    }
+  }
+
   /** Fechamentos de caixa (aba Relatórios): o aviso por e-mail e os fechamentos guardados na nuvem. */
   let fechamentoAberto = null;
   let avisoMexido = false;        // o dono está mudando o aviso: a atualização automática da tela não desfaz
@@ -1412,28 +1508,8 @@
 
   async function baixarPdfDoFechamento() {
     if (fechamentoAberto === null) return;
-    const status = $("fechamento-status");
-    const botao = $("fechamento-pdf");
-    botao.disabled = true;
-    try {
-      const cabecalhos = { "X-PDV-Painel": "1", "X-PDV-Leitura": "1" };
-      if (estado.token && estado.token !== SESSAO_COOKIE) cabecalhos.Authorization = "Bearer " + estado.token;
-      const resposta = await fetch(API_BASE + "/fechamentos/" + encodeURIComponent(fechamentoAberto) + "/pdf", {
-        headers: cabecalhos, cache: "no-store", credentials: "same-origin" });
-      if (resposta.status === 401) { encerrarSessao(false); return; }
-      if (!resposta.ok) throw new ErroApi(resposta.status, "Não consegui baixar o PDF.");
-      const link = document.createElement("a");
-      link.href = URL.createObjectURL(await resposta.blob());
-      link.download = "fechamento-" + fechamentoAberto + ".pdf";
-      document.body.append(link);
-      link.click();
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(link.href), 60000);
-    } catch (e) {
-      status.textContent = e.message || "Não consegui baixar o PDF.";
-    } finally {
-      botao.disabled = false;
-    }
+    await baixarPdf("/fechamentos/" + encodeURIComponent(fechamentoAberto) + "/pdf",
+      "fechamento-" + fechamentoAberto + ".pdf", $("fechamento-status"), $("fechamento-pdf"));
   }
 
   async function reenviarFechamento() {
@@ -2167,7 +2243,10 @@
       if (estado.lojas === null || estado.lojas.length > 1) tarefas.push(carregarLojas());
       if (estado.aba === "vendas") tarefas.push(carregarVendas());
       if (estado.aba === "periodo") tarefas.push(carregarPeriodo());
-      if (estado.aba === "lucro") tarefas.push(carregarLucro(), carregarRelatorioDiario(), carregarFechamentos(), carregarContador());
+      if (estado.aba === "lucro") {
+        tarefas.push(carregarLucro(), carregarRelatorioDiario(), carregarRelatorioHorario(), carregarFechamentos(),
+          carregarContador());
+      }
       await Promise.all(tarefas);
       estado.ultimaAtualizacao = Date.now();
     } finally {
@@ -3038,7 +3117,9 @@
     window.scrollTo({ top: 0 });
     if (nome === "vendas" && estado.token) carregarVendas();
     if (nome === "periodo" && estado.token) carregarPeriodo();
-    if (nome === "lucro" && estado.token) { carregarLucro(); carregarRelatorioDiario(); carregarFechamentos(); carregarContador(); }
+    if (nome === "lucro" && estado.token) {
+      carregarLucro(); carregarRelatorioDiario(); carregarRelatorioHorario(); carregarFechamentos(); carregarContador();
+    }
     if (nome === "produtos" && estado.token) { carregarNotas(); carregarXmls(); carregarVendasTeste(); carregarImportacao(); }
   }
 
@@ -3607,6 +3688,14 @@
     $("seletor-loja-rede").addEventListener("change", (e) => trocarDeLojaNaRede(e.target.value));
     $("form-relatorio-diario").addEventListener("submit", salvarRelatorioDiario);
     $("relatorio-agora").addEventListener("click", enviarRelatorioAgora);
+    $("form-relatorio-horario").addEventListener("submit", salvarRelatorioHorario);
+    $("horario-agora").addEventListener("click", enviarHorarioAgora);
+    $("horario-pdf").addEventListener("click", () => baixarPdf("/relatorio-horario/pdf", "vendas-do-horario.pdf",
+      $("horario-status"), $("horario-pdf")));
+    ["horario-inicio", "horario-fim", "horario-ativo"].forEach((id) => {
+      $(id).addEventListener("change", () => { horarioMexido = true; });
+    });
+    $("horario-emails").addEventListener("input", () => { horarioMexido = true; });
     $("form-fechamentos").addEventListener("submit", salvarAvisoDeFechamento);
     $("fechamentos-emails").addEventListener("input", () => { avisoMexido = true; });
     $("fechamentos-ativo").addEventListener("change", () => { avisoMexido = true; });
