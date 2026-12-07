@@ -1329,6 +1329,129 @@
     }
   }
 
+  /** Fechamentos de caixa (aba Relatórios): o aviso por e-mail e os fechamentos guardados na nuvem. */
+  let fechamentoAberto = null;
+  let avisoMexido = false;        // o dono está mudando o aviso: a atualização automática da tela não desfaz
+  const EMAIL_DO_FECHAMENTO = {
+    antigo: "Chegou mais de 12 horas depois: só guardado.",
+    pendente: "E-mail saindo…", enviando: "E-mail saindo…",
+    esperando: "Esperando a folha do caixa para mandar o e-mail.",
+    aguardando: "Esperando o resto das vendas do caixa para mandar o e-mail.",
+  };
+
+  function resultadoDoFechamento(cent) {
+    if (cent > 0) return "sobrou " + formatarCentavos(cent);
+    if (cent < 0) return "faltou " + formatarCentavos(-cent);
+    return "caixa conferido";
+  }
+
+  async function carregarFechamentos() {
+    const status = $("fechamentos-status");
+    try {
+      const r = await chamarApi("/fechamentos");
+      const aviso = r.aviso || {};
+      if (!avisoMexido) {
+        $("fechamentos-emails").value = (aviso.emails || []).join(", ");
+        $("fechamentos-ativo").checked = !!aviso.ativo;
+      }
+      const destino = ((aviso.emails || []).length ? aviso.emails : aviso.emails_do_relatorio || []).join(", ");
+      if (!aviso.email_configurado) status.textContent = "O envio de e-mail ainda não está configurado no servidor: fale com o suporte.";
+      else if (aviso.ativo) status.textContent = destino ? "Ligado. Os fechamentos vão para " + destino + "." : "Ligado, mas sem e-mail salvo.";
+      else status.textContent = "Desligado. Os fechamentos ficam só guardados aqui.";
+      const lista = $("fechamentos-lista");
+      limpar(lista);
+      const itens = r.fechamentos || [];
+      if (!itens.length) lista.append(el("li", { class: "legenda", text: "Nenhum fechamento chegou ainda. O caixa manda quando o turno fecha." }));
+      for (const f of itens) {
+        const quando = (f.fechado_em || "").slice(8, 10) + "/" + (f.fechado_em || "").slice(5, 7) + " " + (f.fechado_em || "").slice(11, 16);
+        const sobre = f.email_status || EMAIL_DO_FECHAMENTO[f.email_situacao] || "";
+        const botao = el("button", { type: "button", class: "item-fechamento" + (f.resultado_cent < 0 ? " falta" : f.resultado_cent > 0 ? " sobra" : "") },
+          el("strong", { text: quando + " · turno " + f.turno_numero + (f.operador ? " · " + f.operador : "") }),
+          el("span", { text: resultadoDoFechamento(f.resultado_cent) + " (esperado " + formatarCentavos(f.esperado_cent) + ", contado " + formatarCentavos(f.valor_final_cent) + ")" }),
+          el("small", { text: ((f.tem_folha ? "Com a folha do caixa. " : "") + sobre).trim() }));
+        botao.addEventListener("click", () => abrirFechamento(f.id));
+        lista.append(el("li", null, botao));
+      }
+    } catch (e) {
+      if (e.status !== 401) status.textContent = e.message || "Não consegui carregar os fechamentos.";
+    }
+  }
+
+  async function salvarAvisoDeFechamento(evento) {
+    evento.preventDefault();
+    const status = $("fechamentos-status");
+    const botao = $("fechamentos-salvar");
+    botao.disabled = true;
+    try {
+      await chamarApi("/fechamentos/aviso", { metodo: "POST", corpo: {
+        emails: $("fechamentos-emails").value, ativo: $("fechamentos-ativo").checked } });
+      avisoMexido = false;
+      await carregarFechamentos();
+    } catch (e) {
+      if (e.status !== 401) status.textContent = e.message || "Não consegui salvar.";
+    } finally {
+      botao.disabled = false;
+    }
+  }
+
+  async function abrirFechamento(id) {
+    const status = $("fechamento-status");
+    $("fechamento-aberto").hidden = false;
+    $("fechamento-texto").textContent = "";
+    status.textContent = "Abrindo…";
+    try {
+      const r = await chamarApi("/fechamentos/" + encodeURIComponent(id));
+      fechamentoAberto = id;
+      $("fechamento-texto").textContent = r.texto || "";
+      status.textContent = r.email_status || "";
+      $("fechamento-aberto").scrollIntoView({ block: "nearest" });
+    } catch (e) {
+      if (e.status !== 401) status.textContent = e.message || "Não consegui abrir o fechamento.";
+    }
+  }
+
+  async function baixarPdfDoFechamento() {
+    if (fechamentoAberto === null) return;
+    const status = $("fechamento-status");
+    const botao = $("fechamento-pdf");
+    botao.disabled = true;
+    try {
+      const cabecalhos = { "X-PDV-Painel": "1", "X-PDV-Leitura": "1" };
+      if (estado.token && estado.token !== SESSAO_COOKIE) cabecalhos.Authorization = "Bearer " + estado.token;
+      const resposta = await fetch(API_BASE + "/fechamentos/" + encodeURIComponent(fechamentoAberto) + "/pdf", {
+        headers: cabecalhos, cache: "no-store", credentials: "same-origin" });
+      if (resposta.status === 401) { encerrarSessao(false); return; }
+      if (!resposta.ok) throw new ErroApi(resposta.status, "Não consegui baixar o PDF.");
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(await resposta.blob());
+      link.download = "fechamento-" + fechamentoAberto + ".pdf";
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+    } catch (e) {
+      status.textContent = e.message || "Não consegui baixar o PDF.";
+    } finally {
+      botao.disabled = false;
+    }
+  }
+
+  async function reenviarFechamento() {
+    if (fechamentoAberto === null) return;
+    const status = $("fechamento-status");
+    const botao = $("fechamento-reenviar");
+    botao.disabled = true;
+    status.textContent = "Enviando…";
+    try {
+      const r = await chamarApi("/fechamentos/" + encodeURIComponent(fechamentoAberto) + "/reenviar", { metodo: "POST", corpo: {} });
+      status.textContent = r.mensagem || "Enviado.";
+    } catch (e) {
+      if (e.status !== 401) status.textContent = e.message || "Não consegui enviar.";
+    } finally {
+      botao.disabled = false;
+    }
+  }
+
   /** Bandeira 2 (aba Hoje): o dono liga/desliga e decide o aumento. O caixa aplica em segundos. */
   function valorBandeiraTexto(modo, valor) {
     return modo === "reais" ? (valor / 100).toFixed(2).replace(".", ",") : String(valor);
@@ -2044,7 +2167,7 @@
       if (estado.lojas === null || estado.lojas.length > 1) tarefas.push(carregarLojas());
       if (estado.aba === "vendas") tarefas.push(carregarVendas());
       if (estado.aba === "periodo") tarefas.push(carregarPeriodo());
-      if (estado.aba === "lucro") tarefas.push(carregarLucro(), carregarRelatorioDiario(), carregarContador());
+      if (estado.aba === "lucro") tarefas.push(carregarLucro(), carregarRelatorioDiario(), carregarFechamentos(), carregarContador());
       await Promise.all(tarefas);
       estado.ultimaAtualizacao = Date.now();
     } finally {
@@ -2915,7 +3038,7 @@
     window.scrollTo({ top: 0 });
     if (nome === "vendas" && estado.token) carregarVendas();
     if (nome === "periodo" && estado.token) carregarPeriodo();
-    if (nome === "lucro" && estado.token) { carregarLucro(); carregarRelatorioDiario(); carregarContador(); }
+    if (nome === "lucro" && estado.token) { carregarLucro(); carregarRelatorioDiario(); carregarFechamentos(); carregarContador(); }
     if (nome === "produtos" && estado.token) { carregarNotas(); carregarXmls(); carregarVendasTeste(); carregarImportacao(); }
   }
 
@@ -3484,6 +3607,12 @@
     $("seletor-loja-rede").addEventListener("change", (e) => trocarDeLojaNaRede(e.target.value));
     $("form-relatorio-diario").addEventListener("submit", salvarRelatorioDiario);
     $("relatorio-agora").addEventListener("click", enviarRelatorioAgora);
+    $("form-fechamentos").addEventListener("submit", salvarAvisoDeFechamento);
+    $("fechamentos-emails").addEventListener("input", () => { avisoMexido = true; });
+    $("fechamentos-ativo").addEventListener("change", () => { avisoMexido = true; });
+    $("fechamento-reenviar").addEventListener("click", reenviarFechamento);
+    $("fechamento-pdf").addEventListener("click", baixarPdfDoFechamento);
+    $("fechamento-fechar").addEventListener("click", () => { $("fechamento-aberto").hidden = true; fechamentoAberto = null; });
     $("form-contador").addEventListener("submit", salvarContador);
     $("form-ajuda").addEventListener("submit", pedirAjuda);
     $("bandeira2-botao").addEventListener("click", () => {

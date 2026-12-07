@@ -20,7 +20,7 @@ VIRADA_PADRAO = 6
 MAX_DIAS = 62
 POR_PAGINA = 20              # vendas por página em listar_vendas
 ITENS_POR_VENDA = 12         # numa lista de vendas; uma venda sozinha mostra todos
-LINHAS_NA_RESPOSTA = 170     # linhas de produto que o modelo consegue repetir numa resposta sem estourar o tamanho dela
+LINHAS_NA_RESPOSTA = 240     # linhas de produto que o modelo consegue repetir numa resposta sem estourar o tamanho dela
 DIAS_SEMANA = ("segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo")
 SEM_VENDAS = ("Nenhuma venda chegou à nuvem nesse período (o painel do dono precisa estar ligado no caixa para as "
               "vendas subirem).")

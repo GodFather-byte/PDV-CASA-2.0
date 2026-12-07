@@ -1264,7 +1264,16 @@ def instalar(app: FastAPI, Loja, autenticar) -> APIRouter:
                 heartbeat_confirmado = True
         db.commit()
         tarefas.add_task(limpeza_periodica)         # depois da resposta: o PDV não espera pela limpeza
+        # Turno fechado vira arquivo na nuvem (e e-mail, se a loja ligou). Vem depois do commit, em transação própria: um
+        # erro aqui não desfaz as vendas deste envio. Devolve as folhas que faltam, para pedir ao caixa na resposta.
+        from backend import fechamentos
+        folhas_a_pedir, ha_trabalho = fechamentos.guardar_do_envio(db, acesso.loja, retrato, dados.get("fechamentos"),
+                                                                 len(vendas))
+        if ha_trabalho:
+            tarefas.add_task(fechamentos.enviar_pendentes)   # e-mail do fechamento: também depois da resposta
         resposta = {"recebidas": len(recebidos), "uuids": recebidos}
+        if folhas_a_pedir:
+            resposta["fechamentos_folhas"] = folhas_a_pedir
         if "devolucoes" in dados:
             resposta["devolucoes_uuids"] = list(dict.fromkeys(recebidas_devolucoes))
         if "heartbeat" in dados:
@@ -1409,6 +1418,65 @@ def instalar(app: FastAPI, Loja, autenticar) -> APIRouter:
         except Exception as erro:                          # noqa: BLE001 - mostra o motivo ao dono
             raise HTTPException(status_code=502, detail=f"E-mail não enviado: {str(erro)[:160]}") from None
         return {"mensagem": status, "dia": ontem}
+
+    # ---- fechamentos de caixa guardados na nuvem e avisados por e-mail
+    @router.get("/v1/painel/fechamentos")
+    def fechamentos_lista(limite: int = 40, sessao: PainelSessao = Depends(sessao_ativa), db: Session = Depends(get_db)):
+        from backend import fechamentos
+        _loja(db, sessao.chave_loja)
+        return {"aviso": fechamentos.config(db, sessao.chave_loja),
+                "fechamentos": fechamentos.listar(db, sessao.chave_loja, limite)}
+
+    @router.post("/v1/painel/fechamentos/aviso")
+    def fechamentos_aviso(dados: dict = Body(...), sessao: PainelSessao = Depends(sessao_ativa),
+                          db: Session = Depends(get_db)):
+        from backend import fechamentos
+        _loja(db, sessao.chave_loja)
+        try:
+            return fechamentos.salvar(db, sessao.chave_loja, bool((dados or {}).get("ativo")),
+                                      str((dados or {}).get("emails") or "")[:400])
+        except ValueError as erro:
+            raise HTTPException(status_code=422, detail=str(erro)) from None
+
+    @router.get("/v1/painel/fechamentos/{fechamento_id}")
+    def fechamentos_ver(fechamento_id: int, sessao: PainelSessao = Depends(sessao_ativa), db: Session = Depends(get_db)):
+        from backend import fechamentos
+        _loja(db, sessao.chave_loja)
+        achado = fechamentos.detalhe(db, sessao.chave_loja, fechamento_id)
+        if achado is None:
+            raise HTTPException(status_code=404, detail="Fechamento não encontrado.")
+        return achado
+
+    @router.get("/v1/painel/fechamentos/{fechamento_id}/pdf")
+    def fechamentos_pdf(fechamento_id: int, sessao: PainelSessao = Depends(sessao_ativa), db: Session = Depends(get_db)):
+        """A folha e os detalhes em PDF, para imprimir de novo ou guardar."""
+        from backend import fechamentos
+        _loja(db, sessao.chave_loja)
+        achado = fechamentos.pdf(db, sessao.chave_loja, fechamento_id)
+        if achado is None:
+            raise HTTPException(status_code=404, detail="Fechamento não encontrado.")
+        return Response(content=achado[1], media_type="application/pdf", headers={
+            "Content-Disposition": f'attachment; filename="{achado[0]}"', "Cache-Control": "no-store"})
+
+    @router.post("/v1/painel/fechamentos/{fechamento_id}/reenviar")
+    def fechamentos_reenviar(fechamento_id: int, sessao: PainelSessao = Depends(sessao_ativa),
+                             db: Session = Depends(get_db)):
+        """Manda de novo, agora, a folha e os detalhes deste fechamento. No máximo 3 envios por hora por loja."""
+        from backend import fechamentos, relatorio_diario
+        _loja(db, sessao.chave_loja)
+        conf = fechamentos.config(db, sessao.chave_loja)
+        destinos = conf["emails"] or conf["emails_do_relatorio"]
+        if not destinos:
+            raise HTTPException(status_code=422, detail="Salve pelo menos um e-mail antes.")
+        if not fechamentos.existe(db, sessao.chave_loja, fechamento_id):
+            raise HTTPException(status_code=404, detail="Fechamento não encontrado.")
+        if not relatorio_diario.pode_enviar_agora(sessao.chave_loja):
+            raise HTTPException(status_code=429, detail="Já foram 3 envios nesta hora. Tente mais tarde.")
+        try:
+            status = fechamentos.reenviar(db, sessao.chave_loja, fechamento_id, destinos)
+        except Exception as erro:                          # noqa: BLE001 - mostra o motivo ao dono
+            raise HTTPException(status_code=502, detail=f"E-mail não enviado: {str(erro)[:160]}") from None
+        return {"mensagem": status}
 
     @router.get("/v1/painel/eu")
     def eu(request: Request, sessao: PainelSessao = Depends(sessao_ativa), db: Session = Depends(get_db)):

@@ -83,7 +83,9 @@
     return h;
   }
 
-  async function api(caminho, metodo, corpo) {
+  /** `base` troca o endereço só deste pedido (copiloto, central). Nunca mexa em `estado.base` para isso: enquanto a
+   *  resposta não chega, os outros pedidos da tela sairiam para o endereço errado. */
+  async function api(caminho, metodo, corpo, base) {
     const opcoes = { method: metodo || "GET", cache: "no-store", headers: {}, credentials: "same-origin" };
     if (estado.modo === "dono") opcoes.headers = cabecalhosDoDono();
     else {
@@ -95,7 +97,7 @@
       opcoes.body = JSON.stringify(corpo);
     }
     let resposta;
-    try { resposta = await fetch(estado.base + caminho, opcoes); }
+    try { resposta = await fetch((base || estado.base) + caminho, opcoes); }
     catch (_) { throw new ErroApi(0, "Sem conexão com a nuvem. Tente de novo."); }
     let dados = null;
     try { dados = await resposta.json(); } catch (_) { /* resposta sem JSON */ }
@@ -1775,10 +1777,8 @@
   }
 
   /** Copiloto (IA) da loja: mesmas credenciais da retaguarda, na rota irmã `/copiloto`. */
-  async function apiCopiloto(caminho, metodo, corpo) {
-    const base = estado.base;
-    estado.base = base.replace(/\/retaguarda$/, "/copiloto");
-    try { return await api(caminho, metodo, corpo); } finally { estado.base = base; }
+  function apiCopiloto(caminho, metodo, corpo) {
+    return api(caminho, metodo, corpo, estado.base.replace(/\/retaguarda$/, "/copiloto"));
   }
   function montarCopiloto() {
     if (!window.CopilotoWill) return;
@@ -1793,10 +1793,8 @@
       },
     });
   }
-  async function apiCentral(caminho, metodo, corpo) {
-    const base = estado.base;
-    estado.base = "/v1/fornecedor/servicos";
-    try { return await api(caminho, metodo, corpo); } finally { estado.base = base; }
+  function apiCentral(caminho, metodo, corpo) {
+    return api(caminho, metodo, corpo, "/v1/fornecedor/servicos");
   }
   function botaoPequeno(texto, acao, classe) {
     const b = el("button", texto, "botao pequeno " + (classe || "secundario"));

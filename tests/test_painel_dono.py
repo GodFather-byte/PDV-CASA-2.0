@@ -244,7 +244,9 @@ class TesteEnvioDoPdv(BasePainel):
 def preparar_lojas():
     db = nuvem.SessionLocal()
     try:
-        for tabela in (painel.devolucoes.PainelDevolucao, painel.PainelVenda, painel.PainelCaixa, painel.PainelSessao, painel.PainelAcesso):
+        from backend import fechamentos
+        for tabela in (painel.devolucoes.PainelDevolucao, painel.PainelVenda, painel.PainelCaixa, painel.PainelSessao, painel.PainelAcesso,
+                       fechamentos.PainelFechamento, fechamentos.FechamentoAviso):
             db.query(tabela).delete()
         db.query(nuvem.Loja).filter(nuvem.Loja.chave_loja.in_(list(TOKENS))).delete(synchronize_session=False)
         for chave, token in TOKENS.items():

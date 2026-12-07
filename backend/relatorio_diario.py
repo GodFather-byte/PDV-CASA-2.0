@@ -28,6 +28,7 @@ log = logging.getLogger("pdv.relatorio_diario")
 
 HORA_ENVIO = 8
 LIMITE_EMAILS = 3
+PRODUTOS_NO_EMAIL = 60
 ESPERA_NOVA_TENTATIVA_SEG = 30 * 60
 EMAIL_RE = re.compile(r"^[^@\s,;<>]{1,64}@[^@\s,;<>]{1,190}\.[A-Za-z]{2,24}$")
 DIAS_SEMANA = ("segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo")
@@ -61,6 +62,11 @@ def dia_do_relatorio(agora: datetime | None = None) -> str | None:
 
 
 # ---------------------------------------------------------------- configuração da loja
+def _dicionarios(lista) -> list[dict]:
+    """Itens e pagamentos de uma venda como vieram do caixa: só o que tem o formato esperado."""
+    return [x for x in lista if isinstance(x, dict)] if isinstance(lista, list) else []
+
+
 def limpar_emails(texto: str) -> list[str]:
     emails = []
     for parte in re.split(r"[,;\s]+", texto or ""):
@@ -164,8 +170,9 @@ def montar(db: Session, chave_loja: str, dia: str) -> tuple[str, str]:
     else:
         add("   Sem vendas no mesmo dia da semana passada para comparar.")
     add(f"Ticket médio: {_dinheiro(v['ticket_medio_cent'])} (quanto cada venda deixou, em média).")
-    unidades = sum(float(p.get("quantidade") or 0) for p in r["produtos"])
-    add(f"Unidades vendidas (produtos mais vendidos): {_qtd(unidades)}.")
+    unidades = sum(float(i.get("quantidade") or 0) for x in vendas if x.get("status") == "fechada"
+                   for i in _dicionarios(x.get("itens")) if not i.get("cancelado"))
+    add(f"Unidades vendidas: {_qtd(unidades)}.")
     if devol["valor_cent"]:
         add(f"Devoluções: {_dinheiro(devol['valor_cent'])}. Faturamento líquido: {_dinheiro(liquido)}.")
     if v["desconto_cent"]:
@@ -183,28 +190,93 @@ def montar(db: Session, chave_loja: str, dia: str) -> tuple[str, str]:
     elif v["faturamento_cent"]:
         add("Lucro: sem custo cadastrado nos produtos vendidos. Cadastre o preço de custo para ver o lucro aqui.")
     add("")
+    fechadas = [x for x in vendas if x.get("status") == "fechada"]
+    canceladas = [x for x in vendas if x.get("status") == "cancelada"]
     titulo("COMO FOI PAGO")
     if r["formas"]:
+        vezes: dict[str, int] = defaultdict(int)
+        for x in fechadas:
+            for pg in _dicionarios(x.get("pagamentos")):
+                vezes[str(pg.get("tipo") or "")] += 1
         for f in r["formas"]:
             parte = f["valor_cent"] * 100 / v["faturamento_cent"] if v["faturamento_cent"] else 0
-            add(f"- {f['tipo']}: {_dinheiro(f['valor_cent'])} ({parte:.0f}%)")
+            add(f"- {f['tipo']}: {_dinheiro(f['valor_cent'])} em {vezes.get(f['tipo'], 0)} pagamento(s) ({parte:.0f}%)")
         add("   O dinheiro em espécie é o que deve estar na gaveta (menos troco inicial e sangrias).")
     else:
         add("Nenhum pagamento no dia.")
     add("")
-    titulo("PRODUTOS QUE MAIS VENDERAM")
-    if r["produtos"]:
-        for i, p in enumerate(r["produtos"][:10], start=1):
-            add(f"{i:>2}. {p['nome']} — {_qtd(p['quantidade'])} un. — {_dinheiro(p['valor_cent'])}")
+    titulo("HORA A HORA")
+    por_hora: dict[str, list] = defaultdict(lambda: [0, 0])
+    for x in fechadas:
+        bloco = por_hora[str(x.get("fechada_em") or "")[:13]]           # a hora de verdade: a madrugada fica no fim
+        bloco[0] += 1
+        bloco[1] += int(x.get("total_cent") or 0)
+    for hora in sorted(por_hora):
+        add(f"{hora[11:13]}h: {por_hora[hora][0]} venda(s), {_dinheiro(por_hora[hora][1])}")
+    if por_hora:
+        pico = max(por_hora, key=lambda h: por_hora[h][1])
+        add(f"   Horário mais forte: {pico[11:13]}h ({_dinheiro(por_hora[pico][1])} em {por_hora[pico][0]} venda(s)).")
     else:
+        add("Sem vendas.")
+    add("")
+    produtos: dict[str, list] = defaultdict(lambda: [0.0, 0])
+    itens_cancelados = []
+    for x in fechadas:
+        for i in _dicionarios(x.get("itens")):
+            if i.get("cancelado"):
+                itens_cancelados.append((x, i))
+                continue
+            prod = produtos[str(i.get("nome") or "Sem nome")[:50]]
+            prod[0] += float(i.get("quantidade") or 0)
+            prod[1] += int(i.get("total_cent") or 0)
+    ordenados = sorted(produtos.items(), key=lambda kv: (-kv[1][1], kv[0]))
+    titulo(f"PRODUTOS VENDIDOS ({len(ordenados)})")
+    for n, (nome_produto, (quantidade, valor)) in enumerate(ordenados[:PRODUTOS_NO_EMAIL], start=1):
+        add(f"{n:>2}. {nome_produto} — {_qtd(quantidade)} un. — {_dinheiro(valor)}")
+    if len(ordenados) > PRODUTOS_NO_EMAIL:
+        resto = ordenados[PRODUTOS_NO_EMAIL:]
+        add(f"    e mais {len(resto)} produtos somando {_dinheiro(sum(valor for _, (_, valor) in resto))}.")
+    if not ordenados:
         add("Nenhum produto vendido.")
-    if r["por_hora"]:
-        pico = max(r["por_hora"], key=lambda h: h["valor_cent"])
-        add(f"   Horário mais forte: {pico['hora']}h ({_dinheiro(pico['valor_cent'])} em {pico['quantidade']} venda(s)).")
+    add("")
+    titulo("QUEM VENDEU")
+    operadores: dict[str, list] = defaultdict(lambda: [0, 0, 0])
+    for x in fechadas:
+        quem = operadores[str(x.get("operador") or "Sem operador")[:40]]
+        quem[0] += 1
+        quem[1] += int(x.get("total_cent") or 0)
+        quem[2] += int(x.get("desconto_cent") or 0)
+    for nome_operador, (quantas, valor, desconto) in sorted(operadores.items(), key=lambda kv: -kv[1][1]):
+        add(f"- {nome_operador}: {quantas} venda(s), {_dinheiro(valor)}"
+            + (f", {_dinheiro(desconto)} em descontos" if desconto else ""))
+    if not operadores:
+        add("Ninguém vendeu.")
+    add("")
+    titulo("CANCELAMENTOS E DESCONTOS")
+    for x in canceladas[:30]:
+        add(f"- Cancelada: cupom {x.get('cupom') or '?'}, {str(x.get('fechada_em') or '')[11:16]}, "
+            f"{_dinheiro(int(x.get('total_cent') or 0))}"
+            + (f", por {x['cancelada_por']}" if x.get("cancelada_por") else "")
+            + f". Motivo: {str(x.get('motivo_cancelamento') or 'não informado')[:120]}")
+    if itens_cancelados:
+        add(f"Itens cancelados dentro de vendas fechadas: {len(itens_cancelados)} "
+            f"({_dinheiro(sum(int(i.get('total_cent') or 0) for _, i in itens_cancelados))}).")
+        for x, i in itens_cancelados[:15]:
+            add(f"   - {_qtd(i.get('quantidade'))} x {str(i.get('nome') or '')[:40]} (cupom {x.get('cupom') or '?'}, "
+                f"{str(x.get('fechada_em') or '')[11:16]})")
+    for x in [x for x in fechadas if int(x.get("desconto_cent") or 0) > 0][:30]:
+        add(f"- Desconto: cupom {x.get('cupom') or '?'}, {str(x.get('fechada_em') or '')[11:16]}, "
+            f"{_dinheiro(int(x['desconto_cent']))} numa venda de {_dinheiro(int(x.get('total_cent') or 0))}"
+            + (f" ({x['operador']})" if x.get("operador") else ""))
+    if not canceladas and not itens_cancelados and not v["desconto_cent"]:
+        add("Nenhum cancelamento e nenhum desconto.")
     add("")
     pares = painel._ler_caixas(db, chave_loja)
-    fechamentos, sangrias, acertos, estoque = [], [], [], {}
+    fechamentos, sangrias, acertos, estoque, abertos = [], [], [], {}, []
     for linha, dados in pares:
+        turno_aberto = dados.get("caixa") if isinstance(dados.get("caixa"), dict) else None
+        if turno_aberto and turno_aberto.get("aberto_em"):
+            abertos.append((turno_aberto, linha.recebido_em, dados.get("momento")))
         fechamentos += [f for f in (painel._fechamentos_publicos(dados) or []) if f["dia"] == dia]
         sangrias += [s for s in (painel._sangrias_publicas(dados) or []) if s["dia"] == dia]
         bloco = painel._comissoes_publicas(dados) or {}
@@ -213,20 +285,21 @@ def montar(db: Session, chave_loja: str, dia: str) -> tuple[str, str]:
             estoque = dados["estoque"]
     titulo("CAIXA (FECHAMENTOS E SANGRIAS)")
     if fechamentos:
-        for f in fechamentos:
+        for f in sorted(fechamentos, key=lambda f: f["fechado_em"]):
             diferenca = f["resultado_cent"]
             situacao = ("bateu certinho" if diferenca == 0 else
                         f"SOBROU {_dinheiro(diferenca)}" if diferenca > 0 else f"FALTOU {_dinheiro(-diferenca)}")
-            add(f"- Turno {f['turno_numero']} ({f['operador'] or 'sem operador'}): esperado {_dinheiro(f['esperado_cent'])}, "
-                f"contado {_dinheiro(f['valor_final_cent'])} — {situacao}.")
+            add(f"- Turno {f['turno_numero']} ({f['operador'] or 'sem operador'}), aberto {f['aberto_em'][11:16]} e fechado "
+                f"{f['fechado_em'][11:16]}: fundo {_dinheiro(f['valor_inicial_cent'])}, esperado "
+                f"{_dinheiro(f['esperado_cent'])}, contado {_dinheiro(f['valor_final_cent'])} — {situacao}.")
         add("   'Esperado' é o que o sistema calcula que deveria ter na gaveta; 'contado' é o que o operador contou.")
     else:
         add("Nenhum turno fechado neste dia (ou o caixa ainda não mandou o fechamento).")
     if sangrias:
         total = sum(s["valor_cent"] for s in sangrias)
         add(f"Sangrias (dinheiro retirado da gaveta): {len(sangrias)}, total {_dinheiro(total)}.")
-        for s in sangrias[:10]:
-            add(f"   - {_dinheiro(s['valor_cent'])} {('— ' + s['descricao']) if s['descricao'] else ''}"
+        for s in sangrias[:30]:
+            add(f"   - {s['criado_em'][11:16]}: {_dinheiro(s['valor_cent'])} {('— ' + s['descricao']) if s['descricao'] else ''}"
                 f"{(' (' + s['operador'] + ')') if s['operador'] else ''}")
     add("")
     if acertos:
@@ -258,6 +331,22 @@ def montar(db: Session, chave_loja: str, dia: str) -> tuple[str, str]:
         atencao.append(f"{v['canceladas']} venda(s) cancelada(s)")
     if any(f["resultado_cent"] < 0 for f in fechamentos):
         atencao.append("faltou dinheiro no fechamento de caixa")
+    if any(f["esperado_cent"] > 0 and f["valor_final_cent"] == 0 for f in fechamentos):
+        atencao.append("um operador declarou R$ 0,00 na gaveta (tudo indica que não contou o dinheiro)")
+    for turno_aberto, recebido_em, momento in abertos:
+        # As duas horas são do relógio do caixa (sem fuso no meio). Caixa que parou de mandar há mais de um dia fica de
+        # fora: o turno pode ter sido fechado sem a nuvem saber.
+        try:
+            formato = "%Y-%m-%d %H:%M:%S"
+            if (datetime.now() - datetime.strptime(str(recebido_em)[:19], formato)).total_seconds() > 86400:
+                continue
+            horas = (datetime.strptime(str(momento)[:19], formato)
+                     - datetime.strptime(str(turno_aberto["aberto_em"])[:19], formato)).total_seconds() / 3600
+        except ValueError:
+            continue
+        if horas > 30:
+            atencao.append(f"o turno de {turno_aberto.get('operador') or 'um caixa'} está aberto há {int(horas // 24)} dia(s): "
+                           "sem fechar todo dia, a diferença de caixa acumula")
     if v["faturamento_cent"] and v["desconto_cent"] * 10 > v["faturamento_cent"]:
         atencao.append("descontos acima de 10% do faturamento")
     if not vendas:

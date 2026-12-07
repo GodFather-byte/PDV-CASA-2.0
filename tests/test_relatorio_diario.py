@@ -10,7 +10,7 @@ from unittest import mock
 from tests.test_painel_dono import BaseNuvem, TestClient, nuvem
 
 if TestClient is not None:
-    from backend import relatorio_diario as rel
+    from backend import painel, relatorio_diario as rel
     DISPARAR = rel.disparar_em_segundo_plano          # a função real (o setUp a troca para a nuvem não mandar nada)
 
 DIA = "2026-10-03"                                   # o dia do relógio dos testes do caixa
@@ -55,7 +55,9 @@ class TesteRelatorioDiario(BaseNuvem):
         self.assertIn("Adega 1", assunto)
         self.assertIn("03/10", assunto)
         for trecho in ("1) RESUMO DO DIA", "em 2 venda(s)", "Ticket médio", "2) COMO FOI PAGO", "Dinheiro", "Pix",
-                       "3) PRODUTOS QUE MAIS VENDERAM", "4) CAIXA", "5) ESTOQUE", "PONTOS DE ATENÇÃO",
+                       "em 1 pagamento(s)", "3) HORA A HORA", "21h: 2 venda(s)", "4) PRODUTOS VENDIDOS (1)",
+                       "5) QUEM VENDEU", "- ADM: 2 venda(s)", "6) CANCELAMENTOS E DESCONTOS",
+                       "Nenhum cancelamento e nenhum desconto.", "7) CAIXA", "8) ESTOQUE", "PONTOS DE ATENÇÃO",
                        "sábado, 03/10/2026"):
             self.assertIn(trecho, corpo)
         nome = self.banco.um("SELECT nome FROM produtos WHERE id = ?", (self.skol,))["nome"]
@@ -77,6 +79,33 @@ class TesteRelatorioDiario(BaseNuvem):
             _, corpo = rel.montar(db, "ADEGA-1", DIA)
         self.assertIn("FALTOU R$ 5,00", corpo)
         self.assertIn("faltou dinheiro no fechamento de caixa", corpo)
+        self.assertIn("aberto 21:00 e fechado 21:00: fundo R$ 100,00", corpo)
+
+    def test_relatorio_detalha_cancelamento_sangria_e_gaveta_nao_contada(self):
+        self.venda_fechada((self.skol, 1))
+        cancelada = self.venda_fechada((self.agua, 1))
+        self.caixa.cancelar_venda(cancelada["id"], "cliente desistiu")
+        self.turnos.movimentar(self.turno, self.adm, "saida", 500, "malote")
+        self.turnos.fechar(self.turno, self.adm, 0, justificativa="não contei")
+        self.subir()
+        with nuvem.SessionLocal() as db:
+            _, corpo = rel.montar(db, "ADEGA-1", DIA)
+        for trecho in ("- Cancelada: cupom", "por ADM. Motivo: cliente desistiu", "   - 21:00: R$ 5,00 — malote (ADM)",
+                       "um operador declarou R$ 0,00 na gaveta"):
+            self.assertIn(trecho, corpo)
+        self.assertNotIn("está aberto há", corpo)
+
+    def test_turno_aberto_ha_dias_entra_nos_pontos_de_atencao_so_com_caixa_que_esta_mandando(self):
+        self.venda_fechada((self.skol, 1))
+        self.banco.executar("UPDATE turnos SET aberto_em = '2026-10-01 09:00:00' WHERE id = ?", (self.turno,))
+        self.subir()
+        with nuvem.SessionLocal() as db:
+            _, corpo = rel.montar(db, "ADEGA-1", DIA)
+            self.assertIn("está aberto há 2 dia(s): sem fechar todo dia, a diferença de caixa acumula", corpo)
+            for linha in db.query(painel.PainelCaixa).filter_by(chave_loja="ADEGA-1"):
+                linha.recebido_em = "2026-01-01 00:00:00"                   # o caixa sumiu: não dá para afirmar nada
+            db.commit()
+            self.assertNotIn("está aberto há", rel.montar(db, "ADEGA-1", DIA)[1])
 
     # ---- envio automático
     def test_envia_uma_vez_por_dia_para_cada_email(self):

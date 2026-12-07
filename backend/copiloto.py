@@ -38,7 +38,8 @@ CHAVE_CENTRAL = "CENTRAL"
 MAX_MENSAGENS = 24
 MAX_TEXTO = 4000
 MAX_RODADAS = 8
-MAX_RESPOSTA = 4096                    # tokens: vendas hora a hora com os produtos de um dia cheio passam de 2 mil
+MAX_RESPOSTA = 6000                    # tokens: hora a hora com os produtos de um dia cheio passou de 4 mil em uso real;
+#                                        mais que isto não cabe nos 90 s da chamada (o caixa espera 120 s)
 MAX_ALTERACOES = 60
 TIPOS_PERMITIDOS = ("cadastro.salvar", "estoque.movimento", "produtos.importar")
 CAMPOS_PRODUTO = {"nome": str, "preco_cent": int, "custo_medio_cent": int, "preco_gelada_cent": int,
