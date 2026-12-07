@@ -69,6 +69,7 @@ ACESSOS = [
 
 CONFIG_PADRAO = {
     "permitir_venda_sem_estoque": "S", "pagamento_direto": "N",
+    "forma_inicial_venda": "dinheiro",   # a forma que começa marcada a cada venda: dinheiro, primeira (da lista) ou escolher
     "num_mesas": "50", "cobra_servico_mesa": "S", "servico_pct": "10",
     "num_comandas": "10000", "cobra_servico_comanda": "S", "painel_mesas_fixo": "S", "posicao_padrao": "comanda", "tema_visual": "escuro", "caixa_tela_cheia": "S",
     "controle_garcom": "N", "comissao_garcom_pct": "0",
@@ -219,9 +220,25 @@ def aplicar_padrao_telegram_23h(banco) -> None:
         banco.cfg_set(CHAVE_RESUMO_23H_APLICADO, "S")
 
 
+def _forma_inicial_de_quem_ja_arrumou_a_lista(banco) -> str:
+    """O valor de `forma_inicial_venda` para o banco que ainda não tem a chave (loja atualizando o programa).
+
+    Loja que já tinha posto o dinheiro por último na lista de formas (ordem maior que a de todas as outras) queria que a
+    venda não começasse em dinheiro; o caixa antigo ignorava a ordem e marcava Dinheiro pelo nome. Ela passa a começar na
+    primeira da lista. Com o dinheiro em qualquer outra posição, e em banco novo, fica `dinheiro`: nada muda."""
+    formas = [str(r["tipo"]).strip().casefold() for r in banco.todos(
+        "SELECT tipo FROM tipos_pagamento WHERE ativo = 1 AND caixa = 1 ORDER BY ordem, tipo")]
+    if len(formas) >= 2 and "dinheiro" in formas[-1] and not any("dinheiro" in f for f in formas[:-1]):
+        return "primeira"
+    return "dinheiro"
+
+
 def aplicar(banco) -> None:
     """Idempotente: só insere o que ainda não existe."""
     with banco.transacao():
+        if banco.valor("SELECT valor FROM config WHERE chave = 'forma_inicial_venda'") is None:
+            banco.executar("INSERT OR IGNORE INTO config(chave, valor) VALUES ('forma_inicial_venda', ?)",
+                           (_forma_inicial_de_quem_ja_arrumou_a_lista(banco),))
         for chave, valor in CONFIG_PADRAO.items():
             banco.executar("INSERT OR IGNORE INTO config(chave, valor) VALUES (?, ?)", (chave, valor))
         for modulo, descricao, grupo, nivel in ACESSOS:

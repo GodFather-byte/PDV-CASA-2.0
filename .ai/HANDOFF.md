@@ -1,51 +1,60 @@
-# Handoff de 07/12/2026: fechamento de caixa por e-mail e guardado na nuvem (branch `fechamento-por-email`)
+# Handoff de 07/12/2026: fechamento de caixa por e-mail, folha guardada na nuvem e forma que começa marcada
 
 Pedido do dono: receber cada fechamento de caixa das adegas E&A Superações por e-mail (ele acompanha os fechamentos
-delas), a folha da impressora guardada em formato digital (hoje não dá para reimprimir), mais detalhe nos relatórios,
-débito em primeiro e dinheiro por último na escolha da forma de pagamento.
+delas), a folha da impressora guardada em formato digital (não dava para reimprimir), mais detalhe nos relatórios,
+débito em primeiro e dinheiro por último na escolha da forma de pagamento, e um jeito de evitar erro de dinheiro.
 
-**Parte 1, nuvem (esta entrega; não precisa de versão nova do caixa):**
+**Nuvem (no ar desde 07/12, PR #247; não depende da versão do caixa):**
 
-- `backend/fechamentos.py` (novo). Cada turno fechado que chega no retrato vira uma linha em `painel_fechamentos`
-  (uma vez só, mesmo com vários caixas no mesmo banco; fica 400 dias). Com o aviso ligado, sai um e-mail em seguida:
-  a folha do fechamento, os detalhes do turno (vendas, hora a hora, produtos, cancelamentos, descontos, sangrias,
-  pontos de atenção) e o mesmo texto em PDF anexo. Fechamento que chega com mais de 12 h só é guardado.
+- `backend/fechamentos.py`. Cada turno fechado que chega no retrato vira uma linha em `painel_fechamentos` (uma vez só,
+  mesmo com vários caixas no mesmo banco; fica 400 dias). Com o aviso ligado, sai um e-mail em seguida: a folha do
+  fechamento, os detalhes do turno (vendas, hora a hora, produtos, cancelamentos, descontos, sangrias, pontos de
+  atenção) e o mesmo texto em PDF anexo. Fechamento que chega com mais de 12 h só é guardado.
 - O aviso é por loja (`fechamentos_avisos`): liga no painel do dono, aba Relatórios. Sem e-mail próprio, vai para os
   e-mails do relatório diário. Na mesma tela: lista dos fechamentos guardados, a folha, "Baixar PDF para imprimir" e
-  "Mandar de novo por e-mail" (3 por hora).
-- Caixa de hoje não manda a folha: a nuvem monta uma no formato da fita com os dados do fechamento. O protocolo para o
-  caixa mandar a folha exata já está na nuvem: retrato com `manda_folha: true`, corpo do envio com
-  `fechamentos: [{turno_numero, fechado_em, folha}]`, e a nuvem pede o que falta em `fechamentos_folhas` na resposta
-  (5 por vez, 3 pedidos por folha; `folha` vazia = o caixa não consegue refazer). Falta o lado do caixa (parte 2).
+  "Mandar de novo por e-mail" (3 por hora). **Já está ligado nas quatro lojas E&A** (direto no banco, a pedido do
+  dono): a loja 2 usa o e-mail do relatório diário dela; as outras receberam o mesmo endereço.
 - Estados do e-mail (`email_situacao`): vazio (loja sem aviso), `esperando` (a folha de um caixa que sabe mandar, até
   3 min), `aguardando` (o caixa ainda tem mais vendas para subir do que as que vieram no envio), `pendente`,
-  `enviando`, `enviado`, `falhou` (4 tentativas), `antigo`.
+  `enviando`, `enviado`, `falhou` (4 tentativas, com 5 min entre elas), `antigo`.
 - O arquivo roda DEPOIS do commit das vendas, em transação própria (`guardar_do_envio`): erro ali não derruba o envio
-  do caixa. O e-mail sai em tarefa de fundo, com reserva da linha no banco.
+  do caixa. O e-mail sai em tarefa de fundo, com reserva da linha no banco. Enquanto há fechamento na fila, um
+  despertador do processo (`_agendar`, 60 s) olha de novo: o caixa só manda dados quando algo muda, e a loja que fechou
+  o turno costuma desligar o computador.
+- Se o serviço de e-mail recusar a versão com HTML e PDF, vai só o texto (`_enviar`).
 - As vendas ficam 120 dias na nuvem e o fechamento, mais de um ano: o texto completo fica guardado na linha (quando o
   e-mail sai ou, sem aviso, uns 15 min depois de chegar).
-- Caixa antigo não diz de qual terminal é o turno. Vale o terminal de quem mandou; se ele não tem venda no intervalo,
-  valem as vendas achadas pela hora e pelo número do turno. Com dois caixas no mesmo banco e turnos de mesmo número ao
-  mesmo tempo, os detalhes podem misturar: resolve quando o caixa mandar `terminal` no fechamento (parte 2).
-- `enviar_email` aceita versão HTML e anexos PDF/TXT (Brevo e SMTP), até 2 MB.
 - Relatório diário (`backend/relatorio_diario.py`): ganhou hora a hora, lista de produtos (60), quem vendeu,
   cancelamentos com motivo, descontos, hora de cada sangria, abertura/fechamento/fundo de cada turno e dois alertas
   (gaveta declarada R$ 0,00; turno aberto há mais de um dia, só para caixa que mandou dados nas últimas 24 h).
-- Retaguarda web: `apiCopiloto` e `apiCentral` trocavam `estado.base` enquanto esperavam a resposta; com a IA
-  demorando, os outros pedidos da tela saíam para `/copiloto/...` (404) e dois pedidos cruzados deixavam o endereço
-  errado. Agora `api()` recebe o endereço do pedido.
-- Copiloto: resposta até 6000 tokens (a de 4096 cortou em uso real) e `LINHAS_NA_RESPOSTA` 240. Mais que isso não
-  cabe nos 90 s da chamada.
+- Retaguarda web: `apiCopiloto` e `apiCentral` não trocam mais `estado.base` enquanto esperam a resposta.
+- Copiloto: resposta até 6000 tokens e `LINHAS_NA_RESPOSTA` 240 (mais que isso não cabe nos 90 s da chamada).
 
-**O que achei nas E&A (produção, 07/12):** a loja 1 não manda dados desde 26/11 (versão 1.14.29). Na loja 2, três
-fechamentos com gaveta declarada R$ 0,00 ou muito abaixo do esperado, turno aberto por dias e uma forma "DINHEIRO"
-duplicada. A venda começa marcada em Dinheiro (`_forma_padrao` em `src/ui_qt/caixa.py`): quem recebe no Enter sem
-escolher lança cartão e Pix como dinheiro, e o esperado na gaveta infla.
+**Caixa (esta entrega; precisa de versão nova):**
 
-**Parte 2, caixa (próxima versão):** mandar a folha exata (`manda_folha`, `fechamentos`, responder a
-`fechamentos_folhas`), `terminal` e `justificativa` em cada fechamento do retrato, reimprimir a folha de um
-fechamento antigo no caixa, e a forma que começa marcada passar a ser a primeira da lista (campo Ordem do cadastro de
-formas de pagamento) em vez de Dinheiro fixo.
+- **Folha exata** (`src/sync/folhas_fechamento.py`, novo): o retrato leva `manda_folha: true` e cada fechamento ganhou
+  `terminal` e `justificativa`. No envio que leva o retrato vai a folha (o mesmo texto da impressora, refeito do resumo
+  guardado na auditoria do fechamento) de cada turno fechado ainda não entregue, mais as que a nuvem pediu em
+  `fechamentos_folhas`. O que foi entregue e o que foi pedido ficam em chaves `painel_folhas_*` da configuração
+  (prefixo que não invalida o retrato). A folha não vai em envio sem retrato: a nuvem só casa a folha com o
+  fechamento que veio no retrato. Sem conseguir refazer, vai vazia e a nuvem para de pedir.
+- **Reimprimir fechamento de turno** (Operações do caixa): os 15 últimos turnos fechados, 2ª via com os mesmos números
+  (`ImpressaoController.reimpressao_fechamento`). Quem não tem nível para `rel_caixa` precisa da senha do supervisor.
+- **Forma que começa marcada a cada venda** (`forma_inicial_venda`, Configurações > Caixa): `dinheiro` (padrão, como
+  sempre foi), `primeira` (a do topo da lista, pelo campo Ordem de Tipos de Pagamento) ou `escolher` (nenhuma: o Enter
+  não recebe sem forma). Não virou "sempre a primeira da lista" porque forma cadastrada pelo dono nasce com ordem 0 e
+  passaria na frente do Dinheiro sem ninguém pedir. Os avisos do recebimento direto montam as letras pelas formas da
+  lista (`_dica_formas`). A configuração sobe para a retaguarda da nuvem como as outras.
+
+**O que achei nas E&A (produção, 07/12):** a loja 1 não manda dados desde 26/11 (versão 1.14.29); as lojas 3 e 4 nunca
+ligaram um caixa. Na loja 2, fechamentos com gaveta declarada R$ 0,00 ou muito abaixo do esperado e turno aberto por
+dias. Em 05/12 alguém lá desativou o "Dinheiro" e criou "DINHEIRO" com ordem 14 para ele ficar por último, mas a venda
+continuava começando em dinheiro (o caixa procurava a forma pelo nome). Com a versão nova: `forma_inicial_venda` em
+`primeira` resolve; o ideal é reativar o "Dinheiro" original com ordem maior e desativar o duplicado, para o histórico
+não ficar em duas formas.
+
+**Falta:** publicar a versão do caixa e, na loja 2, escolher a forma inicial (pela retaguarda ou em Configurações).
+Se pedirem: folha do fechamento também no copiloto e reimpressão pelo menu de relatórios (hoje só com turno aberto).
 
 # Handoff de 05/12/2026: copiloto responde vendas hora a hora e tudo do caixa (branch `copiloto-vendas-por-hora`)
 

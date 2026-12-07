@@ -304,7 +304,7 @@ class JanelaCaixa(QMainWindow):
         self.com_mesas = ctx.banco.cfg_bool("usar_mesas", True)
         self._subgrupo_rapido = None
         self.venda_id: int | None = None
-        self._venda_da_forma = -1                  # a venda para a qual a forma de pagamento já foi posta em Dinheiro
+        self._venda_da_forma = -1                  # a venda para a qual a forma inicial de pagamento já foi marcada
         self.dialogos = Dialogos(self)
         self.documentos: list[QDialog] = []
         self._ocupado = False
@@ -690,6 +690,7 @@ class JanelaCaixa(QMainWindow):
                 ("sangria", "Sangria / suprimento (F7)", self.sangria), ("repique", "Repique", self.repique),
                 ("gaveta", "Abrir gaveta", self.gaveta), ("balanca", "Capturar peso", self.balanca),
                 ("reimpressao", "Reimprimir cupom", self.reimprimir),
+                ("reimpressao_fechamento", "Reimprimir fechamento de turno", self.reimprimir_fechamento),
                 ("nomear", "Nomear comanda", self.nomear_comanda),
                 ("leitor", "Leitor óptico liga/desliga (F3)", self.alternar_leitor),
                 ("leitura_x", "Leitura X (parcial do turno - gerencial)", self.leitura_x),
@@ -758,6 +759,7 @@ class JanelaCaixa(QMainWindow):
         self.cmb_forma = QComboBox()
         self.cmb_forma.setObjectName("forma")
         self.cmb_forma.setAccessibleName("Forma de pagamento")
+        self.cmb_forma.setPlaceholderText("Escolha a forma")      # aparece quando nenhuma está marcada
         self.cmb_forma.currentIndexChanged.connect(lambda _i: self._sugerir_valor())
         self.cmb_forma.installEventFilter(self)
         c_dir.addWidget(self.cmb_forma)
@@ -937,21 +939,41 @@ class JanelaCaixa(QMainWindow):
         self._carregar_formas()
         self.recarregar()
 
+    def _modo_forma_inicial(self) -> str:
+        """Configurações > Caixa > forma que começa marcada a cada venda: `dinheiro` (como sempre foi), `primeira` (a do
+        topo da lista, pelo campo Ordem de Tipos de Pagamento) ou `escolher` (nenhuma: o operador escolhe em toda venda)."""
+        modo = (self.ctx.banco.cfg("forma_inicial_venda") or "").strip()
+        return modo if modo in ("primeira", "escolher") else "dinheiro"
+
     def _forma_padrao(self) -> None:
-        """Dinheiro a cada venda. Pedido online já deixa marcada a forma que o cliente escolheu no celular."""
+        """A forma que começa marcada a cada venda, pela configuração: Dinheiro, a primeira da lista ou nenhuma. Quem recebe
+        no Enter sem escolher lança tudo nessa forma, por isso a casa decide qual é. Pedido online já deixa marcada a forma
+        que o cliente escolheu no celular."""
         v = self.venda()
-        palavras = {
+        online = {
             "dinheiro": ("dinheiro",),
             "pix": ("pix",),
             "cartao": ("cartao", "cartão", "credito", "crédito", "debito", "débito"),
-        }.get((v or {}).get("forma_online") or "", ("dinheiro",))
-        i = 0
+        }.get((v or {}).get("forma_online") or "")
+        modo = self._modo_forma_inicial()
+        palavras = online or (("dinheiro",) if modo == "dinheiro" else ())
+        i = -1 if modo == "escolher" and not online else 0
         for k in range(self.cmb_forma.count()):
             texto = self.cmb_forma.itemText(k).strip().casefold()
             if any(p in texto for p in palavras):
                 i = k
                 break
         self.cmb_forma.setCurrentIndex(i)
+
+    def _dica_formas(self) -> str:
+        """As teclas das outras formas, para os avisos do recebimento: "D débito, C crédito, P Pix"."""
+        dicas = []
+        for k in range(self.cmb_forma.count()):
+            palavras = self.cmb_forma.itemText(k).split()
+            if k != self.cmb_forma.currentIndex() and palavras:
+                nome = palavras[-1]
+                dicas.append(f"{nome[0].upper()} {nome if len(nome) <= 3 else nome.lower()}")
+        return ", ".join(dicas[:6])
 
     def _carregar_formas(self) -> None:
         atual = self.cmb_forma.currentData()
@@ -960,7 +982,8 @@ class JanelaCaixa(QMainWindow):
         for f in self.ctx.caixa.formas_pagamento():
             self.cmb_forma.addItem(f["tipo"], int(f["id"]))
         i = self.cmb_forma.findData(atual) if atual is not None else -1
-        self.cmb_forma.setCurrentIndex(i if i >= 0 else 0)
+        # Sem forma marcada para manter: a primeira, ou nenhuma quando a casa manda o operador escolher em toda venda.
+        self.cmb_forma.setCurrentIndex(i if i >= 0 else (-1 if self._modo_forma_inicial() == "escolher" else 0))
         self.cmb_forma.blockSignals(False)
     def _mostrar_foto(self, produto: dict | None) -> None:
         """Foto do produto que acabou de ser lançado, para o operador conferir. Sem foto, o espaço fica livre."""
@@ -977,7 +1000,7 @@ class JanelaCaixa(QMainWindow):
     def recarregar(self) -> None:
         """Atualiza a venda da tela (itens, total, pagamentos) e a lista de mesas e comandas abertas."""
         v = self.venda()
-        if (v["id"] if v else None) != self._venda_da_forma:      # outra venda (ou a anterior foi fechada): recomeça em Dinheiro
+        if (v["id"] if v else None) != self._venda_da_forma:      # outra venda (ou a anterior foi fechada): recomeça na forma inicial
             self._venda_da_forma = v["id"] if v else None
             self._forma_padrao()
         if not self._em_cancelamento():
@@ -1944,6 +1967,30 @@ class JanelaCaixa(QMainWindow):
         self._documento_operacao(f"2ª via cupom {n}", lambda: self.ctx.impressao.cupom(vid, segunda_via=True),
                                   f"2via_cupom_{n}", "cupom", venda_id=vid)
 
+    def reimprimir_fechamento(self) -> None:
+        """2ª via da folha de um turno já fechado (a impressora falhou, o papel sumiu), refeita do que o fechamento guardou.
+        Mostra os números do turno: quem não tem nível para o relatório de fechamentos precisa da senha de um supervisor."""
+        if not self._pode_operar():
+            return
+        if not self.ctx.acesso.pode(self.ctx.operador, "rel_caixa") and not self._pedir_supervisor(
+                "rel_caixa", "Reimprimir o fechamento de um turno exige autorização:"):
+            return
+        fechados = self.ctx.turnos.fechados_recentes(15)
+        if not fechados:
+            self.dialogos.aviso("Reimprimir fechamento", "Ainda não há turno fechado neste caixa.")
+            return
+        varios_caixas = len({t["terminal"] for t in fechados}) > 1
+        opcoes = [(t["id"], f"{fmt.fmt_datahora(t['fechado_em'])[:16]}  ·  turno {t['numero']}"
+                            + (f" do caixa {t['terminal']}" if varios_caixas else "")
+                            + f"  ·  {t['operador'] or 'sem operador'}  (nº {t['id']})") for t in fechados]
+        turno_id = self.dialogos.escolher("Reimprimir fechamento", "Turno fechado (2ª via da folha):", opcoes)
+        if turno_id is None:
+            return
+        numero = next(t["numero"] for t in fechados if t["id"] == turno_id)
+        self._documento_operacao(f"2ª via do fechamento do turno {numero}",
+                                  lambda: self.ctx.impressao.reimpressao_fechamento(turno_id),
+                                  f"2via_fechamento_turno_{numero}", "fechamento")
+
     def iniciar_cancelamento(self) -> None:
         if not self._pode_operar() or not self.venda():
             return
@@ -2212,8 +2259,12 @@ class JanelaCaixa(QMainWindow):
         if self._pagamento_direto():
             self._sugerir_valor()
             falta = self.ent_valor.text() or "0,00"
-            self.avisar(f"Enter recebe R$ {falta} em {self.cmb_forma.currentText()} e fecha. Recebeu mais? Digite o valor. "
-                        "Outra forma: D débito, C crédito, P Pix (ou as setas).", AMBAR)
+            if self.cmb_forma.currentIndex() < 0:          # a casa manda escolher a forma em toda venda
+                self.avisar(f"Escolha a forma de pagamento: {self._dica_formas()} (ou as setas). "
+                            f"Depois o Enter recebe R$ {falta} e fecha.", AMBAR)
+            else:
+                self.avisar(f"Enter recebe R$ {falta} em {self.cmb_forma.currentText()} e fecha. Recebeu mais? Digite o "
+                            f"valor. Outra forma: {self._dica_formas()} (ou as setas).", AMBAR)
             self.ent_valor.setFocus()
             self.ent_valor.selectAll()
             return
@@ -2231,12 +2282,19 @@ class JanelaCaixa(QMainWindow):
             return False
         tecla, total = ev.key(), self.cmb_forma.count()
         if tecla in (Qt.Key_Up, Qt.Key_Down) and total:
-            self.cmb_forma.setCurrentIndex((self.cmb_forma.currentIndex() + (1 if tecla == Qt.Key_Down else -1)) % total)
+            atual = self.cmb_forma.currentIndex()
+            if atual < 0:                                 # nenhuma marcada: para baixo começa na primeira, para cima na última
+                self.cmb_forma.setCurrentIndex(0 if tecla == Qt.Key_Down else total - 1)
+            else:
+                self.cmb_forma.setCurrentIndex((atual + (1 if tecla == Qt.Key_Down else -1)) % total)
         elif not self._forma_pela_inicial(ev):
             return False
         self._sugerir_valor()
         self.ent_valor.selectAll()
-        self.avisar(f"{self.cmb_forma.currentText()}: Enter recebe e fecha.", AMBAR)
+        if self.cmb_forma.currentIndex() < 0:
+            self.avisar(f"Nenhuma forma começa com essa letra. Formas: {self._dica_formas()} (ou as setas).", AMBAR)
+        else:
+            self.avisar(f"{self.cmb_forma.currentText()}: Enter recebe e fecha.", AMBAR)
         return True
 
     def _forma_escolhida(self) -> None:
@@ -3058,7 +3116,9 @@ class JanelaCaixa(QMainWindow):
             return
         forma = self.cmb_forma.currentData()
         if forma is None:
-            self.dialogos.aviso("Pagamento", "Escolha a forma de pagamento.")
+            dica = self._dica_formas()
+            self.dialogos.aviso("Pagamento", "Escolha a forma de pagamento" + (f": {dica} (ou as setas)." if dica else "."))
+            (self.ent_valor if self._pagamento_direto() else self.cmb_forma).setFocus()
             return
         try:
             cent = ler_valor_pagamento(self.ent_valor.text())

@@ -1,5 +1,8 @@
 """Fechamento de caixa guardado na nuvem e mandado por e-mail na hora: o que chega no retrato vira arquivo, o e-mail
-sai uma vez só, com a folha, os detalhes do turno e o PDF, e o painel do dono lista, mostra e manda de novo."""
+sai uma vez só, com a folha, os detalhes do turno e o PDF, e o painel do dono lista, mostra e manda de novo.
+
+Aqui o caixa é o de antes da 1.14.52, que não manda a folha (a nuvem monta a dela), salvo nos testes que mandam a folha
+à mão para exercitar o protocolo. O caixa novo de ponta a ponta está em `tests/test_folhas_fechamento.py`."""
 import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import base64
@@ -36,6 +39,20 @@ class BaseFechamentos(BaseNuvem):
         despertador.start()
         self.addCleanup(despertador.stop)
         self.addCleanup(self.esvaziar)
+        # O caixa destes testes é o antigo: não diz que manda a folha, não manda, e o fechamento vai sem terminal.
+        retrato_novo = painel_envio.retrato
+
+        def retrato_antigo(banco):
+            foto = retrato_novo(banco)
+            foto.pop("manda_folha", None)
+            for f in foto.get("fechamentos") or []:
+                f.pop("terminal", None)
+                f.pop("justificativa", None)
+            return foto
+        for alvo in (mock.patch.object(painel_envio, "retrato", side_effect=retrato_antigo),
+                     mock.patch("src.sync.folhas_fechamento.para_envio", return_value=[])):
+            alvo.start()
+            self.addCleanup(alvo.stop)
 
     @staticmethod
     def esvaziar():
@@ -377,6 +394,27 @@ class TestePainelDoDono(BaseFechamentos):
             self.assertIn(f'id="{ident}"', pagina)
         for trecho in ("/fechamentos/aviso", "/reenviar", "carregarFechamentos"):
             self.assertIn(trecho, js)
+
+
+@unittest.skipIf(fechamentos is None, "Dependências da nuvem ausentes")
+class TesteVersaoSoTexto(unittest.TestCase):
+    def test_servico_de_email_recusa_o_pdf_e_o_texto_vai_assim_mesmo(self):
+        chamadas = []
+
+        def enviar_email(destino, assunto, corpo, html=None, anexos=None):
+            chamadas.append((destino, assunto, corpo, html, anexos))
+            if anexos:
+                raise cobranca.ErroCobranca("Brevo recusou o envio (HTTP 400).")
+        with mock.patch.object(cobranca, "enviar_email", side_effect=enviar_email), \
+                self.assertLogs("pdv.fechamentos", level="WARNING"):
+            fechamentos._enviar("dono@exemplo.com", "Fechamento", "a folha", "<pre>a folha</pre>", [("f.pdf", b"%PDF")])
+        self.assertEqual(chamadas, [("dono@exemplo.com", "Fechamento", "a folha", "<pre>a folha</pre>", [("f.pdf", b"%PDF")]),
+                                    ("dono@exemplo.com", "Fechamento", "a folha", None, None)])
+
+    def test_recusa_tambem_do_texto_sobe_o_erro_para_a_fila_tentar_de_novo(self):
+        with mock.patch.object(cobranca, "enviar_email", side_effect=cobranca.ErroCobranca("fora do ar")), \
+                self.assertLogs("pdv.fechamentos", level="WARNING"), self.assertRaises(cobranca.ErroCobranca):
+            fechamentos._enviar("dono@exemplo.com", "Fechamento", "a folha", "<pre>a folha</pre>", [])
 
 
 @unittest.skipIf(fechamentos is None, "Dependências da nuvem ausentes")

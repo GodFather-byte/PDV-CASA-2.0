@@ -315,12 +315,29 @@ def _comissoes(banco, virada: int, hoje: str) -> dict:
             "consumo_pendente_cent": int(drinks)}
 
 
+def _conferencia_do_fechamento(banco, turno_id: int) -> tuple[list[dict], str]:
+    """(conferência por forma, justificativa da diferença) que o fechamento do turno guardou na auditoria."""
+    linha = banco.um(
+        "SELECT depois FROM auditoria_eventos WHERE entidade = 'turnos' AND entidade_id = ? "
+        "AND acao = 'fechamento_conferido' ORDER BY id DESC LIMIT 1", (str(turno_id),))
+    try:
+        conf = json.loads(linha["depois"])["resumo"]["conferencia_fechamento"] if linha and linha["depois"] else None
+    except (ValueError, KeyError, TypeError):
+        conf = None
+    if not isinstance(conf, dict):
+        return [], ""
+    formas = [{"tipo": f.get("tipo") or "", "esperado_cent": int(f.get("esperado_cent") or 0),
+               "informado_cent": f.get("informado_cent"), "diferenca_cent": f.get("diferenca_cent")}
+              for f in conf.get("linhas") or [] if isinstance(f, dict)]
+    return formas, str(conf.get("justificativa") or "")[:300]
+
+
 def _fechamentos_e_sangrias(banco, virada: int, hoje: str) -> tuple[list[dict], list[dict]]:
     """Fechamentos de turno e sangrias (só saída) da janela. Suprimento entra no fechamento, não na lista de sangrias."""
     inicio, _ = fmt.faixa_dia_operacional(_dia_inicio(hoje, DIAS_MOVIMENTO), virada)
     fechamentos = []
     for t in banco.todos(
-            """SELECT t.id, t.numero, t.aberto_em, t.fechado_em, t.valor_inicial_cent, t.valor_final_cent,
+            """SELECT t.id, t.numero, t.terminal, t.aberto_em, t.fechado_em, t.valor_inicial_cent, t.valor_final_cent,
                       t.esperado_cent, t.resultado_cent, o.nome AS operador,
                       (SELECT COALESCE(SUM(valor_cent), 0) FROM movimentos_caixa m
                        WHERE m.turno_id = t.id AND m.tipo = 'saida') AS sangrias_cent,
@@ -329,10 +346,10 @@ def _fechamentos_e_sangrias(banco, virada: int, hoje: str) -> tuple[list[dict], 
                FROM turnos t LEFT JOIN operadores o ON o.id = t.operador_id
                WHERE t.status = 'fechado' AND t.fechado_em >= ?
                ORDER BY t.fechado_em DESC LIMIT ?""", (inicio, LIMITE_FECHAMENTOS)):
-        from src.whatsapp.caixa import _formas_da_auditoria
-        formas = _formas_da_auditoria(banco, t["id"])
+        formas, justificativa = _conferencia_do_fechamento(banco, t["id"])
         fechamentos.append({
             "turno_numero": int(t["numero"]), "operador": t["operador"] or "",
+            "terminal": int(t["terminal"] or 1),          # com vários caixas no mesmo banco, de qual deles é o turno
             "aberto_em": (t["aberto_em"] or "")[:19], "fechado_em": (t["fechado_em"] or "")[:19],
             "dia": fmt.dia_operacional(t["fechado_em"], virada),
             "valor_inicial_cent": int(t["valor_inicial_cent"] or 0),
@@ -341,7 +358,7 @@ def _fechamentos_e_sangrias(banco, virada: int, hoje: str) -> tuple[list[dict], 
             "resultado_cent": int(t["resultado_cent"] or 0),
             "sangrias_cent": int(t["sangrias_cent"] or 0),
             "suprimentos_cent": int(t["suprimentos_cent"] or 0),
-            "formas": formas,
+            "formas": formas, "justificativa": justificativa,
         })
     sangrias = []
     for m in banco.todos(
@@ -458,6 +475,7 @@ def retrato(banco) -> dict:
     return {
         "loja_nome": config.nome_loja(), "virada_dia_hora": virada,
         "versao_programa": VERSAO,
+        "manda_folha": True,       # este caixa manda a folha do fechamento (src/sync/folhas_fechamento.py)
         "atualizacao_travada": _atualizacao_travada(banco),
         "atualizacao": _atualizacao_situacao(banco),
         "edicao_programa": edicao.atual().chave,
@@ -588,8 +606,18 @@ def enviar(banco, http=None, *, foto=_FOTO_PADRAO) -> dict | None:
             senha_hash = vendas_teste.hash_para_enviar(banco)
             if senha_hash:
                 corpo["seguranca_hash"] = senha_hash      # só o hash da senha de segurança do dono
+        folhas = None
         if foto is not None:
             corpo["retrato"] = foto
+            # A folha do fechamento (a da impressora) vai com o retrato, que é onde a nuvem conhece os fechamentos.
+            from src.sync import folhas_fechamento
+            try:
+                folhas = folhas_fechamento.para_envio(banco)
+            except Exception:                              # noqa: BLE001 - a folha não segura o envio das vendas
+                log.exception("Painel do dono: as folhas de fechamento ficaram de fora deste envio.")
+                folhas = []
+            if folhas:
+                corpo["fechamentos"] = folhas
         if erros:
             corpo["erros"] = [{
                 "assinatura": e["assinatura"], "nivel": e["nivel"], "modulo": e["modulo"],
@@ -597,6 +625,11 @@ def enviar(banco, http=None, *, foto=_FOTO_PADRAO) -> dict | None:
                 "vezes": int(e["vezes"]), "criado_em": e["criado_em"],
             } for e in erros]
         resposta = _postar(banco, corpo, http)
+        if folhas is not None:
+            try:
+                folhas_fechamento.confirmar(banco, folhas, resposta)
+            except Exception:                              # noqa: BLE001 - idem
+                log.exception("Painel do dono: não deu para anotar as folhas de fechamento entregues.")
         if erros and isinstance(resposta.get("erros"), list):
             erros_caixa.marcar_enviados(banco, [a for a in resposta["erros"] if isinstance(a, str)])
         confirmados = {u for u in (resposta.get("uuids") or []) if isinstance(u, str)}
