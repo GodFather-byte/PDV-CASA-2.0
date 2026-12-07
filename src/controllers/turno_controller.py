@@ -60,6 +60,14 @@ class TurnoController:
             raise ErroNegocio("Turno não encontrado.")
         return dict(r)
 
+    def fechados_recentes(self, limite: int = 15) -> list[dict]:
+        """Os últimos turnos fechados (de todos os caixas deste banco), do mais novo para o mais antigo: é a lista de onde
+        o operador escolhe a folha de fechamento para reimprimir."""
+        return [dict(r) for r in self.banco.todos(
+            """SELECT t.id, t.numero, t.terminal, t.aberto_em, t.fechado_em, t.resultado_cent, o.nome AS operador
+               FROM turnos t LEFT JOIN operadores o ON o.id = t.operador_id
+               WHERE t.status = 'fechado' ORDER BY t.fechado_em DESC, t.id DESC LIMIT ?""", (max(int(limite), 1),))]
+
     def numero_sugerido(self) -> int:
         """Próximo número de turno; depois do último volta ao primeiro (manual do Caixa)."""
         total = max(self.banco.cfg_int("num_turnos", 3), 1)

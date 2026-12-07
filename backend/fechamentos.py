@@ -628,8 +628,14 @@ def _pdf(texto: str) -> bytes:
 
 
 def _enviar(destino: str, assunto: str, texto: str, corpo_html: str, anexos: list) -> None:
-    from backend.cobranca_mercadopago import enviar_email
-    enviar_email(destino, assunto, texto, corpo_html, anexos)
+    """Manda a versão completa (formatada e com o PDF). Se o serviço de e-mail recusar, manda só o texto, que leva a folha
+    e os detalhes do mesmo jeito: o dono não fica sem o fechamento por causa do anexo."""
+    from backend.cobranca_mercadopago import ErroCobranca, enviar_email
+    try:
+        enviar_email(destino, assunto, texto, corpo_html, anexos)
+    except ErroCobranca as erro:
+        log.warning("Fechamento por e-mail: a versão com PDF foi recusada (%s); indo só o texto.", type(erro).__name__)
+        enviar_email(destino, assunto, texto)
 
 
 _trava = threading.Lock()

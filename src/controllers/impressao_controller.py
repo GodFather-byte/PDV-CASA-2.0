@@ -516,6 +516,15 @@ class ImpressaoController:
         linhas += [f"Operador: {operador}", "", "", "_" * w, "Assinatura".center(w), "=" * w]
         return "\n".join(linhas)
 
+    def reimpressao_fechamento(self, turno_id: int) -> str:
+        """Segunda via da folha de um turno já fechado, refeita do resumo que o fechamento guardou na auditoria: os mesmos
+        números da folha original, mesmo que as vendas do turno tenham sido alteradas ou apagadas depois."""
+        from src.controllers.turno_controller import TurnoController
+        resumo = TurnoController(self.banco).resumo(turno_id)
+        if "valor_final" not in resumo:
+            raise ErroNegocio("Este turno ainda está aberto: a folha do fechamento sai quando ele for fechado.")
+        return self._segunda_via(self.fechamento(resumo), self.largura())
+
     def leitura_x(self, turno_id: int) -> str:
         """Parcial gerencial do turno (equivale ao uso da Leitura X do manual; não é fiscal)."""
         from src.controllers.turno_controller import TurnoController

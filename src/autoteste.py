@@ -39,7 +39,7 @@ MODULOS = [
     'src.whatsapp.alertas',
     'src.whatsapp.caixa',
     'src.whatsapp.resumo',
-    'src.sync.painel_ritmo',
+    'src.sync.painel_ritmo', 'src.sync.folhas_fechamento',
     'src.sync.painel_status',
     'src.ui_qt.cardapio_qr',
     'src.ui_qt.produto_novo',

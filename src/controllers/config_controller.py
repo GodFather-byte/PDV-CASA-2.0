@@ -56,8 +56,13 @@ CAMPOS_CONFIG = [
     ("tema_visual", "Aparência do programa", "escolha", "Aparência",
      [("escuro", "Modo escuro (fundo escuro, o padrão)"), ("claro", "Modo claro (fundo claro)")]),
     ("caixa_tela_cheia", "Abrir o caixa em tela cheia (Ctrl+F alterna)", "sn", "Aparência"),
-    ("pagamento_direto", "Recebimento direto: Enter vai ao valor já preenchido (Dinheiro) e, com a conta paga, a venda "
-     "fecha sozinha; a letra troca a forma (D débito, C crédito, P Pix)", "sn", "Caixa"),
+    ("pagamento_direto", "Recebimento direto: Enter vai ao valor já preenchido (na forma que começa marcada) e, com a "
+     "conta paga, a venda fecha sozinha; a letra troca a forma (D débito, C crédito, P Pix)", "sn", "Caixa"),
+    ("forma_inicial_venda", "Forma de pagamento que começa marcada a cada venda (quem recebe no Enter sem escolher lança "
+     "nela)", "escolha", "Caixa",
+     [("dinheiro", "Dinheiro"),
+      ("primeira", "A primeira da lista (campo Ordem em Tipos de Pagamento)"),
+      ("escolher", "Nenhuma: o operador escolhe a forma em toda venda")]),
     ("mensagem_rodape", "Mensagem de rodape do cupom", "texto", "Impressao"),
     ("papel_economico", "Cupom e fechamento compactos: sem molduras nem linhas em branco (mesmo conteúdo, menos papel)", "sn",
      "Impressao"),
