@@ -53,8 +53,12 @@ continuava começando em dinheiro (o caixa procurava a forma pelo nome). Com a v
 `primeira` resolve; o ideal é reativar o "Dinheiro" original com ordem maior e desativar o duplicado, para o histórico
 não ficar em duas formas.
 
-**Falta:** publicar a versão do caixa e, na loja 2, escolher a forma inicial (pela retaguarda ou em Configurações).
-Se pedirem: folha do fechamento também no copiloto e reimpressão pelo menu de relatórios (hoje só com turno aberto).
+**Publicado:** versão 1.14.52 liberada para as cinco edições em 07/12 (05:30). A loja 2 das E&A já tinha o dinheiro
+por último na lista: ao atualizar, a venda dela passa a começar no Cartão Débito (`forma_inicial_venda = primeira`,
+posto pelo `sementes.aplicar`). Para voltar ou trocar por "Nenhuma": Configurações > Caixa, ou a retaguarda da nuvem.
+
+**Se pedirem:** folha do fechamento também no copiloto; reimpressão pelo menu de relatórios (hoje só com turno
+aberto); reativar o "Dinheiro" original da loja 2 no fim da lista e desativar o "DINHEIRO" duplicado.
 
 # Handoff de 05/12/2026: copiloto responde vendas hora a hora e tudo do caixa (branch `copiloto-vendas-por-hora`)
 
