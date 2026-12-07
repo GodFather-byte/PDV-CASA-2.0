@@ -1,5 +1,6 @@
 """Copiloto: conversa com ferramentas (API da IA simulada), propostas assinadas que só gravam ao confirmar, rotas do
 caixa, do dono e da central, aplicação no caixa e a janela Qt."""
+import re
 import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import json
@@ -366,6 +367,16 @@ class TestePaginas(unittest.TestCase):
         widget = (RAIZ / "backend" / "copiloto_web" / "copiloto.js").read_text(encoding="utf-8")
         self.assertNotIn("innerHTML", widget)                    # texto da IA nunca vira HTML
         self.assertNotIn(".style.", widget)                      # CSP sem estilo inline
+
+    def test_retaguarda_nao_troca_o_endereco_da_tela_enquanto_a_ia_responde(self):
+        """A IA demora dezenas de segundos. Trocar `estado.base` nesse intervalo mandava os outros pedidos da tela
+        (lista de produtos, salvar) para `/copiloto/...` e, com dois pedidos cruzados, deixava o endereço errado."""
+        js = (RAIZ / "backend" / "retaguarda_web" / "app.js").read_text(encoding="utf-8")
+        self.assertIsNone(re.search(r"estado\.base\s*=[^=]", js))
+        self.assertIn("async function api(caminho, metodo, corpo, base)", js)
+        self.assertIn("fetch((base || estado.base) + caminho, opcoes)", js)
+        self.assertIn('return api(caminho, metodo, corpo, estado.base.replace(/\\/retaguarda$/, "/copiloto"));', js)
+        self.assertIn('return api(caminho, metodo, corpo, "/v1/fornecedor/servicos");', js)
 
 
 if __name__ == "__main__":

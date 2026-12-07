@@ -969,8 +969,9 @@
         <section class="bloco" id="bloco-relatorio-diario">
           <h2>Relatório diário por e-mail</h2>
           <p class="legenda">Todo dia, às 08:00, chega no e-mail o relatório do dia anterior: faturamento, comparação
-            com a semana passada, formas de pagamento, produtos mais vendidos, fechamentos de caixa, sangrias,
-            comissões e estoque para repor, tudo explicado.</p>
+            com a semana passada, formas de pagamento, vendas hora a hora, produtos vendidos, quem vendeu,
+            cancelamentos e descontos, fechamentos de caixa, sangrias, comissões e estoque para repor, tudo
+            explicado.</p>
           <form id="form-relatorio-diario" class="form-relatorio" novalidate>
             <label for="relatorio-emails">E-mails (até 3, separados por vírgula)</label>
             <input id="relatorio-emails" type="text" inputmode="email" autocomplete="email" maxlength="300"
@@ -982,6 +983,34 @@
             </div>
             <p id="relatorio-status" class="legenda" aria-live="polite"></p>
           </form>
+        </section>
+
+        <section class="bloco" id="bloco-fechamentos">
+          <h2>Fechamento de caixa por e-mail</h2>
+          <p class="legenda">Cada vez que um caixa fecha o turno, chega no e-mail a folha do fechamento, as vendas do
+            turno hora a hora, os produtos, os cancelamentos, os descontos e as sangrias, com PDF para imprimir. Os
+            fechamentos também ficam guardados aqui embaixo.</p>
+          <form id="form-fechamentos" class="form-relatorio" novalidate>
+            <label for="fechamentos-emails">E-mails (até 3; em branco vale os do relatório diário)</label>
+            <input id="fechamentos-emails" type="text" inputmode="email" autocomplete="email" maxlength="300"
+                   placeholder="dono@exemplo.com">
+            <label class="linha-check"><input id="fechamentos-ativo" type="checkbox"> Mandar cada fechamento na hora</label>
+            <div class="acoes-relatorio">
+              <button type="submit" class="botao-principal" id="fechamentos-salvar">Salvar</button>
+            </div>
+            <p id="fechamentos-status" class="legenda" aria-live="polite"></p>
+          </form>
+          <h3>Fechamentos guardados</h3>
+          <ul id="fechamentos-lista" class="lista-fechamentos"></ul>
+          <div id="fechamento-aberto" hidden>
+            <div class="acoes-relatorio">
+              <button type="button" class="botao-secundario" id="fechamento-pdf">Baixar PDF para imprimir</button>
+              <button type="button" class="botao-secundario" id="fechamento-reenviar">Mandar de novo por e-mail</button>
+              <button type="button" class="botao-secundario" id="fechamento-fechar">Fechar a folha</button>
+            </div>
+            <p id="fechamento-status" class="legenda" aria-live="polite"></p>
+            <pre id="fechamento-texto" class="folha-fechamento" tabindex="0"></pre>
+          </div>
         </section>
       </section>
 

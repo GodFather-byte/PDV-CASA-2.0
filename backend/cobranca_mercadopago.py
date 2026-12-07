@@ -6,6 +6,7 @@ e só então renova a loja. A varredura periódica também fica neste processo (
 from __future__ import annotations
 
 import argparse
+import base64
 import calendar
 import hashlib
 import hmac
@@ -1056,8 +1057,26 @@ def link_whatsapp(telefone: str, texto: str) -> str:
     return "https://wa.me/" + telefone.lstrip("+") + "?text=" + quote(enxuto)
 
 
-def enviar_email_brevo(destino: str, assunto: str, corpo: str) -> None:
-    """POST https://api.brevo.com/v3/smtp/email com o cabeçalho api-key. Não usa porta SMTP."""
+LIMITE_ANEXOS_BYTES = 2 * 1024 * 1024
+
+
+def _anexos(anexos) -> list[tuple[str, bytes]]:
+    """(nome, bytes) de cada anexo, com nome de arquivo simples (.pdf ou .txt) e tamanho total limitado."""
+    limpos, total = [], 0
+    for nome, dados in anexos or []:
+        nome = re.sub(r"[^A-Za-z0-9._-]", "-", str(nome or ""))[:80]
+        if not nome.lower().endswith((".pdf", ".txt")) or not isinstance(dados, (bytes, bytearray)):
+            raise ErroCobranca("Anexo inválido: só PDF ou texto.")
+        total += len(dados)
+        limpos.append((nome, bytes(dados)))
+    if total > LIMITE_ANEXOS_BYTES:
+        raise ErroCobranca("Anexos grandes demais para o e-mail.")
+    return limpos
+
+
+def enviar_email_brevo(destino: str, assunto: str, corpo: str, html: str | None = None, anexos=None) -> None:
+    """POST https://api.brevo.com/v3/smtp/email com o cabeçalho api-key. Não usa porta SMTP. `html` é a versão com
+    formatação (o texto continua indo para quem lê sem HTML) e `anexos`, uma lista de (nome, bytes)."""
     chave = os.environ.get("BREVO_API_KEY", "").strip()
     remetente = os.environ.get("EMAIL_FROM", "").strip()
     if not chave:
@@ -1072,14 +1091,16 @@ def enviar_email_brevo(destino: str, assunto: str, corpo: str) -> None:
     sender = {"email": remetente}
     if nome:
         sender["name"] = nome
+    carga = {"sender": sender, "to": [{"email": destino}], "subject": assunto, "textContent": corpo}
+    if html:
+        carga["htmlContent"] = html
+    arquivos = _anexos(anexos)
+    if arquivos:
+        carga["attachment"] = [{"name": arquivo, "content": base64.b64encode(dados).decode("ascii")}
+                               for arquivo, dados in arquivos]
     pedido = Request(
         "https://api.brevo.com/v3/smtp/email",
-        data=para_json({
-            "sender": sender,
-            "to": [{"email": destino}],
-            "subject": assunto,
-            "textContent": corpo,
-        }),
+        data=para_json(carga),
         method="POST",
         headers={
             "api-key": chave,
@@ -1096,17 +1117,17 @@ def enviar_email_brevo(destino: str, assunto: str, corpo: str) -> None:
         raise ErroCobranca("Não foi possível chamar a Brevo.") from None
 
 
-def enviar_email(destino: str, assunto: str, corpo: str) -> None:
-    """Brevo (HTTPS) quando BREVO_API_KEY existe; senão SMTP."""
+def enviar_email(destino: str, assunto: str, corpo: str, html: str | None = None, anexos=None) -> None:
+    """Brevo (HTTPS) quando BREVO_API_KEY existe; senão SMTP. `html` e `anexos` são opcionais (fechamento de caixa)."""
     if brevo_configurado():
-        enviar_email_brevo(destino, assunto, corpo)
+        enviar_email_brevo(destino, assunto, corpo, html, anexos)
         return
     if not smtp_configurado():
         raise ErroCobranca("E-mail não configurado. Defina BREVO_API_KEY e EMAIL_FROM, ou o SMTP.")
-    _enviar_email_smtp(destino, assunto, corpo)
+    _enviar_email_smtp(destino, assunto, corpo, html, anexos)
 
 
-def _enviar_email_smtp(destino: str, assunto: str, corpo: str) -> None:
+def _enviar_email_smtp(destino: str, assunto: str, corpo: str, html: str | None = None, anexos=None) -> None:
     host = os.environ["SMTP_HOST"].strip()
     try:
         porta = int(os.environ["SMTP_PORT"].strip())
@@ -1120,6 +1141,11 @@ def _enviar_email_smtp(destino: str, assunto: str, corpo: str) -> None:
     mensagem["From"] = remetente
     mensagem["To"] = destino
     mensagem.set_content(corpo)
+    if html:
+        mensagem.add_alternative(html, subtype="html")
+    for nome, dados in _anexos(anexos):
+        tipo = ("application", "pdf") if nome.lower().endswith(".pdf") else ("text", "plain")
+        mensagem.add_attachment(dados, maintype=tipo[0], subtype=tipo[1], filename=nome)
     try:
         if porta == 465:
             with smtplib.SMTP_SSL(host, porta, timeout=15) as smtp:

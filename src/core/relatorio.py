@@ -100,9 +100,15 @@ def para_csv(rel: Relatorio) -> str:
 
 def para_pdf(rel: Relatorio) -> bytes:
     """PDF simples do mesmo texto do relatório, para abrir no celular ou no computador. Sem biblioteca extra."""
-    texto = para_texto(rel, 90)
+    return pdf_do_texto(para_texto(rel, 90))
+
+
+def pdf_do_texto(texto: str, linhas_por_pagina: int = 48) -> bytes:
+    """PDF A4 de um texto já montado em linhas (até uns 95 caracteres cada), em Courier. É o que o relatório exporta e
+    o que a nuvem anexa ao e-mail do fechamento de caixa."""
     linhas = texto.split("\n")
-    paginas = [linhas[i:i + 48] for i in range(0, max(len(linhas), 1), 48)]
+    por_pagina = min(max(int(linhas_por_pagina), 10), 68)          # 68 linhas de 11 pt ainda cabem na folha A4
+    paginas = [linhas[i:i + por_pagina] for i in range(0, max(len(linhas), 1), por_pagina)]
 
     # O texto vai em cp1252, que é a codificação WinAnsi declarada na fonte logo abaixo. Sem essa declaração a Courier
     # usa a tabela própria dela, que não tem letra acentuada: "Período" saía "Perodo" em qualquer leitor de PDF.
