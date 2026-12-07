@@ -84,6 +84,7 @@ def hash_token(token: str) -> str:
 import backend.erros_caixa as _erros_caixa  # noqa: E402  (registra a tabela antes do create_all)
 import backend.atualizacao_remota as _atualizacao_remota_esquema  # noqa: E402,F401  (idem: pacotes e liberações)
 import backend.relatorio_diario as _relatorio_diario  # noqa: E402  (idem: tabela relatorios_diarios)
+import backend.relatorio_horario as _relatorio_horario  # noqa: E402  (idem: tabela relatorios_horario)
 import backend.painel_usuarios as _painel_usuarios  # noqa: E402  (idem: login do dono por e-mail)
 import backend.contador as _contador  # noqa: E402  (idem: envio mensal ao contador)
 import backend.alertas_fornecedor as _alertas_fornecedor  # noqa: E402  (idem: alertas ao fornecedor)
@@ -173,6 +174,7 @@ async def _cache_de_leitura(request, call_next):
     from backend.cache_leitura import tratar
     try:
         _relatorio_diario.disparar_em_segundo_plano()     # só memória; depois das 08:00 manda os relatórios do dia
+        _relatorio_horario.disparar_em_segundo_plano()    # só memória; vendas de um horário (a noite) quando ele fecha
         _contador.disparar_em_segundo_plano()             # só memória; no dia 1º manda o mês anterior ao contador
         _alertas_fornecedor.disparar_em_segundo_plano()   # só memória; de carona, caixa caído e erro novo
     except Exception:                                     # noqa: BLE001 - nunca atrapalha a requisição

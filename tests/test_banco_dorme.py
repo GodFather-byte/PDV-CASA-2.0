@@ -18,6 +18,21 @@ except (ImportError, RuntimeError):
     TestClient = None
 
 PIN = "2468"
+_horario_parado = None
+
+
+def setUpModule():
+    """O relatório de horário confere as lojas em outra linha de execução, de carona no banco acordado: aqui ele usaria
+    o banco num momento qualquer e os testes abaixo veriam o banco acordado sem ter sido eles."""
+    global _horario_parado
+    if TestClient is not None:
+        _horario_parado = mock.patch("backend.main._relatorio_horario.disparar_em_segundo_plano", return_value=False)
+        _horario_parado.start()
+
+
+def tearDownModule():
+    if _horario_parado is not None:
+        _horario_parado.stop()
 
 
 def _corpo(numeros, terminal="caixa1", momento="2026-12-01 22:00:00", pin_hash=None, url="http://10.0.0.8:8765/porteiro"):

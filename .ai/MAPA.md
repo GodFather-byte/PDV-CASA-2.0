@@ -97,6 +97,7 @@ PostgreSQL fica na nuvem, sem dependência de internet para vender no caixa.
 | Produtos e importação por planilha | `produto_controller.py`, `importacao_produtos.py`; produtos prontos de adega em `catalogo.py` (tela `ui_qt/catalogo.py`) |
 | Cadastros e entidades | `cadastro_controller.py`, `entidades.py` |
 | Operadores e níveis de acesso | `acesso_controller.py` |
+| Vendas de um horário (a noite, das 20h às 8h) por e-mail, em PDF, quando o horário fecha | nuvem `backend/relatorio_horario.py` (tabela `relatorios_horario`; disparo no middleware de `backend/main.py`; rotas `/v1/painel/relatorio-horario` em `backend/painel.py`; pede o envio ao caixa por `backend/memoria_nuvem.py`) e `backend/pdf_relatorio.py` (PDF sem biblioteca); tela na aba Relatórios de `backend/painel_web`; testes `tests/test_relatorio_horario.py` |
 | Configurações da loja | `config_controller.py` (padrões em `CONFIG_PADRAO`, `src/database/sementes.py`) |
 | Caderneta (venda a prazo) e contas | `caderneta_controller.py`, `contas_controller.py` |
 | Entrega | `entrega_controller.py` |
