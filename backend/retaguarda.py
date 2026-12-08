@@ -44,6 +44,7 @@ SITUACOES_FINAIS = ("aplicado", "recusado")
 SO_FORNECEDOR = ("produtos.importar",)      # pela rota genérica, o lote continua serviço do fornecedor
 LIMITE_PLANILHA_BYTES = 3 * 1024 * 1024
 LIMITE_LOTE = 200                           # produtos por comando (o caixa aplica numa transação só)
+LIMITE_CONTAGEM = 250                       # produtos por contagem enviada do celular
 CAMPOS_LOTE = ("codigo", "nome", "preco", "custo", "comissao", "comissao_pct", "grupo", "unidade", "quantidade",
                "estoque_minimo", "codigo_barras", "atalho", "controla_estoque", "preco_gelada", "atacado_qtd",
                "preco_atacado", "ncm")
@@ -246,6 +247,26 @@ def cadastro(db: Session, chave_loja: str, entidade: str, busca: str = "", pagin
     return {"campos": campos, "linhas": linhas[(pagina - 1) * PAGINA: pagina * PAGINA], "encontradas": len(linhas),
             "total": dados.get("total", len(dados.get("linhas") or [])), "pagina": pagina, "por_pagina": PAGINA,
             "atualizado_em": quando, "pendentes": [publico(c) for c in fila]}
+
+
+def produtos_para_contagem(db: Session, chave_loja: str) -> dict:
+    """Lista enxuta dos produtos ativos para a contagem pelo celular: a página acha o produto pelo código de barras
+    (ou pelo código do cadastro) sem ir à nuvem a cada leitura. Fardo e combo ficam de fora: conta-se a unidade."""
+    dados, quando = secao(db, chave_loja, "cadastro:produtos")
+    if dados is None:
+        raise HTTPException(status_code=404, detail="A loja ainda não enviou o cadastro de produtos.")
+    combos, _ = secao(db, chave_loja, "combos")
+    compostos = {c.get("id") for c in (combos or {}).get("linhas") or []}
+    campos = dados.get("campos") or []
+    produtos = []
+    for linha in dados.get("linhas") or []:
+        p = dict(zip(campos, linha))
+        if not p.get("ativo", 1) or p.get("id") in compostos:
+            continue
+        produtos.append({"id": p.get("id"), "codigo": str(p.get("codigo") or ""), "nome": p.get("nome") or "",
+                         "barras": str(p.get("cbarra") or "").strip(), "estoque": _num(p.get("qt_atual")),
+                         "controla": bool(p.get("controla_estoque", 1))})
+    return {"produtos": produtos, "atualizado_em": quando, "limite": LIMITE_CONTAGEM}
 
 
 def financeiro(db: Session, chave_loja: str) -> dict:
@@ -522,6 +543,43 @@ def _rotas_de_leitura_e_escrita(router: APIRouter, prefixo: str, loja_da_sessao,
         if ao_criar is not None:
             ao_criar(db, chave_loja, comando)
         return {"comando": publico(comando)}
+
+    @router.get(prefixo + "/contagem/produtos")
+    def produtos_da_contagem(chave_loja: str = Depends(loja_da_sessao), db: Session = Depends(get_db)):
+        return produtos_para_contagem(db, chave_loja)
+
+    @router.post(prefixo + "/contagem")
+    def aplicar_contagem(corpo: dict = Body(...), chave_loja: str = Depends(loja_da_sessao),
+                         db: Session = Depends(get_db)):
+        """Contagem de estoque feita no celular (a câmera lê o código de barras): cada produto contado vira um movimento
+        de estoque do tipo contagem, em que a quantidade é o que existe de verdade na prateleira. Confere tudo antes
+        de pôr o primeiro na fila: contagem com erro, ou que não cabe na fila do caixa, não entra pela metade."""
+        itens = corpo.get("itens")
+        if not isinstance(itens, list) or not 0 < len(itens) <= LIMITE_CONTAGEM:
+            raise HTTPException(status_code=422, detail=f"Envie de 1 a {LIMITE_CONTAGEM} produtos contados por vez.")
+        descricao = (str(corpo.get("descricao") or "").strip() or "Contagem pelo celular")[:80]
+        vistos, comandos = set(), []
+        for item in itens:
+            produto = item.get("produto_id") if isinstance(item, dict) else None
+            quantidade = item.get("quantidade") if isinstance(item, dict) else None
+            if (isinstance(produto, bool) or not isinstance(produto, int) or produto in vistos
+                    or isinstance(quantidade, bool) or not isinstance(quantidade, (int, float))
+                    or not 0 <= quantidade <= 1_000_000):
+                raise HTTPException(status_code=422, detail="Contagem inválida: confira os produtos e as quantidades.")
+            vistos.add(produto)
+        if pendentes(db, chave_loja) + len(itens) > LIMITE_PENDENTES:
+            raise HTTPException(status_code=409, detail="Há alterações demais esperando o caixa. Aguarde a loja "
+                                                        "aplicar as que já estão na fila e envie a contagem de novo.")
+        for item in itens:
+            produto, quantidade = item["produto_id"], item["quantidade"]
+            nome = re.sub(r"\s+", " ", str(item.get("nome") or f"produto {produto}"))[:60]
+            comandos.append(criar(db, chave_loja, {
+                "tipo": "estoque.movimento",
+                "dados": {"produto_id": produto, "tipo": "contagem", "quantidade": quantidade, "descricao": descricao},
+                "resumo": f"Contagem: {nome} = {quantidade:g}"}, autor))
+        if ao_criar is not None:
+            ao_criar(db, chave_loja, comandos[-1])
+        return {"enviados": len(comandos)}
 
     @router.delete(prefixo + "/comandos/{comando_id}")
     def desistir(comando_id: int, chave_loja: str = Depends(loja_da_sessao), db: Session = Depends(get_db)):
