@@ -38,13 +38,13 @@ outro), e os relatórios do caixa seguem esse horário. Ele escolheu: **avisar n
 **Publicado:** versão 1.14.53 liberada em 07/12/2026 às 22:09 para as cinco edições (PRs #253 e #254).
 
 **Nas lojas E&A:** os relatórios nos dois períodos estão ligados nas quatro (o do dia 07/12, das 8h às 20h, foi como
-exemplo às 21:27). **A trava do caixa ainda não está ligada em nenhuma:** falta mandar o comando `config.salvar` com
-`fechamento_horarios = 08:00, 20:00` para a loja 2 (EA-SUPERACOES2), o que só dá para fazer depois que o caixa dela
-chegar na 1.14.53 (ver `versao_programa` no retrato, tabela `painel_caixas`). Em 07/12 às 22:10 ela estava na 1.14.52.
-Às 21:34 ela tinha fechado o turno aberto desde 06/12 08:24 (o e-mail do fechamento saiu na hora, com falta de
-R$ 1.039,90) e aberto outro. A loja 1 está fora do ar desde 26/11 (versão 1.14.29) e as lojas 3 e 4 nunca
-ligaram um caixa: o comando delas fica para quando voltarem e atualizarem. Com o comando aplicado, a primeira troca
-obrigatória é a do próximo horário (o aviso às 8h ou às 20h, a trava 30 minutos depois).
+exemplo às 21:27). **A trava do caixa está ligada na loja 2 (EA-SUPERACOES2) desde 07/12 às 22:32:** ela atualizou
+para a 1.14.53 nessa noite e recebeu pela retaguarda o comando `config.salvar` nº 1072 (`fechamento_horarios = 08:00,
+20:00`, tolerância 30, trava ligada), já aplicado. O dono pôs na mesma hora a virada do dia em 8. Às 21:34 a loja tinha
+fechado o turno aberto desde 06/12 08:24 (o e-mail do fechamento saiu na hora, com falta de R$ 1.039,90) e aberto
+outro: a primeira troca obrigatória é a das 08:00 de 08/12 (aviso às 8h, trava às 8h30). A loja 1 está fora do ar
+desde 26/11 (versão 1.14.29) e as lojas 3 e 4 nunca ligaram um caixa: o comando delas fica para quando voltarem e
+atualizarem (antes da 1.14.53 o caixa recusa a chave).
 
 **Se pedirem:** o painel do dono mostrar "caixa não fechado no horário" ao vivo; liberar mais tempo com senha de
 supervisor; horário diferente por dia da semana.
