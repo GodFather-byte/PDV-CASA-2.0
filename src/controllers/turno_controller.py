@@ -31,6 +31,39 @@ def _horarios(texto: str) -> list[tuple[int, int]]:
     return saida
 
 
+# Fechamento por horário: o turno aberto até duas horas antes de um horário combinado já é o do período seguinte (o
+# operador da noite que chega às 19:40 e abre o caixa não tem de fechá-lo às 20:00).
+ANTECEDENCIA_FECHAMENTO_MIN = 120
+TOLERANCIA_FECHAMENTO_MAX_MIN = 720
+
+
+def horarios_de_fechamento(texto: str) -> list[tuple[int, int]]:
+    """"08:00, 20h" -> [(8, 0), (20, 0)], em ordem e sem repetir. Aceita "8", "8h", "8h30", "08:00", separados por
+    vírgula, ponto e vírgula ou "e". O que não for horário levanta ErroNegocio: horário de fechamento digitado errado
+    não pode virar "sem horário" em silêncio."""
+    saida = set()
+    colado = re.sub(r"\s+(?=[:h])|(?<=:)\s+", "", (texto or "").lower())          # "8 h" e "8 : 30" são um horário só
+    for parte in re.split(r"[,;\s]+|\be\b", colado):
+        if not parte:
+            continue
+        achou = re.fullmatch(r"(\d{1,2})(?:[:h](\d{2})?)?", parte)
+        if not achou or int(achou.group(1)) > 23 or int(achou.group(2) or 0) > 59:
+            raise ErroNegocio(f"Horário de fechamento inválido: \"{parte}\". Use o formato 08:00, 20:00.")
+        saida.add((int(achou.group(1)), int(achou.group(2) or 0)))
+    return sorted(saida)
+
+
+def primeiro_fechamento(abertura: datetime, horarios: list[tuple[int, int]]) -> datetime:
+    """O primeiro horário combinado em que o turno aberto em `abertura` tem de ser trocado."""
+    candidatos = []
+    for hora, minuto in horarios:
+        momento = abertura.replace(hour=hora, minute=minuto, second=0, microsecond=0)
+        while momento <= abertura + timedelta(minutes=ANTECEDENCIA_FECHAMENTO_MIN):
+            momento += timedelta(days=1)
+        candidatos.append(momento)
+    return min(candidatos)
+
+
 def proximo_cupom(banco) -> int:
     """Próximo número de cupom. Além das vendas, olha o último número guardado pela limpeza do movimento: apagar as
     vendas antigas não pode fazer a numeração voltar ao 1 e repetir cupons já impressos."""
@@ -192,6 +225,46 @@ class TurnoController:
         feita = self.banco.valor("SELECT COUNT(*) FROM movimentos_caixa WHERE turno_id = ? AND tipo = 'saida' AND criado_em >= ?",
                                  (turno_id, devido.isoformat(sep=" ")), 0)
         return None if feita else f"{devido:%H:%M}"
+
+    def fechamento_do_horario(self, agora: datetime | None = None) -> dict | None:
+        """Fechamento por horário (Configurações > Caixa > *Horários de fechamento do caixa*, ex.: "08:00, 20:00"): o turno
+        aberto tem de ser trocado no primeiro horário combinado depois da abertura. Devolve None sem horários, sem turno
+        aberto ou com o turno ainda dentro do período dele. Passado o horário, devolve a situação: `horario` ("20:00"),
+        `devido` (quando venceu), `limite` (fim da tolerância), `travado` (passou da tolerância e a trava está ligada: o
+        caixa não lança venda nova até a troca) e a `mensagem` para o operador."""
+        try:
+            horarios = horarios_de_fechamento(self.banco.cfg("fechamento_horarios"))
+        except ErroNegocio:
+            return None                                   # texto antigo ou mexido à mão: não trava o caixa por engano
+        if not horarios:
+            return None
+        t = self.atual()
+        if t is None:
+            return None
+        agora = agora or datetime.fromisoformat(fmt.agora())
+        abertura = datetime.fromisoformat(t["aberto_em"])
+        try:
+            # Os horários valem de quando foram ligados para a frente (ConfigController grava `fechamento_desde`).
+            desde = max(abertura, datetime.fromisoformat(self.banco.cfg("fechamento_desde")))
+        except ValueError:
+            desde = abertura
+        devido = primeiro_fechamento(desde, horarios)
+        if agora < devido:
+            return None
+        tolerancia = min(max(self.banco.cfg_int("fechamento_tolerancia_min", 30), 0), TOLERANCIA_FECHAMENTO_MAX_MIN)
+        limite = devido + timedelta(minutes=tolerancia)
+        travado = self.banco.cfg_bool("fechamento_travar", True) and agora >= limite
+        quando = f"{devido:%H:%M}" + ("" if devido.date() == agora.date() else f" de {devido:%d/%m}")
+        if travado:
+            mensagem = (f"Passou das {quando} e o turno aberto em {abertura:%d/%m} às {abertura:%H:%M} não foi trocado. "
+                        "O caixa só volta a vender depois da troca de turno: conte a gaveta, feche e abra o turno seguinte.")
+        elif self.banco.cfg_bool("fechamento_travar", True):
+            mensagem = (f"Passou das {quando}: hora de trocar o turno. Às {limite:%H:%M} o caixa para de lançar venda nova "
+                        "até a troca.")
+        else:
+            mensagem = f"Passou das {quando}: hora de trocar o turno."
+        return {"turno_id": t["id"], "horario": f"{devido:%H:%M}", "devido": devido, "limite": limite,
+                "travado": travado, "aberto_em": abertura, "mensagem": mensagem}
 
     def repique(self, turno_id: int, operador_id: int, posicao: int, valor_cent: int, comanda: bool = False) -> int:
         """Caixinha deixada pelo cliente após pagar (não é o serviço). `posicao` é a mesa ou, com comanda=True, a comanda."""

@@ -1,3 +1,37 @@
+# Handoff de 07/12/2026 (noite): fechamento do caixa por horário, a cada 12 h, nas adegas E&A (branch `caixa-fechamento-horario`)
+
+Pedido do dono: nas adegas o caixa passa a ser fechado a cada 12 horas (abre às 8h, fecha às 20h, e às 8h começa
+outro), e os relatórios do caixa seguem esse horário. Ele escolheu: **avisar na hora e travar depois de 30 minutos**.
+
+- **Relatórios (nuvem, PR #252, no ar):** o PDF de vendas sai nos dois períodos, 8h às 20h (às 20h) e 20h às 8h (às
+  8h), e avisa quando o caixa não foi fechado na troca. Detalhes na entrada de baixo.
+- **Caixa (versão 1.14.53):** Configurações > Caixa > *Horários de fechamento do caixa* (`fechamento_horarios`, ex.:
+  `08:00, 20:00`; vazio = desligado, que é o padrão de fábrica), *tolerância* (`fechamento_tolerancia_min`, 30) e
+  *travar* (`fechamento_travar`, S; N = só avisa).
+- A regra (`TurnoController.fechamento_do_horario`): o turno aberto vence no primeiro horário combinado depois da
+  abertura. Turno aberto até 2 h antes de um horário já é o do período seguinte (`ANTECEDENCIA_FECHAMENTO_MIN`: o
+  operador da noite que abre às 19:40 não fecha às 20:00). Passou do horário, avisa; passou da tolerância, com a
+  trava ligada, `CaixaController.adicionar_item` recusa item em venda nova. A venda de balcão ou caderneta que já tem
+  item termina; mesa e comanda não recebem lançamento; receber e fechar conta continuam liberados.
+- Os horários valem de quando foram ligados para a frente (`fechamento_desde`, gravada por `salvar_config` quando o
+  texto muda): ligar com um turno aberto há dias não trava o caixa na hora, cobra no próximo horário.
+- Horário digitado errado é recusado ao salvar (`horarios_de_fechamento` aceita "8", "8h", "8h30", "08:00", com
+  vírgula, espaço ou "e"); texto estragado direto no banco não trava o caixa (a regra devolve None).
+- Tela (`src/ui_qt/caixa.py`): aviso no cabeçalho, ao lado da bandeira 2, conferido por um relógio de 20 s (âmbar
+  "TROCAR O TURNO · 20:00", vermelho "TRAVADO · TROCAR O TURNO", numa linha só); o lembrete sai também
+  junto do troco de cada venda (`_alerta_gaveta`); ao bipar um produto com a venda travada, a tela explica e oferece
+  "Trocar o turno agora?" (`_fechamento_trava_a_venda`), que leva direto à troca de turno.
+- Ligar numa loja sem ir até ela: comando `config.salvar` da retaguarda com `{"valores": {"fechamento_horarios":
+  "08:00, 20:00"}}`. Só funciona com o caixa já na 1.14.53: antes disso ele recusa a chave desconhecida.
+- Testes: `tests/test_fechamento_horario.py` (regra) e `tests/test_qt_fechamento_horario.py` (tela, e o aviso cabendo
+  em 1366 pontos com a bandeira 2 ligada).
+
+**Estado nas lojas:** ver "Publicado" abaixo desta entrada quando a versão sair; o comando da retaguarda para a loja 2
+das E&A só vai depois que ela atualizar.
+
+**Se pedirem:** o painel do dono mostrar "caixa não fechado no horário" ao vivo; liberar mais tempo com senha de
+supervisor; horário diferente por dia da semana.
+
 # Handoff de 07/12/2026: vendas de um horário por e-mail, em PDF, nos dois períodos do dia (8h às 20h e 20h às 8h)
 
 Pedido do dono: o supervisor das E&A Superações precisa das vendas das 20h de um dia às 8h do outro, mandadas às 8h

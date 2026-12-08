@@ -271,6 +271,7 @@ class CaixaController(DivisaoContaMixin):
                        cascos_emprestados: int = 0, garota_quarto: int | None = None,
                        quarto_pedido: int | None = None, opcoes_ids: list[str] | None = None) -> int:
         v = self._aberta(venda_id)
+        self._conferir_fechamento_do_horario(v)
         p = self.produtos.por_id(produto_id)
         if p is None or not p["ativo"]:
             raise ErroNegocio("Produto não encontrado.")
@@ -443,6 +444,17 @@ class CaixaController(DivisaoContaMixin):
             if ficha_credito:
                 ficha_sangria.registrar_saida(self.banco, self.turnos, item_id, v, total, self.operador_id)
         return item_id
+
+    def _conferir_fechamento_do_horario(self, v: dict) -> None:
+        """Fechamento por horário (`TurnoController.fechamento_do_horario`): passada a tolerância, não entra item em venda
+        nova. A venda de balcão ou de caderneta que já tem item termina normalmente (o cliente está no caixa); mesa e
+        comanda não recebem lançamento até a troca do turno. Receber e fechar conta continuam liberados."""
+        situacao = self.turnos.fechamento_do_horario()
+        if not situacao or not situacao["travado"]:
+            return
+        if v["modalidade"] != "mesa" and self.itens(v["id"]):
+            return
+        raise ErroNegocio(situacao["mensagem"])
 
     def previa_cascos(self, venda_id: int | None, casco: dict, quantidade: int) -> int:
         """Variação dos itens de casco, incluindo promoção e reprecificação dos já lançados; sem taxas/desconto global."""

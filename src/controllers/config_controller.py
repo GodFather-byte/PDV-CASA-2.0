@@ -122,6 +122,9 @@ CAMPOS_CONFIG = [
     ("consumacao_minima_ate", "Consumação mínima vale até a comanda nº (0 = sem limite; deixe de fora as comandas das garotas)", "int", "Mesas e serviço"),
     ("limite_gaveta", "Avisar para fazer sangria quando o dinheiro da gaveta passar de (R$, 0 = não avisar)", "int", "Caixa"),
     ("sangria_horarios", "Horários de sangria: lembra o caixa de fazer a sangria nestes horários (ex.: 02:00, 04:30; vazio = sem lembrete)", "texto", "Caixa"),
+    ("fechamento_horarios", "Horários de fechamento do caixa: nestes horários o turno tem de ser trocado, com a gaveta contada (ex.: 08:00, 20:00; vazio = sem horário)", "texto", "Caixa"),
+    ("fechamento_tolerancia_min", "Tolerância do fechamento por horário, em minutos: depois dela, sem a troca de turno, o caixa não lança venda nova (0 = trava na hora)", "int", "Caixa"),
+    ("fechamento_travar", "Travar a venda nova quando a tolerância do fechamento por horário passar (desligado: o caixa só avisa)", "sn", "Caixa"),
     ("imprimir_cupom", "Imprimir cupom ao fechar a venda", "sn", "Caixa"),
     ("usar_mesas", "Mesas e comandas no caixa (desligado: o caixa vende só no balcão, como numa adega ou loja)", "sn",
      "Módulos"),
@@ -526,6 +529,19 @@ class ConfigController:
                         v = ""
                     if not v:
                         raise ErroValidacao("Horário do hotel inválido (use hh:mm, por exemplo 14:00).", {chave: "inválido"})
+                if chave == "fechamento_horarios":
+                    from src.controllers.turno_controller import horarios_de_fechamento
+                    try:
+                        v = ", ".join(f"{h:02d}:{m:02d}" for h, m in horarios_de_fechamento(v))
+                    except ErroNegocio as e:
+                        raise ErroValidacao(str(e), {chave: "inválido"}) from None
+                    if v != self.banco.cfg("fechamento_horarios"):
+                        # Horários ligados (ou trocados) agora: valem daqui para a frente. O turno que já estava aberto
+                        # é cobrado no próximo horário, não nos que passaram antes de a regra existir (senão o caixa
+                        # travaria no meio de uma venda, na hora em que a configuração chegasse).
+                        self.banco.cfg_set("fechamento_desde", fmt.agora())
+                if chave == "fechamento_tolerancia_min" and not 0 <= int(v) <= 720:
+                    raise ErroValidacao("A tolerância do fechamento vai de 0 a 720 minutos.", {chave: "inválido"})
                 if chave == "hotel_tolerancia_min" and not 0 <= int(v) <= 180:
                     raise ErroValidacao("A tolerância do hotel vai de 0 a 180 minutos.", {chave: "inválido"})
                 if chave == "hotel_alerta_min" and not 0 <= int(v) <= 120:

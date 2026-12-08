@@ -67,6 +67,9 @@ QLabel#turno_caixa { color: $suave; font-size: 12px; }
 QLabel#logo_loja { background: #ffffff; border-radius: 7px; padding: 2px 6px; }
 QLabel#bandeira2 { color: $ambar; border: 2px solid $ambar; border-radius: 6px; padding: 2px 8px; font-size: 11pt;
                    font-weight: 800; }
+QLabel#aviso_fechamento { color: $ambar; border: 2px solid $ambar; border-radius: 6px; padding: 2px 8px; font-size: 11pt;
+                          font-weight: 800; }
+QLabel#aviso_fechamento[sinal="vermelho"] { color: $vermelho; border-color: $vermelho; }
 QFrame#relogio { background: transparent; border: none; }
 QLabel#relogio_hora { font-size: 18pt; font-weight: 700; }
 QLabel#relogio_seg { font-size: 10pt; font-weight: 600; color: $verde; padding-bottom: 4px; }
@@ -379,6 +382,16 @@ class JanelaCaixa(QMainWindow):
         self._timer_bandeira2.timeout.connect(rede.tolerar_queda(self.atualizar_bandeira2, "bandeira2"))
         self._timer_bandeira2.start()
         self.atualizar_bandeira2()
+        self.lbl_fechamento = _rotulo("", "aviso_fechamento")       # fechamento por horário: passou da hora de trocar o turno
+        self.lbl_fechamento.setWordWrap(False)            # uma linha só: texto curto, o resto vai na dica e no aviso da venda
+        self.lbl_fechamento.setVisible(False)
+        cabecalho.addWidget(self.lbl_fechamento)
+        cabecalho.addSpacing(6)
+        self._timer_fechamento = QTimer(self)             # a hora chega com o caixa parado: o aviso aparece sozinho
+        self._timer_fechamento.setInterval(20000)
+        self._timer_fechamento.timeout.connect(rede.tolerar_queda(self.atualizar_aviso_fechamento, "aviso_fechamento"))
+        self._timer_fechamento.start()
+        self.atualizar_aviso_fechamento()
         self.relogio = RelogioCaixa()                   # em tela cheia a barra do Windows some: a hora fica aqui
         cabecalho.addWidget(self.relogio)
         cabecalho.addSpacing(8)
@@ -912,6 +925,7 @@ class JanelaCaixa(QMainWindow):
 
     # ========================================================= recarregar
     def recarregar_tudo(self) -> None:
+        self.atualizar_aviso_fechamento()                 # turno trocado ou operador saiu: o aviso some na hora
         if self.ctx.operador is None:
             self.lbl_cabecalho.setText("Sem operador")
             self.paginas.setCurrentIndex(PAGINA_SEM_OPERADOR)
@@ -2407,6 +2421,8 @@ class JanelaCaixa(QMainWindow):
         if p is None or not p["ativo"]:
             self.avisar("Produto não encontrado.", VERMELHO)
             return
+        if self._fechamento_trava_a_venda():
+            return
         if pedir_quantidade and not quantidade_codigo and not self.leitor:
             if p.get("balanca"):
                 # Produto de balança: pesa direto. Com o peso lido da balança, lança sem pedir outro Enter (desliga em
@@ -2948,6 +2964,44 @@ class JanelaCaixa(QMainWindow):
         if self.lbl_bandeira2.isHidden() == ligada:
             self.lbl_bandeira2.setVisible(ligada)
 
+    def atualizar_aviso_fechamento(self) -> None:
+        """Fechamento por horário: do horário combinado até a troca do turno, o cabeçalho mostra o aviso (âmbar na
+        tolerância, vermelho com a venda travada)."""
+        try:
+            situacao = self.ctx.turnos.fechamento_do_horario() if self.ctx.operador is not None else None
+        except Exception:  # noqa: BLE001 - banco fechado no fim do expediente não derruba a janela
+            return
+        if situacao:
+            travado = situacao["travado"]
+            texto = "TRAVADO · TROCAR O TURNO" if travado else f"TROCAR O TURNO · {situacao['horario']}"
+            if self.lbl_fechamento.text() != texto:
+                self.lbl_fechamento.setText(texto)
+                self.lbl_fechamento.setToolTip(situacao["mensagem"])
+            cor = VERMELHO if travado else AMBAR
+            if self.lbl_fechamento.property("sinal") != cor:
+                self.lbl_fechamento.setProperty("sinal", cor)
+                self.lbl_fechamento.style().unpolish(self.lbl_fechamento)
+                self.lbl_fechamento.style().polish(self.lbl_fechamento)
+        if self.lbl_fechamento.isHidden() == bool(situacao):
+            self.lbl_fechamento.setVisible(bool(situacao))
+
+    def _fechamento_trava_a_venda(self) -> bool:
+        """Fechamento por horário: passada a tolerância, o caixa não começa venda nova (a regra é do CaixaController).
+        Em vez de só recusar o produto, explica e já oferece a troca de turno."""
+        situacao = self.ctx.turnos.fechamento_do_horario()
+        if not situacao or not situacao["travado"]:
+            return False
+        v = self.venda()
+        if v and v["modalidade"] != "mesa" and self.ctx.caixa.itens(v["id"]):
+            return False                                  # a venda que já está no caixa termina normalmente
+        self.atualizar_aviso_fechamento()
+        if self.dialogos.confirmar("Fechamento do caixa", f"{situacao['mensagem']}\n\nTrocar o turno agora?"):
+            self.ir_para_fechamento()
+        else:
+            self.ent_codigo.setFocus()
+            self.ent_codigo.selectAll()
+        return True
+
     def ir_para_balcao(self) -> None:
         self.ent_pos.setText("0")
         self.chamar_posicao()
@@ -3460,6 +3514,9 @@ class JanelaCaixa(QMainWindow):
         turno = self._turno()
         if turno is None:
             return ""
+        fechamento = self.ctx.turnos.fechamento_do_horario()
+        if fechamento:
+            return f"ATENÇÃO: {fechamento['mensagem']}"
         horario = self.ctx.turnos.sangria_do_horario(turno["id"])
         if horario:
             return f"ATENÇÃO: está na hora da sangria das {horario} (Operações do caixa)."
