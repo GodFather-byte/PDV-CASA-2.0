@@ -38,6 +38,15 @@ Desligar no caixa é também o jeito de cortar o acesso remoto.
 
 Só aparece o que a casa usa: cadastro de módulo desligado (garotas num restaurante, por exemplo) não sobe.
 
+### Contagem pelo celular
+
+Em **Produtos e estoque > Contagem pelo celular**, abra a retaguarda no Chrome do celular, toque em **Ligar a câmera**
+e aponte para o código de barras: cada leitura soma 1 no produto (dá para corrigir a quantidade na lista ou digitar o
+código). Código que não está cadastrado vai para a lista **Não cadastrados**, com o botão **Cadastrar com a IA**: o
+copiloto abre com o código de barras já escrito, você completa nome e preço e confirma a proposta. No fim, **Conferir a
+contagem** mostra sistema, contado e diferença; o estoque só muda em **Aplicar no estoque** (o caixa aplica na próxima
+sincronização). O que não foi contado fica como está. Fardo e combo não entram: conte a unidade.
+
 ## O que não dá (de propósito)
 
 - **Venda, caixa e turno** continuam só no PDV.

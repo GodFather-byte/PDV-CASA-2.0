@@ -236,6 +236,16 @@
 
     atual = {
       desmontar() { botao.remove(); painel.remove(); atual = null; },
+      /** Abre o copiloto com o pedido já escrito (a contagem pelo celular manda o código de barras que não achou).
+       *  Não envia sozinho: quem pediu completa o preço e confere antes. */
+      escrever(texto) {
+        if (!estado.ativo) return false;                 // IA desligada na loja: quem chamou mostra outro caminho
+        abrir(true);
+        campo.value = texto;
+        campo.focus();
+        campo.setSelectionRange(texto.length, texto.length);
+        return true;
+      },
     };
     carregar();
     return atual;
@@ -244,5 +254,6 @@
   window.CopilotoWill = {
     montar: montar,
     desmontar() { if (atual) atual.desmontar(); },
+    escrever(texto) { return atual ? atual.escrever(texto) : false; },
   };
 })();

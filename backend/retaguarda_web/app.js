@@ -214,6 +214,7 @@
       itens.forEach((e) => botao("cadastro:" + e.chave, tituloCurto(e)));
       if (grupo === "produtos" && itens.some((e) => e.chave === "produtos")) {
         botao("combos", "Combos");
+        botao("contagem", "Contagem pelo celular");
         botao("ia", "Cadastro com IA");
       }
     });
@@ -232,6 +233,7 @@
 
   async function abrir(secao, mesmaBusca) {
     if (estado.secao !== secao || !mesmaBusca) { estado.busca = ""; estado.pagina = 1; estado.filtro = ""; estado.ordem = ""; estado.desc = false; }
+    if (estado.aoSair) { try { estado.aoSair(); } catch (_) { /* segue */ } estado.aoSair = null; }   // desliga a câmera
     estado.secao = secao;
     $("menu-compacto").value = secao;
     document.querySelectorAll("#menu button").forEach((b) => {
@@ -246,6 +248,7 @@
       else if (secao === "caderneta") no = await telaCaderneta();
       else if (secao === "combos") no = await telaCombos();
       else if (secao === "ia") no = await telaIa();
+      else if (secao === "contagem") no = await telaContagem();
       else if (secao === "impressora") no = await telaImpressora();
       else if (secao === "config") no = telaConfig();
       else if (secao === "planilha") no = telaPlanilha();
@@ -1777,6 +1780,300 @@
   }
 
   /** Copiloto (IA) da loja: mesmas credenciais da retaguarda, na rota irmã `/copiloto`. */
+  // ---------------------------------------------------------------- contagem pelo celular
+  /** A câmera do celular lê o código de barras; cada leitura soma 1 no produto. Nada muda no estoque até o dono
+   *  conferir (contado x sistema) e tocar em Aplicar. A contagem em andamento fica guardada neste aparelho. */
+  const FORMATOS_BARRAS = ["ean_13", "ean_8", "upc_a", "upc_e", "code_128", "code_39", "itf"];
+  function chaveContagem() { return "willpdv.contagem." + estado.base; }
+  function lerContagem() {
+    try {
+      const salvo = JSON.parse(localStorage.getItem(chaveContagem()) || "{}");
+      return { itens: salvo.itens && typeof salvo.itens === "object" ? salvo.itens : {},
+        fora: Array.isArray(salvo.fora) ? salvo.fora.filter((c) => typeof c === "string").slice(0, 200) : [] };
+    } catch (_) { return { itens: {}, fora: [] }; }
+  }
+  function guardarContagem(contagem) {
+    try { localStorage.setItem(chaveContagem(), JSON.stringify(contagem)); } catch (_) { /* sem espaço: segue na memória */ }
+  }
+  function limparCodigo(texto) { return String(texto || "").replace(/\s+/g, "").slice(0, 40); }
+  function sinalDeLeitura(achou) {
+    try { if (navigator.vibrate) navigator.vibrate(achou ? 60 : [60, 80, 60]); } catch (_) { /* sem vibração */ }
+    try {
+      const Audio = window.AudioContext || window.webkitAudioContext;
+      if (!Audio) return;
+      sinalDeLeitura.ctx = sinalDeLeitura.ctx || new Audio();
+      const ctx = sinalDeLeitura.ctx, som = ctx.createOscillator(), volume = ctx.createGain();
+      som.frequency.value = achou ? 1250 : 380;
+      volume.gain.value = 0.12;
+      som.connect(volume); volume.connect(ctx.destination);
+      som.start(); som.stop(ctx.currentTime + (achou ? 0.09 : 0.22));
+    } catch (_) { /* sem som */ }
+  }
+
+  async function telaContagem() {
+    const dados = await api("/contagem/produtos");
+    const produtos = dados.produtos || [];
+    const limite = dados.limite || 250;
+    const porId = new Map(produtos.map((p) => [String(p.id), p]));
+    const porCodigo = new Map();
+    produtos.forEach((p) => { if (p.codigo) porCodigo.set(p.codigo, p); });
+    produtos.forEach((p) => { if (p.barras) porCodigo.set(p.barras, p); });        // o código de barras ganha do código
+    const contagem = lerContagem();
+    Object.keys(contagem.itens).forEach((id) => { if (!porId.has(id)) delete contagem.itens[id]; });
+    contagem.fora = contagem.fora.filter((c) => !porCodigo.has(c));               // já foi cadastrado: sai da lista
+
+    const raiz = el("section", null, "contagem");
+    raiz.append(el("h1", "Contagem pelo celular"));
+    raiz.append(el("p", "Aponte a câmera para o código de barras: cada leitura soma 1. Ajuste a quantidade na lista. " +
+      "O estoque só muda quando você conferir e tocar em Aplicar.", "suave"));
+    raiz.append(el("p", produtos.length + " produtos" + (dados.atualizado_em ? " · caixa enviou em " + quando(dados.atualizado_em) : ""), "suave"));
+
+    // ---- leitor
+    const leitor = el("div", null, "contagem-leitor");
+    const video = el("video");
+    video.setAttribute("playsinline", "");
+    video.muted = true;
+    video.hidden = true;
+    const botaoCamera = el("button", "Ligar a câmera", "botao");
+    botaoCamera.type = "button";
+    const avisoCamera = el("p", "", "suave");
+    const linhaCodigo = el("form", null, "barra");
+    const campoCodigo = el("input");
+    campoCodigo.type = "text";
+    campoCodigo.inputMode = "numeric";
+    campoCodigo.autocomplete = "off";
+    campoCodigo.placeholder = "Ou digite o código";
+    campoCodigo.setAttribute("aria-label", "Código de barras ou código do produto");
+    const botaoLancar = el("button", "Lançar", "botao secundario");
+    botaoLancar.type = "submit";
+    linhaCodigo.append(campoCodigo, botaoLancar);
+    const ultimo = el("p", "", "contagem-ultimo");
+    ultimo.setAttribute("role", "status");
+    leitor.append(video, botaoCamera, avisoCamera, linhaCodigo, ultimo);
+    raiz.append(leitor);
+
+    const areaContados = el("div");
+    const areaFora = el("div");
+    const areaConferencia = el("div");
+    raiz.append(areaContados, areaFora, areaConferencia);
+
+    function lancar(codigoLido, quantidade) {
+      const codigo = limparCodigo(codigoLido);
+      if (!codigo) return;
+      const produto = porCodigo.get(codigo);
+      if (!produto) {
+        if (!contagem.fora.includes(codigo)) contagem.fora.unshift(codigo);
+        ultimo.textContent = "Código " + codigo + " não está cadastrado. Ficou na lista para a IA cadastrar.";
+        ultimo.dataset.tipo = "fora";
+        sinalDeLeitura(false);
+      } else {
+        const id = String(produto.id);
+        contagem.itens[id] = Math.round(((Number(contagem.itens[id]) || 0) + (quantidade || 1)) * 10000) / 10000;
+        ultimo.textContent = produto.nome + ": " + numero(contagem.itens[id]);
+        ultimo.dataset.tipo = "ok";
+        sinalDeLeitura(true);
+      }
+      guardarContagem(contagem);
+      desenhar();
+    }
+    linhaCodigo.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      lancar(campoCodigo.value);
+      campoCodigo.value = "";
+    });
+
+    // ---- câmera (BarcodeDetector do navegador; sem ele, digita ou usa um leitor ligado ao celular)
+    let fluxo = null, relogio = 0, ultimoLido = "", ultimoQuando = 0;
+    function desligarCamera() {
+      clearTimeout(relogio);
+      if (fluxo) fluxo.getTracks().forEach((t) => t.stop());
+      fluxo = null;
+      video.hidden = true;
+      botaoCamera.textContent = "Ligar a câmera";
+    }
+    async function ligarCamera() {
+      avisoCamera.textContent = "";
+      if (!("BarcodeDetector" in window) || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        avisoCamera.textContent = "Este navegador não lê código de barras pela câmera. Abra no Chrome do celular ou digite o código.";
+        return;
+      }
+      let detector;
+      try {
+        const aceitos = await window.BarcodeDetector.getSupportedFormats();
+        detector = new window.BarcodeDetector({ formats: FORMATOS_BARRAS.filter((f) => aceitos.includes(f)) });
+        fluxo = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
+      } catch (_) {
+        avisoCamera.textContent = "Não consegui abrir a câmera. Libere a câmera para este site no navegador e tente de novo.";
+        return;
+      }
+      video.srcObject = fluxo;
+      video.hidden = false;
+      botaoCamera.textContent = "Desligar a câmera";
+      try { await video.play(); } catch (_) { /* o navegador toca sozinho */ }
+      const olhar = async () => {
+        if (!fluxo) return;
+        try {
+          const achados = video.readyState >= 2 ? await detector.detect(video) : [];
+          const codigo = achados.length ? limparCodigo(achados[0].rawValue) : "";
+          const agora = Date.now();
+          // O mesmo código parado na frente da câmera só conta de novo depois de 2 s: evita somar sem querer.
+          if (codigo && (codigo !== ultimoLido || agora - ultimoQuando > 2000)) {
+            ultimoLido = codigo;
+            ultimoQuando = agora;
+            lancar(codigo);
+          } else if (codigo) ultimoQuando = agora;
+        } catch (_) { /* quadro ruim: tenta o próximo */ }
+        relogio = setTimeout(olhar, 200);
+      };
+      olhar();
+    }
+    botaoCamera.addEventListener("click", () => { if (fluxo) desligarCamera(); else ligarCamera(); });
+    estado.aoSair = desligarCamera;
+
+    // ---- listas
+    function botaoDaLinha(texto, acao, classe) {
+      const b = el("button", texto, "botao pequeno " + (classe || "secundario"));
+      b.type = "button";
+      b.addEventListener("click", acao);
+      return b;
+    }
+    async function pedirCadastro(codigos) {
+      let pedido;
+      if (codigos.length === 1) {
+        let nome = "";
+        if (/^\d{8,14}$/.test(codigos[0])) {
+          try { nome = ((await api("/codigo-barras/" + codigos[0])) || {}).nome || ""; } catch (_) { /* sem sugestão */ }
+        }
+        pedido = "Cadastre um produto novo com o código de barras " + codigos[0] + ". Nome: " + nome + (nome ? "." : "") +
+          " Preço de venda: R$ ";
+      } else {
+        pedido = "Cadastre estes produtos novos pelos códigos de barras lidos na contagem (vou dizer nome e preço de cada um): " +
+          codigos.join(", ") + ". ";
+      }
+      if (window.CopilotoWill && window.CopilotoWill.escrever && window.CopilotoWill.escrever(pedido)) return;
+      recado("A IA do caixa não está ligada nesta loja. Cadastre pelo menu Produtos, com o código " + codigos[0] + ".");
+    }
+    function desenhar() {
+      limpar(areaContados);
+      limpar(areaFora);
+      limpar(areaConferencia);
+      const ids = Object.keys(contagem.itens);
+      areaContados.append(el("h2", "Contados (" + ids.length + ")"));
+      if (!ids.length) areaContados.append(el("p", "Nenhum produto contado ainda.", "vazio"));
+      else {
+        const lista = el("ul", null, "contagem-lista");
+        ids.map((id) => porId.get(id)).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")).forEach((p) => {
+          const id = String(p.id);
+          const item = el("li");
+          const nome = el("span", p.nome, "contagem-nome");
+          const campo = el("input");
+          campo.type = "text";
+          campo.inputMode = "decimal";
+          campo.value = String(contagem.itens[id]).replace(".", ",");
+          campo.setAttribute("aria-label", "Quantidade contada de " + p.nome);
+          campo.addEventListener("change", () => {
+            const valor = paraNumero(campo.value);
+            if (valor === null || valor < 0) { campo.value = String(contagem.itens[id]).replace(".", ","); return; }
+            contagem.itens[id] = valor;
+            guardarContagem(contagem);
+            desenhar();
+          });
+          item.append(nome, campo, botaoDaLinha("Tirar", () => { delete contagem.itens[id]; guardarContagem(contagem); desenhar(); }, "perigo"));
+          lista.append(item);
+        });
+        areaContados.append(lista);
+      }
+      if (contagem.fora.length) {
+        areaFora.append(el("h2", "Não cadastrados (" + contagem.fora.length + ")"));
+        areaFora.append(el("p", "A IA abre com o código de barras já escrito. Você completa nome e preço, ela mostra a proposta " +
+          "e só cadastra quando você confirmar. Depois que o caixa aplicar, toque em Atualizar e leia o produto de novo.", "suave"));
+        const lista = el("ul", null, "contagem-lista");
+        contagem.fora.forEach((codigo) => {
+          const item = el("li");
+          item.append(el("span", codigo, "contagem-nome"),
+            botaoDaLinha("Cadastrar com a IA", () => pedirCadastro([codigo])),
+            botaoDaLinha("Tirar", () => { contagem.fora = contagem.fora.filter((c) => c !== codigo); guardarContagem(contagem); desenhar(); }, "perigo"));
+          lista.append(item);
+        });
+        areaFora.append(lista);
+        if (contagem.fora.length > 1) areaFora.append(botaoDaLinha("Mandar todos para a IA", () => pedirCadastro(contagem.fora.slice(0, 30))));
+      }
+      if (!ids.length) return;
+      const rodape = el("div", null, "contagem-acoes");
+      const conferir = el("button", "Conferir a contagem", "botao");
+      conferir.type = "button";
+      conferir.addEventListener("click", mostrarConferencia);
+      rodape.append(conferir, botaoDaLinha("Apagar a contagem", () => {
+        if (!window.confirm("Apagar a contagem deste aparelho? O estoque não muda.")) return;
+        contagem.itens = {};
+        guardarContagem(contagem);
+        desenhar();
+      }, "perigo"));
+      areaConferencia.append(rodape);
+    }
+    function mostrarConferencia() {
+      desligarCamera();
+      limpar(areaConferencia);
+      const linhas = Object.keys(contagem.itens).map((id) => {
+        const p = porId.get(id);
+        return { p: p, contado: Number(contagem.itens[id]) || 0, diferenca: Math.round(((Number(contagem.itens[id]) || 0) - p.estoque) * 10000) / 10000 };
+      }).sort((a, b) => Math.abs(b.diferenca) - Math.abs(a.diferenca) || a.p.nome.localeCompare(b.p.nome, "pt-BR"));
+      const comDiferenca = linhas.filter((l) => l.diferenca !== 0).length;
+      areaConferencia.append(el("h2", "Conferência"));
+      areaConferencia.append(el("p", linhas.length + " produtos contados, " + comDiferenca + " com diferença. " +
+        "O que você não contou fica como está.", "suave"));
+      const rolagem = el("div", null, "tabela-rolagem");
+      const tabela = el("table");
+      const cabeca = el("tr");
+      [["Produto", ""], ["Sistema", "numero"], ["Contado", "numero"], ["Diferença", "numero"]].forEach(([t, c]) => cabeca.append(el("th", t, c)));
+      const thead = el("thead");
+      thead.append(cabeca);
+      const corpo = el("tbody");
+      linhas.forEach((l) => {
+        const tr = el("tr");
+        tr.append(el("td", l.p.nome), el("td", numero(l.p.estoque), "numero"), el("td", numero(l.contado), "numero"),
+          el("td", (l.diferenca > 0 ? "+" : "") + numero(l.diferenca), "numero " + (l.diferenca < 0 ? "falta" : l.diferenca > 0 ? "sobra" : "")));
+        corpo.append(tr);
+      });
+      tabela.append(thead, corpo);
+      rolagem.append(tabela);
+      areaConferencia.append(rolagem);
+      const aviso = el("p", "", "aviso");
+      const acoes = el("div", null, "contagem-acoes");
+      const aplicar = el("button", "Aplicar no estoque", "botao");
+      aplicar.type = "button";
+      aplicar.addEventListener("click", async () => {
+        if (!window.confirm("Aplicar a contagem de " + linhas.length + " produtos? O estoque de cada um passa a ser o que você contou.")) return;
+        aplicar.disabled = true;
+        aviso.textContent = "";
+        let enviados = 0;
+        try {
+          // Em lotes: o que já foi para a fila sai da contagem, então repetir não manda duas vezes.
+          while (Object.keys(contagem.itens).length) {
+            const lote = Object.keys(contagem.itens).slice(0, limite);
+            await api("/contagem", "POST", { descricao: "Contagem pelo celular " + dataBr(hoje()),
+              itens: lote.map((id) => ({ produto_id: porId.get(id).id, quantidade: Number(contagem.itens[id]) || 0, nome: porId.get(id).nome })) });
+            lote.forEach((id) => { delete contagem.itens[id]; });
+            guardarContagem(contagem);
+            enviados += lote.length;
+          }
+          recado("Contagem de " + enviados + " produtos enviada. O caixa aplica na próxima sincronização.");
+          await atualizarContador();
+          await abrir("alteracoes");
+        } catch (erro) {
+          aviso.textContent = (enviados ? enviados + " produtos já foram enviados. " : "") + erro.message;
+          aplicar.disabled = false;
+          if (enviados) desenhar();
+        }
+      });
+      acoes.append(aplicar, botaoDaLinha("Voltar a contar", desenhar));
+      areaConferencia.append(aviso, acoes);
+      areaConferencia.scrollIntoView({ block: "start" });
+    }
+    desenhar();
+    return raiz;
+  }
+
   function apiCopiloto(caminho, metodo, corpo) {
     return api(caminho, metodo, corpo, estado.base.replace(/\/retaguarda$/, "/copiloto"));
   }
@@ -2058,6 +2355,7 @@
   setInterval(() => {
     if (document.hidden || $("dialogo").open || !estado.visao || !estado.visao.pendentes || $("tela-app").hidden) return;
     if (document.activeElement && document.activeElement.tagName === "INPUT") return;
+    if (estado.secao === "contagem") return;              // redesenhar a tela desligaria a câmera no meio da contagem
     if (estado.secao === "alteracoes") {
       atualizarContador().then(recarregar);
       return;

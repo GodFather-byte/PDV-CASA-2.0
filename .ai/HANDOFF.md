@@ -1,3 +1,24 @@
+# Handoff de 08/12/2026 (noite): contagem de estoque pelo celular (só nuvem, sem versão nova do caixa; branch `contagem-pelo-celular`)
+
+Pedido do dono: bipar os produtos com o celular para contar o estoque e, quando o código não estiver cadastrado, mandar
+para a IA do caixa cadastrar já com o código de barras lido. Ele escolheu: **mostrar contado x sistema e só aplicar
+quando ele confirmar**; quem conta é ele mesmo (login do dono).
+
+- Onde: retaguarda na nuvem (`/retaguarda/`), menu **Produtos e estoque > Contagem pelo celular** (`telaContagem` em
+  `backend/retaguarda_web/app.js`). Câmera pelo `BarcodeDetector` do Chrome do celular; sem ele, digita o código (ou
+  usa leitor ligado ao celular). Cada leitura soma 1; o mesmo código parado só conta de novo após 2 s. A contagem em
+  andamento fica no `localStorage` do aparelho.
+- Nuvem (`backend/retaguarda.py`): `GET .../retaguarda/contagem/produtos` (lista enxuta dos ativos, sem fardo/combo,
+  sem preço) e `POST .../retaguarda/contagem` (confere tudo antes; cada produto vira `estoque.movimento` tipo
+  `contagem`; `LIMITE_CONTAGEM` = 250 por envio; não entra pela metade nem estoura a fila do caixa).
+- Não cadastrado: fica na lista "Não cadastrados"; o botão abre o copiloto com o pedido escrito
+  (`CopilotoWill.escrever`, em `backend/copiloto_web/copiloto.js`) e o código de barras. Não envia sozinho e não gasta
+  IA até o dono mandar; a IA só propõe e o dono confirma.
+- `backend/seguranca_http.py`: `Permissions-Policy` libera `camera=(self)` só em `/retaguarda/`; o resto segue `camera=()`.
+- Testes: `tests/test_retaguarda_contagem.py` (entrou no portão do deploy da nuvem).
+- Limite conhecido: a leitura pela câmera não foi provada em aparelho de verdade daqui (sem câmera no ambiente);
+  o dono testa no Poco. iPhone/Safari não tem `BarcodeDetector`: cai no digitar.
+
 # Handoff de 08/12/2026: a adega pode ligar as mesas (versão 1.14.54)
 
 Pedido do dono: nas adegas o cliente também consome e paga depois. No Will Adega, `usar_mesas` saiu das configurações
