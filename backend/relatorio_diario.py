@@ -61,6 +61,45 @@ def dia_do_relatorio(agora: datetime | None = None) -> str | None:
     return (agora.date() - timedelta(days=1)).isoformat()
 
 
+def virada_da_loja(db: Session, chave_loja: str) -> int:
+    """Hora em que o dia da loja vira (0 a 23): a configuração do caixa, que vem no retrato; 6 de fábrica e enquanto a
+    loja não mandou nenhum retrato."""
+    from backend import painel
+    dados, _, _ = painel._retrato(db, chave_loja)
+    try:
+        hora = int(dados.get("virada_dia_hora"))
+    except (TypeError, ValueError):
+        hora = 6
+    return min(max(hora, 0), 23)
+
+
+def periodo_do_dia(db: Session, chave_loja: str, dia: str) -> tuple[datetime, datetime]:
+    """(início, fim) do dia operacional `dia` na loja: da hora da virada até a mesma hora do dia seguinte."""
+    inicio = datetime.fromisoformat(dia) + timedelta(hours=virada_da_loja(db, chave_loja))
+    return inicio, inicio + timedelta(days=1)
+
+
+def espera_do_dia(db: Session, chave_loja: str, dia: str, agora: datetime) -> int:
+    """Quantos segundos o relatório de `dia` ainda tem de esperar nesta loja; 0 = pode sair.
+
+    Loja cujo dia vira antes das 08:00 não espera: quando o envio começa, o dia fechou faz tempo e as vendas já
+    chegaram. A que vira às 08:00 ou depois (a adega que troca de caixa às 8h e fecha o dia junto) tem o fim do dia
+    em cima do envio: o relatório espera o dia fechar e o caixa mandar as últimas vendas, como o relatório de
+    horário: pede o envio ao caixa e aguarda até 20 minutos. Loja que não fala com a nuvem há um dia não é esperada."""
+    inicio, fim = periodo_do_dia(db, chave_loja, dia)
+    if inicio.hour < HORA_ENVIO:
+        return 0
+    if agora < fim:
+        return int((fim - agora).total_seconds()) + 1
+    from backend import relatorio_horario as horario
+    caixas = horario.situacao_dos_caixas(db, chave_loja, inicio, fim)
+    if (not caixas["vivo"] or (agora - fim).total_seconds() >= horario.ESPERA_DADOS_SEG
+            or (caixas["completo"] and not caixas["pendentes"])):
+        return 0
+    horario._pedir_envio(chave_loja, f"dia {dia}")
+    return horario.OLHAR_CADA_SEG
+
+
 # ---------------------------------------------------------------- configuração da loja
 def _dicionarios(lista) -> list[dict]:
     """Itens e pagamentos de uma venda como vieram do caixa: só o que tem o formato esperado."""
@@ -157,8 +196,9 @@ def montar(db: Session, chave_loja: str, dia: str) -> tuple[str, str]:
     def titulo(texto: str) -> None:
         add(f"{next(secao)}) {texto}")
     add(f"RELATÓRIO DE VENDAS — {nome}")
-    add(f"{DIAS_SEMANA[data.weekday()]}, {data.strftime('%d/%m/%Y')} (dia operacional: a madrugada conta no dia em "
-        "que a noite começou)")
+    inicio, fim = periodo_do_dia(db, chave_loja, dia)
+    add(f"{DIAS_SEMANA[data.weekday()]}, {data.strftime('%d/%m/%Y')}: das {inicio.strftime('%H:%M de %d/%m')} às "
+        f"{fim.strftime('%H:%M de %d/%m')} (a hora em que o dia vira é a das configurações do caixa)")
     add("")
     titulo("RESUMO DO DIA")
     add(f"Faturamento: {_dinheiro(v['faturamento_cent'])} em {v['quantidade']} venda(s).")
@@ -389,14 +429,28 @@ def enviar_para(db: Session, chave_loja: str, dia: str, emails: list[str], envia
 
 def enviar_pendentes(db: Session, dia: str | None = None, enviar=None) -> dict:
     """Manda o relatório de `dia` para cada loja ligada que ainda não recebeu. Reserva a linha antes (sem duplicar com
-    outro processo) e devolve a reserva se o e-mail falhar, para a próxima tentativa."""
+    outro processo) e devolve a reserva se o e-mail falhar, para a próxima tentativa. Loja cujo dia ainda não fechou
+    na nuvem (`espera_do_dia`) fica para a próxima passada: aí o resultado traz `esperando` e `proxima_seg`."""
     dia = dia or dia_do_relatorio()
     if dia is None:
         return {"enviados": 0, "falhas": 0}
-    enviados = falhas = 0
+    agora = agora_brasilia().replace(tzinfo=None)
+    enviados = falhas = esperando = 0
+    proxima = None
     candidatos = db.query(RelatorioDiario).filter(RelatorioDiario.ativo.is_(True)).all()
     for linha in candidatos:
         if linha.ultimo_dia == dia or not linha.emails:
+            continue
+        try:
+            espera = espera_do_dia(db, linha.chave_loja, dia, agora)
+        except Exception as erro:                         # noqa: BLE001 - na dúvida, o relatório sai como sempre saiu
+            log.error("Relatório diário: não consegui conferir o fim do dia de %s (%s).", linha.chave_loja,
+                      type(erro).__name__)
+            db.rollback()
+            espera = 0
+        if espera:
+            esperando += 1
+            proxima = espera if proxima is None else min(proxima, espera)
             continue
         anterior = linha.ultimo_dia
         reservado = db.execute(update(RelatorioDiario)
@@ -420,7 +474,10 @@ def enviar_pendentes(db: Session, dia: str | None = None, enviar=None) -> dict:
         db.execute(update(RelatorioDiario).where(RelatorioDiario.chave_loja == linha.chave_loja)
                    .values(ultimo_status=status[:200]))
         db.commit()
-    return {"enviados": enviados, "falhas": falhas}
+    resultado = {"enviados": enviados, "falhas": falhas}
+    if esperando:
+        resultado.update(esperando=esperando, proxima_seg=proxima)
+    return resultado
 
 
 _trava = threading.Lock()
@@ -430,7 +487,8 @@ _proxima_tentativa = 0.0
 
 def disparar_em_segundo_plano(agora: datetime | None = None) -> bool:
     """Chamado em toda requisição: só memória. Depois das 08:00, roda o envio uma vez por dia neste processo (e de novo
-    em 30 min se alguma loja falhou). Devolve True se disparou."""
+    em 30 min se alguma loja falhou, ou em um minuto enquanto alguma loja espera o dia dela fechar na nuvem). Devolve
+    True se disparou."""
     global _proxima_tentativa
     dia = dia_do_relatorio(agora)
     if dia is None or _feito == dia or time.monotonic() < _proxima_tentativa or not _trava.acquire(blocking=False):
@@ -444,6 +502,9 @@ def disparar_em_segundo_plano(agora: datetime | None = None) -> bool:
                 resultado = enviar_pendentes(db, dia)
             if resultado["falhas"]:
                 _proxima_tentativa = time.monotonic() + ESPERA_NOVA_TENTATIVA_SEG
+            elif resultado.get("esperando"):
+                _proxima_tentativa = time.monotonic() + min(max(resultado.get("proxima_seg") or 60, 5),
+                                                            ESPERA_NOVA_TENTATIVA_SEG)
             else:
                 _feito = dia
         except Exception:                                 # noqa: BLE001

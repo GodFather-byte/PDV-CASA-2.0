@@ -755,20 +755,25 @@ def enviar_pendentes(db: Session, agora: datetime | None = None, enviar=None) ->
             "proximo_seg": int(min(proximos, default=0))}
 
 
-_pedidos: dict[str, tuple[str, int, float]] = {}         # loja -> (horário, pedidos feitos, quando foi o último)
+_pedidos: dict[str, dict] = {}        # loja -> {"quando": tique do último pedido, "feitos": {motivo: quantos pedidos}}
 
 
-def _pedir_envio(loja: str, chave: str) -> bool:
+def _pedir_envio(loja: str, motivo: str) -> bool:
     """Pede ao caixa da loja que fale com a nuvem agora, pelo caminho do botão "Atualizar agora" do painel: um aviso na
-    memória que o caixa lê a cada 25 segundos, mesmo parado. Poucas vezes por horário, com intervalo: caixa desligado
-    não responde, e caixa com o relógio um pouco atrasado precisa de uma segunda chamada."""
-    feito = _pedidos.get(loja)
-    quantos = feito[1] if feito and feito[0] == chave else 0
-    if quantos >= MAX_PEDIDOS or (quantos and _tique() - feito[2] < PEDIR_DE_NOVO_SEG):
+    memória que o caixa lê a cada 25 segundos, mesmo parado. `motivo` é o que está esperando o caixa (o horário que
+    fechou; o relatório diário passa o dia): cada um pede poucas vezes, e a loja não recebe dois pedidos em menos de
+    três minutos, venha de onde vier. Caixa desligado não responde, e caixa com o relógio um pouco atrasado precisa de
+    uma segunda chamada."""
+    feito = _pedidos.setdefault(loja, {"quando": None, "feitos": {}})
+    quantos = feito["feitos"].get(motivo, 0)
+    if quantos >= MAX_PEDIDOS or (feito["quando"] is not None and _tique() - feito["quando"] < PEDIR_DE_NOVO_SEG):
         return False
     from backend.memoria_nuvem import memoria
     memoria.pedir(loja)
-    _pedidos[loja] = (chave, quantos + 1, _tique())
+    if motivo not in feito["feitos"] and len(feito["feitos"]) >= 6:
+        feito["feitos"].clear()                            # motivos de dias que já passaram
+    feito["feitos"][motivo] = quantos + 1
+    feito["quando"] = _tique()
     return True
 
 
