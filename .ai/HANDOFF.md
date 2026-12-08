@@ -1,10 +1,17 @@
-# Handoff de 07/12/2026: vendas de um horário (a noite, das 20h às 8h) por e-mail, em PDF (branch `vendas-por-horario-pdf`)
+# Handoff de 07/12/2026: vendas de um horário por e-mail, em PDF, nos dois períodos do dia (8h às 20h e 20h às 8h)
 
 Pedido do dono: o supervisor das E&A Superações precisa das vendas das 20h de um dia às 8h do outro, mandadas às 8h
 para o mesmo e-mail dos relatórios, em PDF.
 
 - É só nuvem: não precisa de versão nova do caixa. `backend/relatorio_horario.py` (novo; tabela `relatorios_horario`,
   uma linha por loja: ligado, e-mails, hora de início e de fim, último horário enviado e o status).
+- **Dois períodos** (pedido de 07/12 à noite: as adegas E&A passam a fechar o caixa a cada 12 h, às 8h e às 20h, e os
+  relatórios seguem esse horário). `dois_periodos` na linha da loja: além do horário dela, sai o que sobra do dia
+  quando ele fecha, ou seja, um PDF a cada troca de caixa. `horario()` devolve o período que fechou por último e
+  `proximo_fim()` dá a hora marcada da próxima passada. A coluna entrou depois da tabela (`_acrescentar_colunas` em
+  `backend/main.py`). A tela antiga do painel, que salva sem o campo, não desliga a opção. Com os dois períodos, o
+  relatório avisa quando o caixa não foi fechado na troca: turno aberto mais de 2 h antes do início do período
+  (`ANTECEDENCIA_TROCA_MIN`) e ainda aberto.
 - O horário é por loja (padrão 20h às 8h; o fim pode cair no dia seguinte). Liga no painel do dono, aba Relatórios,
   "Vendas de um horário em PDF": as duas horas, os e-mails (em branco vale os do relatório diário), "Enviar o último
   agora" (3 por hora, o mesmo limite do relatório diário) e "Baixar o PDF do último". Ligar ou trocar a hora pelo
@@ -33,14 +40,14 @@ para o mesmo e-mail dos relatórios, em PDF.
 - Pontos de atenção do relatório: dados incompletos, fila do caixa, relógio do computador fora de hora (5 min ou mais:
   a hora das vendas e o corte saem errados; a loja 2 teve isso em 03 e 04/12), cancelamentos, itens cancelados,
   descontos, tudo vendido no login ADM, turno aberto há mais de 30 h.
-- **Ligado nas quatro lojas E&A** em 07/12, direto no banco, das 20h às 8h: a loja 2 usa o e-mail do relatório diário
-  dela e as outras receberam o mesmo endereço. Só a loja 2 manda dados hoje. O da noite de 06 para 07/12 foi mandado
-  como exemplo.
+- **Ligado nas quatro lojas E&A** em 07/12, direto no banco, nos dois períodos (8h às 20h e 20h às 8h): a loja 2 usa
+  o e-mail do relatório diário dela e as outras receberam o mesmo endereço. Só a loja 2 manda dados hoje. Foram como
+  exemplo o da noite de 06 para 07/12 e o do dia 07/12.
 - Testes: `tests/test_relatorio_horario.py` (entrou na lista que libera o deploy da nuvem). `tests/test_banco_dorme.py`
   desliga o disparo no módulo inteiro, porque a passada usa o banco em outra linha de execução.
 
-**Se pedirem:** mais de um horário por loja (hoje é um); o mesmo PDF para o dia inteiro (horário das 8h às 8h já
-serve); o PDF também no copiloto.
+**Se pedirem:** mais de dois períodos por loja (hoje são um ou dois); o mesmo PDF para o dia inteiro (horário das 8h
+às 8h já serve); o PDF também no copiloto.
 
 # Handoff de 07/12/2026: fechamento de caixa por e-mail, folha guardada na nuvem e forma que começa marcada
 

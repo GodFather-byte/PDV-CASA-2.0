@@ -989,7 +989,8 @@
           <h2>Vendas de um horário em PDF</h2>
           <p class="legenda">Para conferir um turno. Quando o horário fecha (por exemplo, das 20h às 8h, a noite), chega
             no e-mail um PDF com as vendas daquele intervalo: formas de pagamento, hora a hora, operadores, produtos,
-            venda por venda com os itens, cancelamentos, descontos e o caixa.</p>
+            venda por venda com os itens, cancelamentos, descontos e o caixa. Loja que troca de caixa duas vezes por
+            dia marca os dois períodos e recebe um PDF em cada troca.</p>
           <form id="form-relatorio-horario" class="form-relatorio" novalidate>
             <div class="linha-horario">
               <label for="horario-inicio">Das</label>
@@ -1000,6 +1001,8 @@
             <label for="horario-emails">E-mails (até 3; em branco vale os do relatório diário)</label>
             <input id="horario-emails" type="text" inputmode="email" autocomplete="email" maxlength="300"
                    placeholder="supervisor@exemplo.com">
+            <label class="linha-check"><input id="horario-dois" type="checkbox"> <span id="horario-dois-texto">Mandar
+              também o outro período do dia</span></label>
             <label class="linha-check"><input id="horario-ativo" type="checkbox"> Mandar o PDF quando o horário fechar</label>
             <div class="acoes-relatorio">
               <button type="submit" class="botao-principal" id="horario-salvar">Salvar</button>

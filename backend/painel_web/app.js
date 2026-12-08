@@ -1368,6 +1368,16 @@
     select.value = String(escolhida);
   }
 
+  // O texto da opção dos dois períodos acompanha as horas escolhidas: "Mandar também das 08:00 às 20:00".
+  function descreverOutroPeriodo() {
+    const inicio = Number($("horario-inicio").value), fim = Number($("horario-fim").value);
+    const hora = (h) => String(h).padStart(2, "0") + ":00";
+    $("horario-dois").disabled = inicio === fim;
+    $("horario-dois-texto").textContent = inicio === fim
+      ? "Mandar também o outro período do dia (o horário escolhido já é o dia inteiro)"
+      : "Mandar também o outro período do dia, das " + hora(fim) + " às " + hora(inicio) + " (um PDF a cada troca de caixa)";
+  }
+
   async function carregarRelatorioHorario() {
     const status = $("horario-status");
     try {
@@ -1377,10 +1387,13 @@
         preencherHoras($("horario-fim"), c.hora_fim);
         $("horario-emails").value = (c.emails || []).join(", ");
         $("horario-ativo").checked = !!c.ativo;
+        $("horario-dois").checked = !!c.dois_periodos;
+        descreverOutroPeriodo();
       }
       const partes = [];
       if (!c.email_configurado) partes.push("O envio de e-mail ainda não está configurado no servidor: fale com o suporte.");
       if (c.ultimo_status) partes.push("Último envio: " + c.ultimo_status);
+      else if (c.ativo && c.dois_periodos) partes.push("Ligado. Chega um PDF a cada troca: " + c.horario + ".");
       else if (c.ativo) partes.push("Ligado. O primeiro PDF chega quando o horário " + c.horario + " fechar.");
       if (c.ativo && !(c.emails || []).length && (c.emails_do_relatorio || []).length) {
         partes.push("Vai para o e-mail do relatório diário.");
@@ -1399,10 +1412,12 @@
     try {
       const c = await chamarApi("/relatorio-horario", { metodo: "POST", corpo: {
         ativo: $("horario-ativo").checked, emails: $("horario-emails").value,
-        hora_inicio: Number($("horario-inicio").value), hora_fim: Number($("horario-fim").value) } });
+        hora_inicio: Number($("horario-inicio").value), hora_fim: Number($("horario-fim").value),
+        dois_periodos: $("horario-dois").checked && !$("horario-dois").disabled } });
       horarioMexido = false;
-      status.textContent = c.ativo ? "Salvo. O PDF das vendas " + c.horario + " chega quando o horário fechar."
-        : "Salvo. O envio está desligado.";
+      $("horario-dois").checked = !!c.dois_periodos;
+      status.textContent = !c.ativo ? "Salvo. O envio está desligado."
+        : "Salvo. O PDF das vendas " + c.horario + " chega quando " + (c.dois_periodos ? "cada período" : "o horário") + " fechar.";
     } catch (e) {
       if (e.status !== 401) status.textContent = e.message || "Não consegui salvar.";
     } finally {
@@ -3692,8 +3707,8 @@
     $("horario-agora").addEventListener("click", enviarHorarioAgora);
     $("horario-pdf").addEventListener("click", () => baixarPdf("/relatorio-horario/pdf", "vendas-do-horario.pdf",
       $("horario-status"), $("horario-pdf")));
-    ["horario-inicio", "horario-fim", "horario-ativo"].forEach((id) => {
-      $(id).addEventListener("change", () => { horarioMexido = true; });
+    ["horario-inicio", "horario-fim", "horario-ativo", "horario-dois"].forEach((id) => {
+      $(id).addEventListener("change", () => { horarioMexido = true; descreverOutroPeriodo(); });
     });
     $("horario-emails").addEventListener("input", () => { horarioMexido = true; });
     $("form-fechamentos").addEventListener("submit", salvarAvisoDeFechamento);
