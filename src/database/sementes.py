@@ -75,7 +75,7 @@ CONFIG_PADRAO = {
     "controle_garcom": "N", "comissao_garcom_pct": "0",
     "tempo_inatividade_min": "30", "num_turnos": "3", "pergunta_pessoas": "N",
     "exigir_senha_gaveta": "S", "exigir_senha_sangria": "S",
-    "exigir_senha_cancelamento": "S", "exigir_motivo_cancelamento": "N", "consumacao_minima": "0", "limite_comanda": "200", "sangria_horarios": "", "consumacao_minima_de": "0", "consumacao_minima_ate": "0", "exigir_senha_desconto": "N",
+    "exigir_senha_cancelamento": "S", "exigir_motivo_cancelamento": "N", "consumacao_minima": "0", "limite_comanda": "200", "sangria_horarios": "", "fechamento_horarios": "", "fechamento_tolerancia_min": "30", "fechamento_travar": "S", "consumacao_minima_de": "0", "consumacao_minima_ate": "0", "exigir_senha_desconto": "N",
     "imprimir_cupom": "S", "terminal": "1", "codigo_comissao": "50", "codigo_consumo_garota": "", "exigir_senha_comissao": "N",
     "codigo_ficha_sangria": "",  # vazio = desativado; configure 31 apenas nas lojas que usam ficha em dinheiro
     "codigo_saida": "1002",          # digitado na comanda sem consumo: libera a saída e imprime o comprovante

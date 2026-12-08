@@ -64,7 +64,7 @@ class TesteTolerarQueda(unittest.TestCase):
 
     def test_relogios_da_tela_usam_a_tolerancia(self):
         raiz = Path(__file__).resolve().parents[1] / "src" / "ui_qt"
-        esperado = {"quartos.py": 4, "app.py": 1, "caixa.py": 1, "cozinha.py": 1, "estado_nuvem.py": 1, "hotel.py": 1}
+        esperado = {"quartos.py": 4, "app.py": 1, "caixa.py": 2, "cozinha.py": 1, "estado_nuvem.py": 1, "hotel.py": 1}
         for arquivo, quantos in esperado.items():
             self.assertEqual((raiz / arquivo).read_text(encoding="utf-8").count("rede.tolerar_queda("), quantos, arquivo)
 
