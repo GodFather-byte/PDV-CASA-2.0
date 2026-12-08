@@ -441,7 +441,13 @@ def enviar_pendentes(db: Session, dia: str | None = None, enviar=None) -> dict:
     for linha in candidatos:
         if linha.ultimo_dia == dia or not linha.emails:
             continue
-        espera = espera_do_dia(db, linha.chave_loja, dia, agora)
+        try:
+            espera = espera_do_dia(db, linha.chave_loja, dia, agora)
+        except Exception as erro:                         # noqa: BLE001 - na dúvida, o relatório sai como sempre saiu
+            log.error("Relatório diário: não consegui conferir o fim do dia de %s (%s).", linha.chave_loja,
+                      type(erro).__name__)
+            db.rollback()
+            espera = 0
         if espera:
             esperando += 1
             proxima = espera if proxima is None else min(proxima, espera)

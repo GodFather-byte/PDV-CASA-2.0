@@ -229,6 +229,13 @@ class TesteRelatorioDiario(BaseNuvem):
         self.subir()
         self.assertEqual(self.pendentes_as(4, 8, 0), {"enviados": 1, "falhas": 0})
 
+    def test_erro_ao_conferir_o_fim_do_dia_nao_segura_o_relatorio_de_ninguem(self):
+        self.ligar()
+        with mock.patch.object(rel, "espera_do_dia", side_effect=RuntimeError("retrato estragado")), \
+                self.assertLogs("pdv.relatorio_diario", level="ERROR"):
+            self.assertEqual(self.pendentes_as(4, 8, 0), {"enviados": 1, "falhas": 0})
+        self.assertEqual(len(self.enviados), 1)
+
     def test_disparo_volta_em_um_minuto_enquanto_alguma_loja_espera_o_dia_fechar(self):
         import time
         self.addCleanup(lambda: setattr(rel, "_feito", None))
