@@ -26,8 +26,15 @@ outro), e os relatórios do caixa seguem esse horário. Ele escolheu: **avisar n
 - Testes: `tests/test_fechamento_horario.py` (regra) e `tests/test_qt_fechamento_horario.py` (tela, e o aviso cabendo
   em 1366 pontos com a bandeira 2 ligada).
 
-**Estado nas lojas:** ver "Publicado" abaixo desta entrada quando a versão sair; o comando da retaguarda para a loja 2
-das E&A só vai depois que ela atualizar.
+**Publicado:** versão 1.14.53 liberada em 07/12/2026 às 22:09 para as cinco edições (PRs #253 e #254).
+
+**Nas lojas E&A:** os relatórios nos dois períodos estão ligados nas quatro (o do dia 07/12, das 8h às 20h, foi como
+exemplo às 21:27). **A trava do caixa ainda não está ligada em nenhuma:** falta mandar o comando `config.salvar` com
+`fechamento_horarios = 08:00, 20:00` para a loja 2 (EA-SUPERACOES2), o que só dá para fazer depois que o caixa dela
+chegar na 1.14.53 (ver `versao_programa` no retrato, tabela `painel_caixas`). Em 07/12 às 22:10 ela estava na 1.14.52,
+com o turno aberto desde 06/12 08:24. A loja 1 está fora do ar desde 26/11 (versão 1.14.29) e as lojas 3 e 4 nunca
+ligaram um caixa: o comando delas fica para quando voltarem e atualizarem. Com o comando aplicado, a primeira troca
+obrigatória é a do próximo horário (o aviso às 8h ou às 20h, a trava 30 minutos depois).
 
 **Se pedirem:** o painel do dono mostrar "caixa não fechado no horário" ao vivo; liberar mais tempo com senha de
 supervisor; horário diferente por dia da semana.
