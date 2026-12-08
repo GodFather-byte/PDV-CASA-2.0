@@ -34,6 +34,11 @@ CHAVES_CASA_NOTURNA = frozenset({
 })
 
 
+# As configurações das mesas em si. A adega nasce só no balcão, mas pode ligar as mesas (cliente que consome no local e
+# paga na saída): estas aparecem para ela; garçom, serviço em comanda, comissão e o resto da casa noturna continuam fora.
+CHAVES_MESAS = frozenset({"posicao_padrao", "num_mesas", "num_comandas", "cobra_servico_mesa", "servico_pct",
+                          "tempo_inatividade_min", "painel_mesas_fixo", "limite_comanda"})
+
 # Hotel: só no Will Hotel. Nas outras edições o módulo e as configurações dele não aparecem.
 CHAVES_HOTEL = frozenset({"usar_hotel", "hotel_checkin_hora", "hotel_checkout_hora", "hotel_tolerancia_min",
                           "hotel_alerta_min", "hotel_conta_inicio"})
@@ -84,9 +89,9 @@ EDICOES = {
     "willadega": Edicao(
         "willadega", "Will Adega", "WILL ADEGA", "willadega.ico", "willadega-logo.png",
         "WILL-ADEGA", perfil="adega",
-        fixas={"usar_mesas": "N", "usar_garotas": "N", "usar_portaria": "N", "usar_rodizio": "N", "usar_prepago": "N",
-               "usar_quartos": "N"},
-        ocultas=CHAVES_CASA_NOTURNA | CHAVES_HOTEL, menu_oculto=frozenset({"cozinha", "quartos", "hotel"}),
+        fixas={"usar_garotas": "N", "usar_portaria": "N", "usar_rodizio": "N", "usar_prepago": "N", "usar_quartos": "N"},
+        ocultas=(CHAVES_CASA_NOTURNA - CHAVES_MESAS) | CHAVES_HOTEL,
+        menu_oculto=frozenset({"cozinha", "quartos", "hotel"}),
         recebimento_direto=True,
         executavel="WillAdega", script_instalador="WillAdega.iss"),
     "willvariedades": Edicao(

@@ -33,7 +33,9 @@ class TesteEscolhaDaEdicao(unittest.TestCase):
             ed = edicao.atual()
         self.assertEqual((ed.nome, ed.perfil, ed.pasta_dados), ("Will Adega", "adega", "WILL-ADEGA"))
         self.assertIn("usar_garotas", ed.fora_das_configuracoes())
-        self.assertIn("num_mesas", ed.fora_das_configuracoes())
+        self.assertIn("controle_garcom", ed.fora_das_configuracoes())
+        for chave in ("usar_mesas", "num_mesas", "limite_comanda"):          # mesa a adega pode ligar
+            self.assertNotIn(chave, ed.fora_das_configuracoes())
 
     def test_nome_desconhecido_e_erro_para_nao_abrir_os_dados_de_outra_edicao(self):
         with patch.dict(os.environ, {edicao.VARIAVEL: "adega"}), self.assertRaises(ValueError):
@@ -140,7 +142,12 @@ class TestePrepararBanco(unittest.TestCase):
             config = ConfigController(self.banco)
             with self.assertRaises(ErroNegocio):
                 config.salvar_config({"usar_garotas": "S"})
-            config.salvar_config({"usar_mesas": "N", "usar_delivery": "S"})       # o mesmo valor fixo passa
+            config.salvar_config({"usar_garotas": "N", "usar_delivery": "S"})     # o mesmo valor fixo passa
+            config.salvar_config({"usar_mesas": "S", "num_mesas": "12"})          # mesa a adega pode ligar: cliente que paga na saída
+            self.assertTrue(self.banco.cfg_bool("usar_mesas"))
+            edicao.preparar(self.banco)                                            # e a próxima entrada não desliga
+            self.assertTrue(self.banco.cfg_bool("usar_mesas"))
+            config.salvar_config({"usar_mesas": "N"})
         with sem_variavel():
             ConfigController(self.banco).salvar_config({"usar_garotas": "S"})       # no WillPDV continua livre
         self.assertTrue(self.banco.cfg_bool("usar_garotas"))
@@ -249,15 +256,16 @@ if BaseQt is not None:
             janela.show()
             self.assertTrue(janela.botoes["cozinha"].isVisible())
 
-        def test_configuracoes_da_adega_sem_mesas_nem_garotas(self):
+        def test_configuracoes_da_adega_sem_garotas_e_com_a_opcao_de_mesas(self):
             self.admin()
             with patch.dict(os.environ, ADEGA):
                 edicao.preparar(self.banco)
                 janela = self.janela(JanelaConfiguracoes(self.ctx))
                 campos = {chave for secao in janela.campos.values() for chave in secao}
-                for chave in ("usar_garotas", "usar_mesas", "num_mesas", "codigo_comissao", "codigo_saida"):
+                for chave in ("usar_garotas", "codigo_comissao", "codigo_saida", "controle_garcom", "consumacao_minima"):
                     self.assertNotIn(chave, campos)
-                for chave in ("usar_caderneta", "usar_delivery", "agrupar_itens_balcao", "tema_visual"):
+                for chave in ("usar_caderneta", "usar_delivery", "agrupar_itens_balcao", "tema_visual", "usar_mesas",
+                              "num_mesas", "limite_comanda"):
                     self.assertIn(chave, campos)
                 self.ctx.config.salvar_config(janela._valores("parametros"))     # gravar a aba não esbarra nos fixos
 

@@ -1,3 +1,11 @@
+# Handoff de 08/12/2026: a adega pode ligar as mesas (versão 1.14.54)
+
+Pedido do dono: nas adegas o cliente também consome e paga depois. No Will Adega, `usar_mesas` saiu das configurações
+fixas da edição (`src/core/edicao.py`): continua desligado de fábrica pelo perfil, mas o dono liga em Configurações >
+Parâmetros e módulos, e as configurações das mesas (`CHAVES_MESAS`: número de mesas e comandas, serviço na mesa, limite
+da comanda, mesa parada, painel fixo) passaram a aparecer. Garçom, consumação, comissão e o resto da casa noturna
+seguem escondidos. O Will Variedades continua só no balcão. Para quem paga outro dia existe a caderneta.
+
 # Handoff de 07/12/2026 (noite): fechamento do caixa por horário, a cada 12 h, nas adegas E&A (branch `caixa-fechamento-horario`)
 
 Pedido do dono: nas adegas o caixa passa a ser fechado a cada 12 horas (abre às 8h, fecha às 20h, e às 8h começa
