@@ -562,8 +562,21 @@ class TestePedidoDeEnvio(BaseHorario):
             self.as_(4, 12, 0)
             self.subir()
             self.as_(5, 8, 0)
+            relogio["t"] += 12 * 3600
             self.rodar()
             self.assertNotIn(memoria._pedidos["ADEGA-1"]["id"], pedidos)
+
+    def test_dois_relatorios_esperando_a_mesma_loja_nao_dobram_os_pedidos(self):
+        """Às 8h o relatório do horário e o diário podem esperar o mesmo caixa: o segundo aproveita o pedido do primeiro."""
+        relogio = {"t": 1000.0}
+        with mock.patch.object(rh, "_tique", side_effect=lambda: relogio["t"]):
+            self.assertTrue(rh._pedir_envio("ADEGA-1", "2026-10-04 08"))
+            primeiro = memoria._pedidos["ADEGA-1"]["id"]
+            self.assertFalse(rh._pedir_envio("ADEGA-1", "dia 2026-10-03"))    # acabou de pedir: não pede outra vez
+            self.assertEqual(memoria._pedidos["ADEGA-1"]["id"], primeiro)
+            relogio["t"] += rh.PEDIR_DE_NOVO_SEG
+            self.assertTrue(rh._pedir_envio("ADEGA-1", "dia 2026-10-03"))     # o caixa não respondeu: o outro insiste
+            self.assertNotEqual(memoria._pedidos["ADEGA-1"]["id"], primeiro)
 
 
 class TesteFalhaNoEmail(BaseHorario):

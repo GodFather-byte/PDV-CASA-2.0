@@ -149,6 +149,110 @@ class TesteRelatorioDiario(BaseNuvem):
             self.assertFalse(DISPARAR(datetime(2026, 10, 4, 9, 0, tzinfo=BRASILIA)))
             envio.assert_called_once()
 
+    # ---- o dia que vira às 8h (a loja que troca de caixa às 8h e fecha o dia junto)
+    def as_(self, dia, hora, minuto=0):
+        self._hora["t"] = datetime(2026, 10, dia, hora, minuto)
+
+    def pendentes_as(self, dia, hora, minuto, enviar=None):
+        """Uma passada do envio com o relógio da nuvem nesta hora de Brasília."""
+        agora = datetime(2026, 10, dia, hora, minuto, tzinfo=BRASILIA)
+        with mock.patch.object(rel, "agora_brasilia", return_value=agora), nuvem.SessionLocal() as db:
+            return rel.enviar_pendentes(db, DIA, enviar=enviar or self.enviar)
+
+    def test_cabecalho_diz_de_que_hora_a_que_hora_vai_o_dia_da_loja(self):
+        self.venda_fechada((self.skol, 1))
+        self.subir()
+        with nuvem.SessionLocal() as db:
+            self.assertEqual(rel.virada_da_loja(db, "ADEGA-1"), 6)          # de fábrica
+            self.assertEqual(rel.virada_da_loja(db, "ADEGA-2"), 6)          # loja que nunca mandou retrato
+            self.assertIn("sábado, 03/10/2026: das 06:00 de 03/10 às 06:00 de 04/10", rel.montar(db, "ADEGA-1", DIA)[1])
+        self.banco.cfg_set("virada_dia_hora", "8")
+        self.subir()
+        with nuvem.SessionLocal() as db:
+            self.assertEqual(rel.virada_da_loja(db, "ADEGA-1"), 8)
+            self.assertIn("sábado, 03/10/2026: das 08:00 de 03/10 às 08:00 de 04/10", rel.montar(db, "ADEGA-1", DIA)[1])
+
+    def test_dia_que_vira_as_oito_espera_o_caixa_mandar_as_ultimas_vendas(self):
+        """O relatório sai às 08:00 e o dia desta loja fecha às 08:00: sem esperar, a venda das 07:50 ficaria de fora."""
+        from backend import relatorio_horario
+        from backend.memoria_nuvem import memoria
+        relatorio_horario._pedidos.clear()
+        memoria._pedidos.pop("ADEGA-1", None)
+        self.addCleanup(relatorio_horario._pedidos.clear)
+        self.addCleanup(memoria._pedidos.pop, "ADEGA-1", None)
+        self.banco.cfg_set("virada_dia_hora", "8")
+        self.ligar()
+        self.as_(3, 22, 0)
+        self.venda_fechada((self.skol, 1))
+        self.as_(4, 7, 30)
+        self.subir()                                                        # o último contato do caixa antes das 8h
+        self.as_(4, 7, 50)
+        self.venda_fechada((self.agua, 2))                                  # ainda é o dia 03/10, e ainda só no caixa
+        self.assertEqual(self.pendentes_as(4, 8, 0), {"enviados": 0, "falhas": 0, "esperando": 1, "proxima_seg": 60})
+        self.assertEqual(self.enviados, [])
+        self.assertIn("ADEGA-1", memoria._pedidos)                          # pediu ao caixa que mande já
+        self.as_(4, 8, 1)
+        self.subir()                                                        # o caixa atendeu
+        self.assertEqual(self.pendentes_as(4, 8, 2), {"enviados": 1, "falhas": 0})
+        (_, assunto, corpo), = self.enviados
+        self.assertIn("R$ 15,00", assunto)                                  # as duas vendas: 8,00 + 7,00
+        self.assertIn("em 2 venda(s)", corpo)
+        self.assertIn("07h: 1 venda(s)", corpo)
+        self.assertEqual(self.pendentes_as(4, 8, 3), {"enviados": 0, "falhas": 0})
+
+    def test_caixa_que_nao_responde_nao_segura_o_diario_alem_de_vinte_minutos(self):
+        self.banco.cfg_set("virada_dia_hora", "8")
+        self.ligar()
+        self.as_(3, 22, 0)
+        self.venda_fechada((self.skol, 1))
+        self.subir()
+        self.assertEqual(self.pendentes_as(4, 8, 19)["esperando"], 1)
+        self.assertEqual(self.pendentes_as(4, 8, 20), {"enviados": 1, "falhas": 0})
+
+    def test_dia_que_vira_depois_das_oito_so_sai_quando_fecha_e_o_que_vira_antes_nao_espera_nada(self):
+        self.ligar()
+        self.as_(3, 22, 0)
+        self.venda_fechada((self.skol, 1))
+        self.banco.cfg_set("virada_dia_hora", "10")
+        self.subir()
+        espera = self.pendentes_as(4, 8, 5)
+        self.assertEqual((espera["enviados"], espera["esperando"], espera["proxima_seg"]), (0, 1, 115 * 60 + 1))
+        self.as_(4, 10, 0)
+        self.subir()
+        self.assertEqual(self.pendentes_as(4, 10, 1), {"enviados": 1, "falhas": 0})
+        # Loja de fábrica (o dia vira às 6h): às 08:00 sai sem esperar o caixa, que pode estar desligado desde ontem.
+        with nuvem.SessionLocal() as db:
+            db.query(rel.RelatorioDiario).update({"ultimo_dia": None})
+            db.commit()
+        self.banco.cfg_set("virada_dia_hora", "6")
+        self.as_(3, 23, 0)
+        self.subir()
+        self.assertEqual(self.pendentes_as(4, 8, 0), {"enviados": 1, "falhas": 0})
+
+    def test_disparo_volta_em_um_minuto_enquanto_alguma_loja_espera_o_dia_fechar(self):
+        import time
+        self.addCleanup(lambda: setattr(rel, "_feito", None))
+        self.addCleanup(lambda: setattr(rel, "_proxima_tentativa", 0.0))
+        espera = {"enviados": 0, "falhas": 0, "esperando": 1, "proxima_seg": 60}
+        with mock.patch.object(rel, "enviar_pendentes", return_value=espera) as envio:
+            rel._feito, rel._proxima_tentativa = None, 0.0
+            antes = time.monotonic()
+            self.assertTrue(DISPARAR(datetime(2026, 10, 4, 8, 0, tzinfo=BRASILIA)))
+            for _ in range(100):
+                if rel._proxima_tentativa:
+                    break
+                time.sleep(0.05)
+            self.assertIsNone(rel._feito)                                   # o dia ainda não está entregue
+            self.assertAlmostEqual(rel._proxima_tentativa - antes, 60, delta=5)
+            self.assertFalse(DISPARAR(datetime(2026, 10, 4, 8, 0, 30, tzinfo=BRASILIA)))   # cedo: ainda não
+            rel._proxima_tentativa = 0.0                                    # passou o minuto
+            self.assertTrue(DISPARAR(datetime(2026, 10, 4, 8, 1, tzinfo=BRASILIA)))
+            for _ in range(100):
+                if envio.call_count == 2 and not rel._trava.locked():
+                    break
+                time.sleep(0.05)
+            self.assertEqual(envio.call_count, 2)
+
     # ---- painel
     def test_painel_salva_valida_e_envia_agora_com_limite(self):
         sessao = self.entrar()
