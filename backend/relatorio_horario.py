@@ -47,6 +47,7 @@ OLHAR_PARADO_SEG = 300            # sem ninguém esperando: no fim do próximo h
 OLHAR_SEM_LOJA_SEG = 600          # sem loja ligada, só de carona, para perceber quando uma ligar
 BANCO_ACORDADO_SEG = 120          # "de carona": o banco foi usado por outra requisição há menos que isto
 PEDIR_DE_NOVO_SEG = 180           # o caixa não respondeu ao pedido de envio: pede outra vez depois disto
+ANTECEDENCIA_TROCA_MIN = 120      # turno aberto até duas horas antes da troca de caixa já é o do período seguinte
 MAX_PEDIDOS = 3                   # pedidos de envio por loja a cada horário
 TENTAR_DE_NOVO_SEG = 300
 MAX_TENTATIVAS = 4
@@ -63,6 +64,9 @@ class RelatorioHorario(Base):
     emails = Column(String(300), nullable=False, default="")       # vazio: os e-mails do relatório diário
     hora_inicio = Column(Integer, nullable=False, default=20)
     hora_fim = Column(Integer, nullable=False, default=8)
+    # O dia em dois períodos: além do horário acima, manda o que sobra do dia (das 8h às 20h), quando ele fecha. É a
+    # loja que troca de caixa nas duas horas. Coluna que entrou depois da tabela: `backend.main._acrescentar_colunas`.
+    dois_periodos = Column(Boolean, nullable=True, default=False)
     ultimo_fim = Column(String(13), nullable=True)                 # "AAAA-MM-DD HH" do fim do último horário enviado
     ultimo_status = Column(String(200), nullable=False, default="")
     atualizado_em = Column(String(19), nullable=False, default="")
@@ -128,8 +132,9 @@ def _dia_por_extenso(momento: datetime) -> str:
     return f"{DIAS_SEMANA[momento.weekday()]}, {momento.strftime('%d/%m/%Y')}"
 
 
-def horario(agora: datetime, hora_inicio: int, hora_fim: int) -> tuple[datetime, datetime]:
-    """(início, fim) do horário mais recente que já fechou. Início e fim iguais dão as 24 horas até o fim."""
+def horario(agora: datetime, hora_inicio: int, hora_fim: int, dois_periodos: bool = False) -> tuple[datetime, datetime]:
+    """(início, fim) do horário mais recente que já fechou. Início e fim iguais dão as 24 horas até o fim. Com o dia em
+    dois períodos, vale o que fechou por último: o horário da loja ou o que sobra do dia (do fim ao início)."""
     agora = agora.replace(tzinfo=None, second=0, microsecond=0)
     fim = agora.replace(hour=hora_fim, minute=0)
     if fim > agora:
@@ -137,15 +142,36 @@ def horario(agora: datetime, hora_inicio: int, hora_fim: int) -> tuple[datetime,
     inicio = fim.replace(hour=hora_inicio)
     if inicio >= fim:
         inicio -= timedelta(days=1)
+    if dois_periodos and hora_inicio != hora_fim:
+        outro = horario(agora, hora_fim, hora_inicio)
+        if outro[1] > fim:
+            return outro
     return inicio, fim
+
+
+def proximo_fim(agora: datetime, hora_inicio: int, hora_fim: int, dois_periodos: bool = False) -> datetime:
+    """Quando fecha o próximo horário da loja: é a hora marcada da próxima passada."""
+    agora = agora.replace(tzinfo=None)
+    fins = []
+    for hora in {hora_fim, hora_inicio} if dois_periodos else {hora_fim}:
+        fim = agora.replace(hour=hora, minute=0, second=0, microsecond=0)
+        fins.append(fim if fim > agora else fim + timedelta(days=1))
+    return min(fins)
 
 
 def _chave(fim: datetime) -> str:
     return fim.strftime("%Y-%m-%d %H")
 
 
-def nome_do_horario(hora_inicio: int, hora_fim: int) -> str:
-    return f"das {hora_inicio}h às {hora_fim}h"
+def _dias(inicio: datetime, fim: datetime) -> str:
+    """"06/12 a 07/12" para o horário que vira o dia; "07/12" para o que cabe num dia só."""
+    um = inicio.strftime("%d/%m")
+    return um if inicio.date() == fim.date() else f"{um} a {fim.strftime('%d/%m')}"
+
+
+def nome_do_horario(hora_inicio: int, hora_fim: int, dois_periodos: bool = False) -> str:
+    um = f"das {hora_inicio}h às {hora_fim}h"
+    return f"{um} e das {hora_fim}h às {hora_inicio}h" if dois_periodos and hora_inicio != hora_fim else um
 
 
 # ---------------------------------------------------------------- configuração da loja
@@ -171,33 +197,36 @@ def emails_da_loja(db: Session, chave_loja: str) -> list[str]:
 def config(db: Session, chave_loja: str) -> dict:
     from backend.cobranca_mercadopago import brevo_configurado, smtp_configurado
     linha = db.get(RelatorioHorario, chave_loja)
-    inicio, fim = (linha.hora_inicio, linha.hora_fim) if linha else (20, 8)
+    inicio, fim, dois = (linha.hora_inicio, linha.hora_fim, bool(linha.dois_periodos)) if linha else (20, 8, False)
     return {"ativo": bool(linha.ativo) if linha else False,
             "emails": linha.emails.split(",") if linha and linha.emails else [],
             "emails_do_relatorio": _emails_do_diario(db, chave_loja),
-            "hora_inicio": inicio, "hora_fim": fim, "horario": nome_do_horario(inicio, fim),
+            "hora_inicio": inicio, "hora_fim": fim, "dois_periodos": dois, "horario": nome_do_horario(inicio, fim, dois),
             "ultimo_status": linha.ultimo_status if linha else "",
             "email_configurado": brevo_configurado() or smtp_configurado()}
 
 
-def salvar(db: Session, chave_loja: str, ativo: bool, emails_texto: str = "", hora_inicio=20, hora_fim=8) -> dict:
+def salvar(db: Session, chave_loja: str, ativo: bool, emails_texto: str = "", hora_inicio=20, hora_fim=8,
+           dois_periodos: bool | None = None) -> dict:
+    """`dois_periodos` None deixa como está: é o que manda a tela antiga do painel, que não conhece a opção."""
     from backend.relatorio_diario import limpar_emails
     emails = limpar_emails(emails_texto)
     hora_inicio, hora_fim = _hora(hora_inicio, 20), _hora(hora_fim, 8)
     if ativo and not emails and not _emails_do_diario(db, chave_loja):
         raise ValueError("Informe pelo menos um e-mail para receber o relatório.")
     linha = db.get(RelatorioHorario, chave_loja)
+    dois_periodos = bool(linha.dois_periodos if dois_periodos is None and linha is not None else dois_periodos)
     recomeca = (linha is None or (bool(ativo) and not linha.ativo)
-                or (linha.hora_inicio, linha.hora_fim) != (hora_inicio, hora_fim))
+                or (linha.hora_inicio, linha.hora_fim, bool(linha.dois_periodos)) != (hora_inicio, hora_fim, dois_periodos))
     if linha is None:
         linha = RelatorioHorario(chave_loja=chave_loja)
         db.add(linha)
     linha.ativo, linha.emails = bool(ativo), ",".join(emails)
-    linha.hora_inicio, linha.hora_fim = hora_inicio, hora_fim
+    linha.hora_inicio, linha.hora_fim, linha.dois_periodos = hora_inicio, hora_fim, dois_periodos
     if recomeca:
         # Ligado (ou com o horário trocado) agora: o horário que já fechou não sai sozinho (há o "Enviar agora"); o
         # próximo, sim.
-        linha.ultimo_fim = _chave(horario(_agora(), hora_inicio, hora_fim)[1])
+        linha.ultimo_fim = _chave(horario(_agora(), hora_inicio, hora_fim, dois_periodos)[1])
     linha.atualizado_em = _agora().strftime(FORMATO)
     db.commit()
     acordar()
@@ -316,7 +345,8 @@ def montar(db: Session, chave_loja: str, inicio: datetime, fim: datetime, agora:
         return (f"{momento[8:10]}/{momento[5:7]} " if com_dia else "") + momento[11:16]
 
     periodo = (f"Vendas das {inicio.strftime('%H:%M')} de {_dia_por_extenso(inicio)}, às {fim.strftime('%H:%M')} de "
-               f"{_dia_por_extenso(fim)}")
+               f"{_dia_por_extenso(fim)}" if varios_dias else
+               f"Vendas das {inicio.strftime('%H:%M')} às {fim.strftime('%H:%M')} de {_dia_por_extenso(inicio)}")
     contato = _quando(caixas["ultimo_contato"])
     gerado = (f"Relatório gerado em {agora.strftime('%d/%m/%Y %H:%M')}."
               + (f" Último contato do caixa com a nuvem: {contato.strftime('%d/%m %H:%M')}." if contato else ""))
@@ -347,9 +377,16 @@ def montar(db: Session, chave_loja: str, inicio: datetime, fim: datetime, agora:
     if len(vendas) >= 5 and {str(v.get("operador") or "").strip().upper() for v in vendas} == {"ADM"}:
         atencao.append("Todas as vendas saíram no login ADM. Com um operador para cada pessoa do caixa, este relatório "
                        "passa a mostrar quem vendeu e quem cancelou.")
+    da_loja = db.get(RelatorioHorario, chave_loja)
+    troca_de_caixa = bool(da_loja is not None and da_loja.dois_periodos)     # a loja troca de caixa nas duas horas
     for turno in caixas["abertos"]:
         aberto, visto = _quando(turno.get("aberto_em")), _quando(turno.get("momento"))
-        if aberto and visto and (visto - aberto).total_seconds() > 30 * 3600:
+        if troca_de_caixa and aberto and aberto < inicio - timedelta(minutes=ANTECEDENCIA_TROCA_MIN):
+            # O turno já estava aberto antes de este período começar: ninguém fechou o caixa na troca.
+            atencao.append(f"O caixa não foi fechado na troca das {inicio.strftime('%H:%M de %d/%m')}: o turno aberto em "
+                           f"{aberto.strftime('%d/%m às %H:%M')} continua aberto. Sem fechar a cada troca, não dá para "
+                           "conferir a gaveta de quem trabalhou neste período.")
+        elif aberto and visto and (visto - aberto).total_seconds() > 30 * 3600:
             atencao.append(f"O turno do caixa está aberto desde {aberto.strftime('%d/%m %H:%M')} "
                            f"({int((visto - aberto).total_seconds() // 86400)} dia(s)): sem fechar o turno a cada troca de "
                            "operador, não dá para conferir a gaveta de quem trabalhou neste horário.")
@@ -542,8 +579,9 @@ def montar(db: Session, chave_loja: str, inicio: datetime, fim: datetime, agora:
             dados = {}
         dados = dados if isinstance(dados, dict) else {}
         justificativa = _uma_linha(dados.get("justificativa"))
-        frase(f"Turno {f.turno_numero}" + (f" ({f.operador})" if f.operador else "") + " fechado em "
-              f"{f.fechado_em[8:10]}/{f.fechado_em[5:7]} {f.fechado_em[11:16]}: esperado "
+        frase(f"Turno {f.turno_numero}" + (f" ({f.operador})" if f.operador else "")
+              + (f", aberto em {f.aberto_em[8:10]}/{f.aberto_em[5:7]} {f.aberto_em[11:16]} e" if f.aberto_em else "")
+              + f" fechado em {f.fechado_em[8:10]}/{f.fechado_em[5:7]} {f.fechado_em[11:16]}: esperado "
               f"{_dinheiro(dados.get('esperado_cent'))}, declarado {_dinheiro(dados.get('valor_final_cent'))}, "
               f"{arquivo._resultado(f.resultado_cent)}." + (f" Justificativa: {justificativa}" if justificativa else ""))
     if not fechados:
@@ -568,8 +606,8 @@ def montar(db: Session, chave_loja: str, inicio: datetime, fim: datetime, agora:
 
     # ---- o e-mail
     marca = f"{inicio.strftime('%d/%m %Hh')} a {fim.strftime('%d/%m %Hh')}"
-    assunto = (f"{nome}: vendas {nome_do_horario(inicio.hour, fim.hour)} ({inicio.strftime('%d/%m')} a "
-               f"{fim.strftime('%d/%m')}) — {_dinheiro(faturamento)} em {len(fechadas)} venda(s)")[:150]
+    assunto = (f"{nome}: vendas {nome_do_horario(inicio.hour, fim.hour)} ({_dias(inicio, fim)}) — "
+               f"{_dinheiro(faturamento)} em {len(fechadas)} venda(s)")[:150]
     corpo = [nome, periodo, ""]
     if fechadas:
         corpo.append(f"Vendeu {_dinheiro(faturamento)} em {len(fechadas)} venda(s). Ticket médio "
@@ -658,9 +696,10 @@ def enviar_pendentes(db: Session, agora: datetime | None = None, enviar=None) ->
     ligadas = db.query(RelatorioHorario).filter(RelatorioHorario.ativo.is_(True)).all()
     proximos = []                                          # quanto falta para o próximo horário de cada loja fechar
     for linha in ligadas:
-        inicio, fim = horario(agora, linha.hora_inicio, linha.hora_fim)
+        dois = bool(linha.dois_periodos)
+        inicio, fim = horario(agora, linha.hora_inicio, linha.hora_fim, dois)
         chave, loja, anterior = _chave(fim), linha.chave_loja, linha.ultimo_fim
-        proximos.append((fim + timedelta(days=1) - agora).total_seconds())
+        proximos.append((proximo_fim(agora, linha.hora_inicio, linha.hora_fim, dois) - agora).total_seconds())
         if anterior == chave:
             continue
         emails = destinatarios(db, linha)
@@ -739,14 +778,14 @@ def enviar_agora(db: Session, chave_loja: str, enviar=None) -> str:
     emails = emails_da_loja(db, chave_loja)
     if not emails:
         raise ValueError("Salve pelo menos um e-mail antes de enviar.")
-    inicio, fim = horario(_agora(), linha.hora_inicio if linha else 20, linha.hora_fim if linha else 8)
+    inicio, fim = horario(_agora(), *((linha.hora_inicio, linha.hora_fim, bool(linha.dois_periodos)) if linha else (20, 8)))
     return enviar_para(db, chave_loja, inicio, fim, emails, enviar)
 
 
 def pdf_do_ultimo(db: Session, chave_loja: str) -> tuple[str, bytes]:
     """(nome do arquivo, PDF) do horário mais recente que já fechou, para baixar no painel."""
     linha = db.get(RelatorioHorario, chave_loja)
-    inicio, fim = horario(_agora(), linha.hora_inicio if linha else 20, linha.hora_fim if linha else 8)
+    inicio, fim = horario(_agora(), *((linha.hora_inicio, linha.hora_fim, bool(linha.dois_periodos)) if linha else (20, 8)))
     email = montar(db, chave_loja, inicio, fim)
     return email["nome_pdf"], email["pdf"]
 

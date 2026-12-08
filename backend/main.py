@@ -102,7 +102,8 @@ def _acrescentar_colunas() -> None:
     from sqlalchemy import inspect, text
     novas = {"lojas": {"licenca_ate": "VARCHAR", "edicao": "VARCHAR", "grupo_id": "INTEGER"},
              "pacotes_atualizacao": {"zip_url": "VARCHAR", "zip_sha256": "VARCHAR", "zip_tamanho": "INTEGER",
-                                     "assinatura_zip": "VARCHAR"}}
+                                     "assinatura_zip": "VARCHAR"},
+             "relatorios_horario": {"dois_periodos": "BOOLEAN"}}
     with engine.begin() as con:
         tabelas = set(inspect(con).get_table_names())
         for tabela, colunas in novas.items():

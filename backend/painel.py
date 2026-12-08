@@ -1435,7 +1435,8 @@ def instalar(app: FastAPI, Loja, autenticar) -> APIRouter:
         try:
             return relatorio_horario.salvar(db, sessao.chave_loja, bool(dados.get("ativo")),
                                             str(dados.get("emails") or "")[:400],
-                                            dados.get("hora_inicio", 20), dados.get("hora_fim", 8))
+                                            dados.get("hora_inicio", 20), dados.get("hora_fim", 8),
+                                            bool(dados["dois_periodos"]) if "dois_periodos" in dados else None)
         except ValueError as erro:
             raise HTTPException(status_code=422, detail=str(erro)) from None
 

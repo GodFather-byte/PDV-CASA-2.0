@@ -45,6 +45,30 @@ class TesteHorario(unittest.TestCase):
             with self.subTest(agora=agora, inicio=inicio, fim=fim):
                 self.assertEqual(tuple(m.strftime("%Y-%m-%d %H") for m in rh.horario(agora, inicio, fim)), esperado)
 
+    def test_com_o_dia_em_dois_periodos_vale_o_que_fechou_por_ultimo(self):
+        casos = {
+            datetime(2026, 12, 7, 21, 0): ("2026-12-07 08", "2026-12-07 20"),     # o dia acabou de fechar
+            datetime(2026, 12, 7, 20, 0): ("2026-12-07 08", "2026-12-07 20"),
+            datetime(2026, 12, 7, 19, 59): ("2026-12-06 20", "2026-12-07 08"),    # ainda vale a noite
+            datetime(2026, 12, 8, 8, 0): ("2026-12-07 20", "2026-12-08 08"),
+            datetime(2026, 12, 8, 3, 0): ("2026-12-07 08", "2026-12-07 20"),      # de madrugada, o último fechado é o dia
+        }
+        for agora, esperado in casos.items():
+            with self.subTest(agora=agora):
+                for horas in ((20, 8), (8, 20)):                             # tanto faz qual dos dois a loja escolheu
+                    self.assertEqual(tuple(m.strftime("%Y-%m-%d %H") for m in rh.horario(agora, *horas, True)), esperado)
+        self.assertEqual(rh.horario(datetime(2026, 12, 7, 21, 0), 6, 6, True), rh.horario(datetime(2026, 12, 7, 21, 0), 6, 6))
+
+    def test_quando_fecha_o_proximo_horario(self):
+        agora = datetime(2026, 12, 7, 21, 0, 30)
+        self.assertEqual(rh.proximo_fim(agora, 20, 8), datetime(2026, 12, 8, 8, 0))
+        self.assertEqual(rh.proximo_fim(agora, 20, 8, True), datetime(2026, 12, 8, 8, 0))
+        self.assertEqual(rh.proximo_fim(datetime(2026, 12, 7, 9, 0), 20, 8), datetime(2026, 12, 8, 8, 0))
+        self.assertEqual(rh.proximo_fim(datetime(2026, 12, 7, 9, 0), 20, 8, True), datetime(2026, 12, 7, 20, 0))
+        self.assertEqual(rh.proximo_fim(datetime(2026, 12, 7, 20, 0), 20, 8, True), datetime(2026, 12, 8, 8, 0))
+        self.assertEqual(rh.nome_do_horario(20, 8), "das 20h às 8h")
+        self.assertEqual(rh.nome_do_horario(20, 8, True), "das 20h às 8h e das 8h às 20h")
+
 
 @unittest.skipIf(TestClient is None or rh is None, "Dependências da nuvem ausentes")
 class BaseHorario(BaseNuvem):
@@ -79,10 +103,11 @@ class BaseHorario(BaseNuvem):
     def as_(self, dia, hora, minuto=0):
         self._hora["t"] = datetime(2026, 10, dia, hora, minuto)
 
-    def ligar(self, emails="supervisor@exemplo.com", loja="ADEGA-1", inicio=20, fim=8):
+    def ligar(self, emails="supervisor@exemplo.com", loja="ADEGA-1", inicio=20, fim=8, dois=False):
         """Liga direto no banco, sem horário já enviado: como a loja que está ligada há dias."""
         with nuvem.SessionLocal() as db:
-            db.add(rh.RelatorioHorario(chave_loja=loja, ativo=True, emails=emails, hora_inicio=inicio, hora_fim=fim))
+            db.add(rh.RelatorioHorario(chave_loja=loja, ativo=True, emails=emails, hora_inicio=inicio, hora_fim=fim,
+                                       dois_periodos=dois))
             db.commit()
 
     def noite(self):
@@ -251,7 +276,8 @@ class TesteRelatorioDaNoite(BaseHorario):
         self.rodar()
         completo = self.emails[0][1]["texto_completo"]
         for trecho in ("Sangrias e saídas no horário: R$ 15,00 em 1 retirada(s).", "03/10 22:00", "malote (ADM)",
-                       "Turno 1 (ADM) fechado em 04/10 01:00: esperado", "FALTOU R$ 5,00. Justificativa: troco errado"):
+                       "Turno 1 (ADM), aberto em 03/10 21:00 e fechado em 04/10 01:00: esperado",
+                       "FALTOU R$ 5,00. Justificativa: troco errado"):
             self.assertIn(trecho, " ".join(completo.split()))
         self.assertNotIn("Turno aberto", completo)
 
@@ -366,8 +392,130 @@ class TesteQuandoSai(BaseHorario):
         self.subir()
         self.rodar()
         (_, email), = self.emails
-        self.assertIn("vendas das 8h às 20h (04/10 a 04/10) — R$ 3,50 em 1 venda(s)", email["assunto"])
+        self.assertIn("vendas das 8h às 20h (04/10) — R$ 3,50 em 1 venda(s)", email["assunto"])
         self.assertIn("12h: 1 venda(s), R$ 3,50", email["texto"])           # no mesmo dia, a hora vai sem a data
+
+
+class TesteDoisPeriodos(BaseHorario):
+    """A loja que troca de caixa às 8h e às 20h: um PDF a cada troca, e cada venda em um PDF só."""
+
+    def test_sai_um_pdf_as_vinte_com_o_dia_e_outro_as_oito_com_a_noite(self):
+        self.ligar(dois=True)
+        self.as_(4, 7, 59)
+        self.venda_fechada((self.agua, 1))                                  # ainda é a noite anterior
+        self.as_(4, 8, 0)
+        self.venda_fechada((self.skol, 1))                                  # 08:00 em ponto: já é o dia
+        self.as_(4, 19, 59)
+        self.venda_fechada((self.agua, 2))
+        self.as_(4, 20, 0)
+        self.venda_fechada((self.skol, 2))                                  # 20:00 em ponto: já é a noite
+        self.as_(4, 20, 1)
+        self.subir()
+        self.assertEqual(self.rodar(), {"enviados": 1, "falhas": 0, "esperando": 0, "ligadas": 1})
+        dia = self.emails[-1][1]
+        self.assertEqual(dia["assunto"], "Adega 1: vendas das 8h às 20h (04/10) — R$ 15,00 em 2 venda(s)")
+        self.assertEqual(dia["nome_pdf"], "vendas-2026-10-04-08h-a-2026-10-04-20h.pdf")
+        self.assertIn("Vendas das 08:00 às 20:00 de domingo, 04/10/2026", dia["texto"])
+        self.assertIn("08h: 1 venda(s), R$ 8,00", dia["texto"])
+        self.assertIn("19h: 1 venda(s), R$ 7,00", dia["texto"])
+        self.assertEqual(self.proximo_seg, 12 * 3600 - 60)                  # a próxima troca: 08:00 de amanhã
+        self.assertEqual(self.rodar()["enviados"], 0)                       # uma vez só
+        self.as_(4, 23, 30)
+        self.venda_fechada((self.agua, 1), forma="Pix")
+        self.as_(5, 8, 1)
+        self.subir()
+        self.assertEqual(self.rodar()["enviados"], 1)
+        noite = self.emails[-1][1]
+        self.assertEqual(noite["assunto"], "Adega 1: vendas das 20h às 8h (04/10 a 05/10) — R$ 19,50 em 2 venda(s)")
+        self.assertEqual(self.proximo_seg, 12 * 3600 - 60)                  # e a seguinte: 20:00 de hoje
+        self.assertEqual(self.status()[0], "2026-10-05 08")
+        self.assertEqual(len(self.emails), 2)
+
+    def test_avisa_quando_o_caixa_nao_foi_fechado_na_troca(self):
+        from backend import fechamentos
+        self.ligar(dois=True)
+        self.as_(4, 20, 1)
+        self.subir()
+        self.rodar()
+        dia = self.emails[-1][1]["texto"]
+        self.assertIn("O caixa não foi fechado na troca das 08:00 de 04/10: o turno aberto em 03/10 às 21:00 continua "
+                      "aberto.", dia)
+        self.assertNotIn("está aberto desde", dia)                          # um aviso só para o mesmo turno
+        # O operador fecha, e outro abre, dez minutos antes da troca das 8h: o turno novo é o do período seguinte.
+        self.as_(5, 7, 50)
+        self.turnos.fechar(self.turno, self.adm, self.turnos.resumo(self.turno)["esperado"])
+        self.turnos.abrir(self.adm, self.turnos.numero_sugerido(), 10000)
+        self.as_(5, 8, 1)
+        with mock.patch.object(fechamentos, "_agendar"):
+            self.subir()
+        self.rodar()
+        noite = self.emails[-1][1]
+        self.assertIn("(04/10 a 05/10)", noite["assunto"])
+        self.assertNotIn("não foi fechado na troca", noite["texto"])
+        self.assertIn("Turno 1 (ADM), aberto em 03/10 21:00 e fechado em 05/10 07:50: esperado",
+                      " ".join(noite["texto_completo"].split()))
+        self.as_(5, 20, 1)
+        self.subir()
+        self.rodar()
+        self.assertIn("(05/10)", self.emails[-1][1]["assunto"])
+        self.assertNotIn("não foi fechado na troca", self.emails[-1][1]["texto"])
+
+    def test_loja_de_um_horario_so_nao_recebe_o_aviso_da_troca(self):
+        self.ligar()
+        self.as_(4, 8, 1)
+        self.subir()
+        self.rodar()
+        self.assertNotIn("não foi fechado na troca", self.emails[-1][1]["texto"])
+
+    def test_painel_liga_os_dois_periodos_e_a_tela_antiga_nao_desliga_sem_querer(self):
+        corpo = {"ativo": True, "emails": "dono@exemplo.com", "hora_inicio": 20, "hora_fim": 8}
+        salvo = self.http.post("/v1/painel/relatorio-horario", headers=self.sessao, json={**corpo, "dois_periodos": True})
+        self.assertEqual(salvo.status_code, 200, salvo.text)
+        self.assertEqual((salvo.json()["dois_periodos"], salvo.json()["horario"]), (True, "das 20h às 8h e das 8h às 20h"))
+        # A tela que ficou guardada no celular do dono ainda não manda a opção: salvar por ela não mexe nos dois períodos.
+        antigo = self.http.post("/v1/painel/relatorio-horario", headers=self.sessao, json={**corpo, "emails": "outro@exemplo.com"})
+        self.assertEqual((antigo.json()["dois_periodos"], antigo.json()["emails"]), (True, ["outro@exemplo.com"]))
+        visto = self.http.get("/v1/painel/relatorio-horario", headers=self.sessao).json()
+        self.assertTrue(visto["dois_periodos"])
+        desligado = self.http.post("/v1/painel/relatorio-horario", headers=self.sessao, json={**corpo, "dois_periodos": False})
+        self.assertEqual((desligado.json()["dois_periodos"], desligado.json()["horario"]), (False, "das 20h às 8h"))
+
+    def test_ligar_os_dois_periodos_pelo_painel_nao_manda_o_periodo_que_ja_fechou(self):
+        self.as_(4, 9, 0)
+        self.venda_fechada((self.skol, 1))
+        self.as_(4, 21, 0)
+        self.subir()
+        self.http.post("/v1/painel/relatorio-horario", headers=self.sessao, json={
+            "ativo": True, "emails": "dono@exemplo.com", "hora_inicio": 20, "hora_fim": 8})
+        self.http.post("/v1/painel/relatorio-horario", headers=self.sessao, json={
+            "ativo": True, "emails": "dono@exemplo.com", "hora_inicio": 20, "hora_fim": 8, "dois_periodos": True})
+        self.assertEqual(self.rodar()["enviados"], 0)                       # o dia de hoje fica para o botão
+        agora = self.http.post("/v1/painel/relatorio-horario/enviar-agora", headers=self.sessao)
+        self.assertEqual(agora.status_code, 200, agora.text)
+        self.assertIn("vendas das 8h às 20h (04/10)", self.emails[-1][1]["assunto"])
+        arquivo = self.http.get("/v1/painel/relatorio-horario/pdf", headers=self.sessao)
+        self.assertIn('filename="vendas-2026-10-04-08h-a-2026-10-04-20h.pdf"', arquivo.headers["content-disposition"])
+
+    def test_tabela_que_ja_existia_na_nuvem_ganha_a_coluna_uma_vez_so(self):
+        """`create_all` não altera tabela existente: a coluna dos dois períodos entra pelo ALTER da subida da nuvem."""
+        from sqlalchemy import create_engine, inspect, text
+        antigo = create_engine("sqlite://")
+        with antigo.begin() as con:
+            con.execute(text("CREATE TABLE relatorios_horario (chave_loja VARCHAR PRIMARY KEY, ativo BOOLEAN NOT NULL, "
+                             "emails VARCHAR(300) NOT NULL, hora_inicio INTEGER NOT NULL, hora_fim INTEGER NOT NULL, "
+                             "ultimo_fim VARCHAR(13), ultimo_status VARCHAR(200) NOT NULL, atualizado_em VARCHAR(19) NOT NULL)"))
+            con.execute(text("INSERT INTO relatorios_horario VALUES ('LOJA-ANTIGA', 1, '', 20, 8, NULL, '', '')"))
+        with mock.patch.object(nuvem, "engine", antigo):
+            nuvem._acrescentar_colunas()
+            nuvem._acrescentar_colunas()                                    # a segunda subida não tenta de novo
+        with antigo.begin() as con:
+            self.assertIn("dois_periodos", {c["name"] for c in inspect(con).get_columns("relatorios_horario")})
+            self.assertIsNone(con.execute(text("SELECT dois_periodos FROM relatorios_horario")).scalar())
+        # Linha de antes da coluna vem sem valor: conta como um período só.
+        from sqlalchemy.orm import sessionmaker
+        with sessionmaker(bind=antigo)() as db:
+            linha = db.get(rh.RelatorioHorario, "LOJA-ANTIGA")
+            self.assertEqual((linha.hora_inicio, linha.hora_fim, bool(linha.dois_periodos)), (20, 8, False))
 
 
 class TestePedidoDeEnvio(BaseHorario):
@@ -539,7 +687,7 @@ class TestePainelDoDono(BaseHorario):
     def test_tela_do_painel_tem_a_secao_e_o_script_liga_os_botoes(self):
         pagina = (RAIZ / "backend" / "painel_web" / "index.html").read_text(encoding="utf-8")
         script = (RAIZ / "backend" / "painel_web" / "app.js").read_text(encoding="utf-8")
-        for ident in ("form-relatorio-horario", "horario-inicio", "horario-fim", "horario-emails", "horario-ativo",
+        for ident in ("form-relatorio-horario", "horario-inicio", "horario-fim", "horario-dois", "horario-emails", "horario-ativo",
                       "horario-salvar", "horario-agora", "horario-pdf", "horario-status"):
             self.assertIn(f'id="{ident}"', pagina)
             self.assertIn(f'"{ident}"', script)
