@@ -214,6 +214,7 @@
       itens.forEach((e) => botao("cadastro:" + e.chave, tituloCurto(e)));
       if (grupo === "produtos" && itens.some((e) => e.chave === "produtos")) {
         botao("combos", "Combos");
+        botao("fichas", "Composição e escolhas");
         botao("contagem", "Contagem pelo celular");
         botao("ia", "Cadastro com IA");
       }
@@ -247,6 +248,7 @@
       else if (secao === "contas") no = await telaContas();
       else if (secao === "caderneta") no = await telaCaderneta();
       else if (secao === "combos") no = await telaCombos();
+      else if (secao === "fichas") no = await telaFichas();
       else if (secao === "ia") no = await telaIa();
       else if (secao === "contagem") no = await telaContagem();
       else if (secao === "impressora") no = await telaImpressora();
@@ -1780,6 +1782,430 @@
   }
 
   /** Copiloto (IA) da loja: mesmas credenciais da retaguarda, na rota irmã `/copiloto`. */
+  // ---------------------------------------------------------------- composição e escolhas
+  /** O que o produto leva junto: itens que saem do estoque em toda venda (a dose é uma fração da garrafa) e as
+   *  perguntas que o caixa faz na venda ("Qual energético?"), em que cada opção pode dar baixa num produto. A página
+   *  só monta o pedido; quem grava é o caixa, na próxima sincronização. */
+  function novoId() {
+    if (window.crypto && window.crypto.randomUUID) return window.crypto.randomUUID();
+    return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+      const r = Math.floor(Math.random() * 16);
+      return (c === "x" ? r : (r % 4) + 8).toString(16);
+    });
+  }
+  function volumeDoNome(nome) {
+    const m = /(\d+(?:[.,]\d+)?)\s*(ML|LITROS?|LTS?|L)\b/.exec(String(nome || "").toUpperCase());
+    if (!m) return null;
+    const valor = parseFloat(m[1].replace(",", "."));
+    const ml = Math.round(m[2] === "ML" ? valor : valor * 1000);
+    return ml >= 50 && ml <= 50000 ? ml : null;
+  }
+  function textoGrupos(grupos) {
+    return (grupos || []).map((g) => g.nome + " (" + (g.opcoes || []).map((o) => o.nome).join(", ") + ")").join(" · ");
+  }
+  function quantidadeTexto(q) { return String(Math.round((Number(q) || 0) * 10000) / 10000).replace(".", ","); }
+  function nomeDeOpcao(nome) {
+    return String(nome || "").toLowerCase().replace(/(^|\s)\S/g, (letra) => letra.toUpperCase()).slice(0, 60);
+  }
+  async function produtosAtivos() {
+    const lista = await api("/cadastro/produtos?" + new URLSearchParams({ inativos: "0", todas: "1", ordem: "nome" }).toString());
+    return lista.linhas.map((valores) => {
+      const linha = {};
+      lista.campos.forEach((nome, i) => { linha[nome] = valores[i]; });
+      return linha;
+    });
+  }
+  function listaDeProdutos(produtos, id) {
+    const lista = el("datalist");
+    lista.id = id;
+    produtos.forEach((p) => { const o = el("option"); o.value = p.nome; lista.append(o); });
+    return lista;
+  }
+  function botaoSimples(texto, acao, classe) {
+    const b = el("button", texto, "botao " + (classe || "secundario"));
+    b.type = "button";
+    b.addEventListener("click", acao);
+    return b;
+  }
+  function campoRotulado(rotulo, entrada) {
+    const l = el("label", null, "campo");
+    l.append(el("span", rotulo), entrada);
+    return l;
+  }
+
+  async function telaFichas() {
+    const dados = await api("/fichas");
+    const raiz = el("section", null, "fichas");
+    raiz.append(el("h1", "Composição e escolhas"));
+    raiz.append(el("p", "Monte o que cada produto leva junto. A dose baixa a fração da garrafa; a pergunta do caixa "
+      + "(qual energético vai?) baixa o produto que o cliente escolher.", "suave"));
+    const barra = el("div", null, "barra");
+    const montar = botaoSimples("Montar um produto", () => escolherProdutoDaFicha(dados.linhas || []), "principal");
+    montar.dataset.seletor = "ficha-montar";
+    const dose = botaoSimples("Criar dose", () => abrirNovaDose(dados.linhas || []));
+    dose.dataset.seletor = "ficha-dose";
+    barra.append(montar, dose);
+    raiz.append(barra);
+    if (!dados.sincronizado) {
+      raiz.append(el("p", "O caixa desta loja ainda não recebe composição e escolhas daqui. Atualize o programa da loja "
+        + "e abra o caixa uma vez; depois esta tela libera.", "aviso"));
+      montar.disabled = true;
+      dose.disabled = true;
+    }
+    const linhas = (dados.linhas || []).filter((l) => !l.fardo);
+    if (!linhas.length) { raiz.append(el("p", "Nenhum produto com composição ou escolhas ainda.", "vazio cartao")); return raiz; }
+    const lista = el("ul", null, "lista");
+    linhas.forEach((l) => {
+      const li = el("li");
+      const principal = el("div", null, "principal");
+      principal.append(el("strong", l.nome));
+      if ((l.itens || []).length) principal.append(el("span", "Baixa sempre: " + textoItens(l.itens), "suave"));
+      if ((l.grupos || []).length) principal.append(el("span", " Pergunta: " + textoGrupos(l.grupos), "suave"));
+      const acoes = el("div", null, "acoes");
+      const editar = botaoSimples("Editar", () => abrirFicha(l));
+      const copiar = botaoSimples("Copiar para outros", () => abrirCopiaDaFicha(l));
+      editar.disabled = !dados.sincronizado;
+      copiar.disabled = !dados.sincronizado;
+      acoes.append(editar, copiar);
+      li.append(principal, acoes);
+      lista.append(li);
+    });
+    raiz.append(lista);
+    return raiz;
+  }
+
+  async function escolherProdutoDaFicha(linhas) {
+    const { corpo, rodape } = abrirDialogo("Montar um produto");
+    corpo.append(el("p", "Carregando os produtos…", "suave"));
+    let produtos;
+    try { produtos = await produtosAtivos(); } catch (erro) { limpar(corpo).append(el("p", erro.message, "erro")); return; }
+    limpar(corpo);
+    const busca = el("input");
+    busca.setAttribute("list", "ficha-qual");
+    busca.placeholder = "Digite o nome e escolha";
+    busca.dataset.seletor = "ficha-qual";
+    corpo.append(listaDeProdutos(produtos, "ficha-qual"), campoRotulado("Qual produto você quer montar?", busca));
+    const erro = el("p", "", "erro");
+    corpo.append(erro);
+    rodape.append(botaoSimples("Continuar", () => {
+      const produto = produtos.find((p) => p.nome === busca.value.trim());
+      if (!produto) { erro.textContent = "Escolha um produto da lista."; return; }
+      const atual = linhas.find((l) => l.id === produto.id);
+      abrirFicha(atual || { id: produto.id, nome: produto.nome, itens: [], grupos: [] }, produtos);
+    }, "principal"));
+    busca.focus();
+  }
+
+  async function abrirFicha(linha, carregados) {
+    const { corpo, rodape } = abrirDialogo("Composição: " + linha.nome);
+    let produtos = carregados;
+    if (!produtos) {
+      corpo.append(el("p", "Carregando os produtos…", "suave"));
+      try { produtos = await produtosAtivos(); } catch (erro) { limpar(corpo).append(el("p", erro.message, "erro")); return; }
+      limpar(corpo);
+    }
+    produtos = produtos.filter((p) => p.id !== linha.id);
+    const porId = new Map(produtos.map((p) => [p.id, p]));
+    const porNome = new Map(produtos.map((p) => [p.nome, p]));
+    corpo.append(listaDeProdutos(produtos, "ficha-produtos"));
+    const itens = (linha.itens || []).map((i) => ({ produto_id: i.produto_id, nome: i.nome, quantidade: i.quantidade }));
+    // No modelo da tela, o texto digitado fica guardado (_preco, _estoque, _qtd) e só vira número ao enviar.
+    const grupos = (linha.grupos || []).map((g) => ({
+      id: g.id, nome: g.nome, minimo: g.minimo, maximo: g.maximo,
+      opcoes: (g.opcoes || []).map((o) => {
+        const ligado = o.produto_id ? ((porId.get(o.produto_id) || {}).nome || "produto " + o.produto_id) : "";
+        return { id: o.id, nome: o.nome, _preco: o.preco_cent ? reais(o.preco_cent) : "", _estoque: ligado,
+          _qtd: quantidadeTexto(o.quantidade || 1), _original: o.produto_id ? { nome: ligado, id: o.produto_id } : null };
+      }),
+    }));
+    const erro = el("p", "", "erro");
+
+    // ---- o que sai do estoque em toda venda
+    corpo.append(el("h3", "Sai do estoque em toda venda"));
+    corpo.append(el("p", "Dose: a fração da garrafa (50 ml de 1 litro = 0,05). Combo: cada item e a quantidade.", "suave"));
+    const itensUl = el("ul", null, "lista");
+    const busca = el("input");
+    busca.setAttribute("list", "ficha-produtos");
+    busca.placeholder = "Produto que sai junto";
+    busca.dataset.seletor = "ficha-item";
+    const qtd = el("input");
+    qtd.value = "1";
+    qtd.inputMode = "decimal";
+    qtd.className = "qtd-combo";
+    qtd.setAttribute("aria-label", "Quantidade");
+    qtd.dataset.seletor = "ficha-item-qtd";
+    const pintarItens = () => {
+      limpar(itensUl);
+      itens.forEach((item, posicao) => {
+        const li = el("li");
+        li.append(el("span", item.nome, "principal"));
+        const campo = el("input");
+        campo.value = quantidadeTexto(item.quantidade);
+        campo.inputMode = "decimal";
+        campo.className = "qtd-combo";
+        campo.setAttribute("aria-label", "Quantidade de " + item.nome);
+        campo.addEventListener("change", () => {
+          const valor = paraNumero(campo.value);
+          if (valor && valor > 0) item.quantidade = valor; else campo.value = quantidadeTexto(item.quantidade);
+        });
+        li.append(campo, botaoSimples("Tirar", () => { itens.splice(posicao, 1); pintarItens(); }));
+        itensUl.append(li);
+      });
+    };
+    const incluir = botaoSimples("Incluir", () => {
+      erro.textContent = "";
+      const escolhido = porNome.get(busca.value.trim());
+      const quantidade = paraNumero(qtd.value);
+      if (!escolhido) { erro.textContent = "Escolha na lista o produto que sai do estoque."; return; }
+      if (!quantidade || quantidade <= 0) { erro.textContent = "Quantidade inválida."; return; }
+      if (itens.some((i) => i.produto_id === escolhido.id)) { erro.textContent = "Esse produto já está na lista: mude a quantidade dele."; return; }
+      itens.push({ produto_id: escolhido.id, nome: escolhido.nome, quantidade: quantidade });
+      busca.value = "";
+      qtd.value = "1";
+      pintarItens();
+    });
+    incluir.dataset.seletor = "ficha-item-incluir";
+    const linhaBusca = el("div", null, "linha-combo");
+    linhaBusca.append(busca, qtd, incluir);
+    corpo.append(itensUl, linhaBusca);
+
+    // ---- o que o caixa pergunta
+    corpo.append(el("h3", "O caixa pergunta na venda"));
+    corpo.append(el("p", "Ex.: pergunta Energético, com as opções que o cliente pode levar. A opção ligada a um produto dá "
+      + "baixa nele quando é escolhida.", "suave"));
+    const gruposDiv = el("div", null, "ficha-grupos");
+    const pintarGrupos = () => {
+      limpar(gruposDiv);
+      grupos.forEach((g, gi) => {
+        const caixa = el("fieldset", null, "ficha-grupo");
+        caixa.append(el("legend", "Pergunta " + (gi + 1)));
+        const nome = el("input");
+        nome.value = g.nome;
+        nome.maxLength = 60;
+        nome.placeholder = "Ex.: Energético";
+        nome.dataset.seletor = "ficha-pergunta";
+        nome.addEventListener("input", () => { g.nome = nome.value; });
+        const limite = (rotulo, chave) => {
+          const campo = el("input");
+          campo.type = "number";
+          campo.min = "0";
+          campo.max = "20";
+          campo.value = String(g[chave]);
+          campo.addEventListener("input", () => { g[chave] = parseInt(campo.value, 10); });
+          return campoRotulado(rotulo, campo);
+        };
+        const limites = el("div", null, "linha-combo");
+        limites.append(limite("Mínimo (0 = livre)", "minimo"), limite("Máximo de escolhas", "maximo"));
+        caixa.append(campoRotulado("Nome (o caixa vê na venda)", nome), limites);
+        g.opcoes.forEach((o, oi) => {
+          const linhaOpcao = el("div", null, "ficha-opcao");
+          const texto = (chave, dica, rotulo) => {
+            const campo = el("input");
+            campo.value = o[chave] || "";
+            campo.placeholder = dica;
+            campo.setAttribute("aria-label", rotulo + " da opção " + (oi + 1));
+            campo.addEventListener("input", () => { o[chave] = campo.value; });
+            return campo;
+          };
+          const nomeOpcao = texto("nome", "Opção", "Nome");
+          nomeOpcao.maxLength = 60;
+          nomeOpcao.dataset.seletor = "ficha-opcao-nome";
+          const preco = texto("_preco", "0,00", "Preço a mais");
+          preco.inputMode = "decimal";
+          const estoque = texto("_estoque", "Digite o nome e escolha", "Produto do estoque");
+          estoque.setAttribute("list", "ficha-produtos");
+          estoque.dataset.seletor = "ficha-opcao-estoque";
+          estoque.addEventListener("change", () => {           // escolheu o produto primeiro: a opção já ganha o nome dele
+            const produto = porNome.get(estoque.value.trim());
+            if (produto && !o.nome.trim()) { o.nome = nomeDeOpcao(produto.nome); nomeOpcao.value = o.nome; }
+          });
+          const quanto = texto("_qtd", "1", "Quantidade baixada");
+          quanto.inputMode = "decimal";
+          const numeros = el("div", null, "linha-combo");
+          numeros.append(campoRotulado("Qtd. baixada", quanto), campoRotulado("A mais (R$)", preco),
+            botaoSimples("Tirar", () => { g.opcoes.splice(oi, 1); pintarGrupos(); }));
+          linhaOpcao.append(campoRotulado("Opção " + (oi + 1), nomeOpcao),
+            campoRotulado("Dá baixa no estoque de (opcional)", estoque), numeros);
+          caixa.append(linhaOpcao);
+        });
+        const acoes = el("div", null, "linha-combo");
+        const mais = botaoSimples("Adicionar opção", () => {
+          g.opcoes.push({ id: novoId(), nome: "", _preco: "", _estoque: "", _qtd: "1", _original: null });
+          pintarGrupos();
+        });
+        mais.dataset.seletor = "ficha-opcao-nova";
+        acoes.append(mais, botaoSimples("Remover pergunta", () => { grupos.splice(gi, 1); pintarGrupos(); }, "perigo"));
+        caixa.append(acoes);
+        gruposDiv.append(caixa);
+      });
+    };
+    const novaPergunta = botaoSimples("Adicionar pergunta", () => {
+      grupos.push({ id: novoId(), nome: "", minimo: 1, maximo: 1, opcoes: [] });
+      pintarGrupos();
+    });
+    novaPergunta.dataset.seletor = "ficha-pergunta-nova";
+    corpo.append(gruposDiv, novaPergunta, erro);
+
+    const montarGrupos = () => grupos.map((g) => {
+      const nome = (g.nome || "").trim();
+      if (!nome) throw new Error("Dê um nome a cada pergunta.");
+      if (!g.opcoes.length) throw new Error(nome + ": inclua pelo menos uma opção.");
+      if (!(g.minimo >= 0 && g.minimo <= g.maximo && g.maximo <= 20 && g.minimo <= g.opcoes.length)) {
+        throw new Error(nome + ": confira o mínimo e o máximo de escolhas.");
+      }
+      const opcoes = g.opcoes.map((o) => {
+        const rotulo = (o.nome || "").trim();
+        if (!rotulo) throw new Error(nome + ": dê um nome a cada opção.");
+        const preco = (o._preco || "").trim() ? paraCentavos(o._preco) : 0;
+        if (preco === null || preco < 0) throw new Error(nome + " › " + rotulo + ": preço inválido.");
+        const opcao = { id: o.id, nome: rotulo, preco_cent: preco };
+        const ligado = (o._estoque || "").trim();
+        if (ligado) {
+          // O produto que já estava ligado continua valendo mesmo fora da lista de ativos; trocar exige um da lista.
+          const produto = o._original && o._original.nome === ligado ? { id: o._original.id } : porNome.get(ligado);
+          if (!produto) throw new Error(nome + " › " + rotulo + ": escolha o produto do estoque na lista ou deixe em branco.");
+          const quantidade = paraNumero(o._qtd || "1");
+          if (!quantidade || quantidade <= 0) throw new Error(nome + " › " + rotulo + ": quantidade baixada inválida.");
+          opcao.produto_id = produto.id;
+          opcao.quantidade = quantidade;
+        }
+        return opcao;
+      });
+      return { id: g.id, nome: nome, minimo: g.minimo, maximo: g.maximo, opcoes: opcoes };
+    });
+    const salvar = botaoSimples("Enviar ao caixa", () => enviarDoDialogo(salvar, async () => {
+      const novos = montarGrupos();
+      await pedir("produto.ficha", {
+        produto_id: linha.id, grupos: novos,
+        itens: itens.map((i) => ({ produto_id: i.produto_id, quantidade: i.quantidade })),
+      }, "Composição: " + linha.nome + (itens.length ? " (" + textoItens(itens) + ")" : "")
+        + (novos.length ? " · pergunta " + novos.map((g) => g.nome).join(", ") : ""));
+    }), "principal");
+    salvar.dataset.seletor = "ficha-salvar";
+    rodape.append(salvar);
+    pintarItens();
+    pintarGrupos();
+  }
+
+  async function abrirNovaDose(linhas) {
+    const { corpo, rodape } = abrirDialogo("Criar dose");
+    corpo.append(el("p", "Carregando os produtos…", "suave"));
+    let produtos;
+    try { produtos = await produtosAtivos(); } catch (erro) { limpar(corpo).append(el("p", erro.message, "erro")); return; }
+    limpar(corpo);
+    corpo.append(el("p", "A dose vira um produto novo. Vender 1 dose tira a fração da garrafa do estoque.", "suave"));
+    const garrafa = el("input");
+    garrafa.setAttribute("list", "dose-garrafas");
+    garrafa.placeholder = "Digite o nome e escolha";
+    garrafa.dataset.seletor = "dose-garrafa";
+    const inteiro = (valor) => { const c = el("input"); c.type = "number"; c.min = "1"; c.value = String(valor); c.inputMode = "numeric"; return c; };
+    const volume = inteiro(1000);
+    const dose = inteiro(50);
+    const nome = el("input");
+    nome.maxLength = 50;
+    let nomeMexido = false;
+    nome.addEventListener("input", () => { nomeMexido = true; });
+    const preco = el("input");
+    preco.inputMode = "decimal";
+    preco.placeholder = "0,00";
+    preco.dataset.seletor = "dose-preco";
+    const copiar = el("select");
+    const semPerguntas = el("option", "Sem perguntas");
+    semPerguntas.value = "";
+    copiar.append(semPerguntas);
+    linhas.filter((l) => (l.grupos || []).length).forEach((l) => {
+      const o = el("option", "As mesmas de " + l.nome);
+      o.value = String(l.id);
+      copiar.append(o);
+    });
+    const conta = el("p", "", "suave");
+    const fazerConta = () => {
+      const v = parseInt(volume.value, 10), d = parseInt(dose.value, 10);
+      conta.textContent = v > 0 && d > 0 && d <= v ? Math.floor(v / d) + " doses por garrafa" : "";
+    };
+    garrafa.addEventListener("change", () => {
+      const produto = produtos.find((p) => p.nome === garrafa.value.trim());
+      if (!produto) return;
+      const ml = volumeDoNome(produto.nome);
+      if (ml) volume.value = String(ml);
+      if (!nomeMexido) nome.value = ("DOSE " + produto.nome).slice(0, 50);
+      fazerConta();
+    });
+    volume.addEventListener("input", fazerConta);
+    dose.addEventListener("input", fazerConta);
+    corpo.append(listaDeProdutos(produtos, "dose-garrafas"), campoRotulado("Garrafa", garrafa),
+      campoRotulado("Conteúdo da garrafa (ml)", volume), campoRotulado("Tamanho da dose (ml)", dose),
+      campoRotulado("Nome da dose", nome), campoRotulado("Preço da dose (R$)", preco),
+      campoRotulado("Perguntas na venda (energético etc.)", copiar), conta);
+    const salvar = botaoSimples("Enviar ao caixa", () => enviarDoDialogo(salvar, async () => {
+      const produto = produtos.find((p) => p.nome === garrafa.value.trim());
+      const v = parseInt(volume.value, 10), d = parseInt(dose.value, 10), valor = paraCentavos(preco.value);
+      if (!produto) throw new Error("Escolha a garrafa na lista.");
+      if (!(v >= 50 && v <= 50000)) throw new Error("Informe quantos ml tem a garrafa (de 50 a 50.000).");
+      if (!(d >= 5 && d <= Math.floor(v / 2))) throw new Error("Informe quantos ml tem a dose (no mínimo 5 e no máximo metade da garrafa).");
+      if (!valor || valor <= 0) throw new Error("Informe o preço da dose.");
+      const pedido = { garrafa_id: produto.id, volume_ml: v, dose_ml: d, preco_cent: valor,
+        nome: (nome.value.trim() || "DOSE " + produto.nome).toUpperCase().slice(0, 50) };
+      if (copiar.value) pedido.copiar_escolhas_de = parseInt(copiar.value, 10);
+      await pedir("produto.dose", pedido, "Dose: " + pedido.nome + " (" + d + " ml de " + produto.nome + ")");
+    }), "principal");
+    salvar.dataset.seletor = "dose-salvar";
+    rodape.append(salvar);
+    fazerConta();
+    garrafa.focus();
+  }
+
+  async function abrirCopiaDaFicha(linha) {
+    const { corpo, rodape } = abrirDialogo("Copiar de " + linha.nome);
+    corpo.append(el("p", "Carregando os produtos…", "suave"));
+    let produtos;
+    try { produtos = (await produtosAtivos()).filter((p) => p.id !== linha.id); }
+    catch (erro) { limpar(corpo).append(el("p", erro.message, "erro")); return; }
+    limpar(corpo);
+    corpo.append(el("p", "Marque os produtos que vão ficar iguais a este. O que eles tinham é trocado.", "suave"));
+    const marca = (rotulo, marcado) => {
+      const caixa = el("input");
+      caixa.type = "checkbox";
+      caixa.checked = marcado;
+      const l = el("label", null, "campo sn");
+      l.append(caixa, el("span", rotulo));
+      corpo.append(l);
+      return caixa;
+    };
+    const escolhas = marca("Copiar as perguntas do caixa (escolhas)", true);
+    const composicao = marca("Copiar também o que sai do estoque em toda venda", false);
+    const filtro = el("input");
+    filtro.placeholder = "Filtrar pelo nome. Ex.: DOSE";
+    filtro.dataset.seletor = "copia-filtro";
+    corpo.append(campoRotulado("Produtos que recebem a cópia", filtro));
+    const lista = el("div", null, "copia-lista");
+    const caixas = produtos.map((p) => {
+      const caixa = el("input");
+      caixa.type = "checkbox";
+      const l = el("label", null, "campo sn");
+      l.append(caixa, el("span", p.nome));
+      lista.append(l);
+      return { produto: p, caixa: caixa, linha: l };
+    });
+    filtro.addEventListener("input", () => {
+      const termo = filtro.value.trim().toLowerCase();
+      caixas.forEach((c) => { c.linha.hidden = !!termo && !c.produto.nome.toLowerCase().includes(termo); });
+    });
+    const todos = botaoSimples("Marcar os que aparecem", () => caixas.forEach((c) => { if (!c.linha.hidden) c.caixa.checked = true; }));
+    todos.dataset.seletor = "copia-todos";
+    corpo.append(todos, lista);
+    const salvar = botaoSimples("Enviar ao caixa", () => enviarDoDialogo(salvar, async () => {
+      const destinos = caixas.filter((c) => c.caixa.checked).map((c) => c.produto.id);
+      if (!destinos.length) throw new Error("Marque pelo menos um produto.");
+      if (destinos.length > 200) throw new Error("Marque até 200 produtos por vez.");
+      if (!escolhas.checked && !composicao.checked) throw new Error("Escolha o que copiar.");
+      await pedir("produto.copiar_ficha", { origem_id: linha.id, destinos: destinos, escolhas: escolhas.checked,
+        composicao: composicao.checked }, "Copiar composição de " + linha.nome + " para " + destinos.length + " produto(s)");
+    }), "principal");
+    salvar.dataset.seletor = "copia-salvar";
+    rodape.append(salvar);
+  }
+
   // ---------------------------------------------------------------- contagem pelo celular
   /** A câmera do celular lê o código de barras; cada leitura soma 1 no produto. Nada muda no estoque até o dono
    *  conferir (contado x sistema) e tocar em Aplicar. A contagem em andamento fica guardada neste aparelho. */

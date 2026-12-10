@@ -4,10 +4,11 @@ from src.core import formatacao as fmt
 
 def registrar(banco, venda_id: int, produtos, estoque) -> None:
     """Participa da transação do CaixaController. Cadastros futuros não alteram o custo deste cupom."""
-    for item in banco.todos("SELECT id, produto_id, quantidade FROM itens_venda WHERE venda_id = ? AND cancelado = 0",
-                            (venda_id,)):
+    for item in banco.todos("SELECT id, produto_id, quantidade, opcoes_json FROM itens_venda "
+                            "WHERE venda_id = ? AND cancelado = 0", (venda_id,)):
         partes = banco.todos("SELECT produto_id, fracao FROM itens_venda_partes WHERE item_id = ?", (item["id"],))
         alvos = estoque._dividir_em_partes(item["quantidade"], partes) or [(item["produto_id"], item["quantidade"])]
+        alvos = alvos + estoque.alvos_das_escolhas(item["opcoes_json"], item["quantidade"])    # a escolha também custa
         custo = sum(fmt.mult_cent(produtos.custo(pid), qtd) for pid, qtd in alvos)
         recuperavel = any(produtos.consumos(pid, qtd) for pid, qtd in alvos)
         banco.executar("INSERT OR IGNORE INTO itens_venda_custos(item_id, custo_cent, recuperavel, registrado_em) VALUES (?,?,?,?)",

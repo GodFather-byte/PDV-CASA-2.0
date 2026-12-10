@@ -157,13 +157,22 @@ class EstoqueController:
     def _consumos_venda(self, venda_id: int) -> dict[int, float]:
         consumos: dict[int, float] = {}
         for item in self.banco.todos(
-                "SELECT id, produto_id, quantidade FROM itens_venda WHERE venda_id = ? AND cancelado = 0", (venda_id,)):
+                "SELECT id, produto_id, quantidade, opcoes_json FROM itens_venda WHERE venda_id = ? AND cancelado = 0",
+                (venda_id,)):
             partes = self.banco.todos("SELECT produto_id, fracao FROM itens_venda_partes WHERE item_id = ?", (item["id"],))
             alvos = self._dividir_em_partes(item["quantidade"], partes) or [(item["produto_id"], item["quantidade"])]
+            # A escolha feita na venda (qual energético foi na dose) sai do estoque junto, pelo retrato gravado no item.
+            alvos = alvos + self.alvos_das_escolhas(item["opcoes_json"], item["quantidade"])
             for produto_id, quantidade in alvos:
                 for consumo_id, qtd in self.produtos.consumos(produto_id, quantidade):
                     consumos[consumo_id] = fmt.arred_qtd(consumos.get(consumo_id, 0) + qtd)
         return consumos
+
+    def alvos_das_escolhas(self, opcoes_json, quantidade: float) -> list[tuple[int, float]]:
+        """Produtos que as escolhas do item tiram do estoque. Produto que saiu do cadastro depois da venda é ignorado."""
+        from src.core import opcoes_produto
+        return [(pid, qtd) for pid, qtd in opcoes_produto.consumos(opcoes_json, quantidade)
+                if self.produtos.por_id(pid) is not None]
 
     def _faltas_estoque(self, consumos: dict[int, float]) -> list[dict]:
         faltas = []

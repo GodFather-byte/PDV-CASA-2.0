@@ -47,6 +47,13 @@ copiloto abre com o código de barras já escrito, você completa nome e preço 
 contagem** mostra sistema, contado e diferença; o estoque só muda em **Aplicar no estoque** (o caixa aplica na próxima
 sincronização). O que não foi contado fica como está. Fardo e combo não entram: conte a unidade.
 
+### Composição e escolhas
+
+Em **Produtos e estoque > Composição e escolhas** dá para montar o que cada produto leva junto: os itens que saem do
+estoque em toda venda (a dose é uma fração da garrafa), as perguntas que o caixa faz na venda (qual energético vai) com
+a baixa de cada opção, criar dose a partir da garrafa e copiar para outros produtos. Detalhes em
+`docs/COMPOSICAO_E_ESCOLHAS.md`.
+
 ## O que não dá (de propósito)
 
 - **Venda, caixa e turno** continuam só no PDV.

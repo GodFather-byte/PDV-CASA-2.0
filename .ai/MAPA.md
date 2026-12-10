@@ -134,6 +134,7 @@ PostgreSQL fica na nuvem, sem dependência de internet para vender no caixa.
 | Alterar quantidade da linha no caixa | `CaixaController.alterar_quantidade`; UI `ui_qt/caixa.py` (`alterar_quantidade`, Ctrl+Q) |
 | Promoção da gelada | `ProdutoController.regra_preco_gelada`; campos em `entidades.py` (aba Promoções) |
 | Cascos emprestados ao cliente | `itens_venda.cascos_emprestados`, `CaixaController._cascos_emprestados`, `RetornaveisController.devedores` |
+| Composição no cadastro, escolha que dá baixa (dose pergunta o energético), criar dose, copiar para outros | `produto_controller.py` (`ficha`, `definir_composicao`, `criar_dose`, `copiar_ficha`), `opcoes_produto_controller.py`, `core/opcoes_produto.py`; UI `ui_qt/ficha_produto.py` e `ui_qt/opcoes_produto.py`; nuvem `backend/retaguarda.py` (`fichas_da_loja`) e `retaguarda_web/app.js` (`telaFichas`); guia `docs/COMPOSICAO_E_ESCOLHAS.md` |
 | Combos com preço fixo | `ProdutoController.criar_combo`; UI `ui_qt/cadastros.py` (`FormularioCombo`) |
 | Quarto pela comanda do cliente (113Q3, início/soma/fila ao pagar) | `QuartosController.registrar_venda/fila/iniciar_da_fila/desfazer_venda`, `CaixaController._validar_quarto_lancado`, UI `ui_qt/caixa.py` (`lancar_quarto`, `_avisar_quartos`), `ui_qt/quartos.py` (`oferecer_fila`) |
 | Reposição pelo giro (período 7/14/30, prazo, cobertura, pedidos a caminho, fardos, conta explicada) | `estoque_controller.py` (`reposicao_giro`, `parametros_giro`, `pedido_por_giro`); UI `ui_qt/estoque.py` (`DialogoGiro`); testes `test_estoque_giro_etiquetas.py` |

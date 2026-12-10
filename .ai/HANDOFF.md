@@ -1,3 +1,36 @@
+# Handoff de 10/12/2026: composição e escolhas no cadastro do produto (versão 1.14.55; branch `composicao-e-escolhas`)
+
+Pedido do dono: no cadastro do produto dar para montar composição/combo; a dose de Black Label (R$ 35) mostrar que
+leva Red Bull e gelo; o caixa perguntar qual Red Bull vai e dar baixa; e um jeito de automatizar isso.
+
+- **Escolha que dá baixa**: a opção de um grupo (`produto_opcoes`) ganhou `produto_id` + `quantidade` opcionais
+  (`src/core/opcoes_produto.py`). O retrato gravado no item (`itens_venda.opcoes_json`) leva o vínculo; a baixa
+  (`EstoqueController.alvos_das_escolhas`), a devolução e o custo congelado (`custos_venda`) somam a escolha. Sem
+  migração de esquema. O cardápio digital recebe as perguntas sem o vínculo (`opcoes_produto.publico`).
+- **Cadastro (Qt)**: aba **Composição** no formulário do produto (`src/ui_qt/ficha_produto.py`: `EditorFicha`), com
+  itens fixos + perguntas; grava depois do Salvar, como a foto. O cabeçalho de lucro e o "Sugerir preço" usam o custo
+  da composição. Na lista de produtos: **Duplicar**, **Criar dose** (`ProdutoController.criar_dose`) e **Copiar
+  composição** (`copiar_ficha`). O diálogo antigo "Adicionais e opções" usa o mesmo editor (não perde o vínculo).
+- **Venda**: `DialogoEscolherOpcoes` virou "Qual energético?" com teclas 1-9, saldo de cada opção e trava da opção
+  sem saldo quando a loja não vende sem estoque. A descrição (`texto_sugestao`) e as perguntas aparecem ao achar o
+  produto (`JanelaCaixa._acompanha`). Via de preparo não imprime "R$ 0,00" na escolha grátis.
+- **Retaguarda**: o caixa sobe a seção `fichas` e aplica `produto.ficha`, `produto.dose` e `produto.copiar_ficha`
+  (`retaguarda_controller.py`). Nuvem: `SECAO_VALIDA` e `TIPOS_COMANDO` ganharam os nomes novos, rota
+  `GET .../retaguarda/fichas` (`fichas_da_loja`) e a tela **Composição e escolhas** (`telaFichas` em
+  `backend/retaguarda_web/app.js`). A tela só libera para caixa que já manda `fichas` (1.14.55+).
+- **Ordem de publicação importa**: a nuvem precisa subir antes do caixa novo, senão ela recusa a seção `fichas`
+  (HTTP 422) e a rodada da retaguarda falha. No merge a nuvem publica primeiro; o caixa só sai depois do build.
+- Testes: `tests/test_ficha_produto.py`, `tests/test_qt_ficha_produto.py`, `tests/test_retaguarda_ficha.py` (os dois
+  de regra e nuvem entraram no portão do deploy). Fluxo da tela da nuvem conferido em Chrome com tela de celular.
+- Guia: `docs/COMPOSICAO_E_ESCOLHAS.md`.
+
+## Pendências (ideias conversadas, nada combinado)
+
+- Copiloto (IA) propor composição e escolhas por texto ("a dose leva 50 ml e um Red Bull à escolha"): faltam as
+  ferramentas `propor_*` em `backend/copiloto.py` (área do Antigravity; hoje só cadastra, altera e ajusta estoque).
+- Cardápio digital esconder a opção cujo produto ligado está zerado.
+- Contagem obrigatória na troca de turno (E&A) e jukebox pelo celular nas adegas: só conversa, o dono não pediu.
+
 # Handoff de 08/12/2026 (noite): contagem de estoque pelo celular (só nuvem, sem versão nova do caixa; branch `contagem-pelo-celular`)
 
 Pedido do dono: bipar os produtos com o celular para contar o estoque e, quando o código não estiver cadastrado, mandar

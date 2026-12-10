@@ -36,10 +36,12 @@ LIMITE_PENDENTES = 300                      # comandos esperando o caixa, por lo
 LOTE_ENTREGA = 20
 PAGINA = 100
 DIAS_HISTORICO = 90
-SECAO_VALIDA = re.compile(r"^(esquema|financeiro|combos|impressora|cadastro:[a-z_]{1,40})$")
+SECAO_VALIDA = re.compile(r"^(esquema|financeiro|combos|fichas|impressora|cadastro:[a-z_]{1,40})$")
 TIPOS_COMANDO = ("cadastro.salvar", "cadastro.excluir", "estoque.movimento", "config.salvar", "produtos.importar",
                  "produtos.desfazer", "produto.foto", "produto.combo", "impressora.ajustar", "conta.incluir",
-                 "conta.alterar", "conta.quitar", "conta.desfazer", "conta.excluir", "vendas.caderno")
+                 "conta.alterar", "conta.quitar", "conta.desfazer", "conta.excluir", "vendas.caderno",
+                 "produto.ficha", "produto.dose", "produto.copiar_ficha")
+TIPOS_DA_FICHA = ("produto.ficha", "produto.dose", "produto.copiar_ficha")     # só caixa que manda a seção `fichas`
 SITUACOES_FINAIS = ("aplicado", "recusado")
 SO_FORNECEDOR = ("produtos.importar",)      # pela rota genérica, o lote continua serviço do fornecedor
 LIMITE_PLANILHA_BYTES = 3 * 1024 * 1024
@@ -249,6 +251,36 @@ def cadastro(db: Session, chave_loja: str, entidade: str, busca: str = "", pagin
             "atualizado_em": quando, "pendentes": [publico(c) for c in fila]}
 
 
+def fichas_da_loja(db: Session, chave_loja: str) -> dict:
+    """Produtos que levam algo junto: composição fixa (sobe na seção `combos`) e/ou escolhas que o caixa pergunta na
+    venda (seção `fichas`). A seção `fichas` só sobe de caixa que sabe aplicar `produto.ficha` e `produto.dose`: sem
+    ela `sincronizado` vem falso e a página não deixa montar daqui."""
+    escolhas, quando = secao(db, chave_loja, "fichas")
+    combos, _ = secao(db, chave_loja, "combos")
+    sincronizado = isinstance(escolhas, dict) and isinstance(escolhas.get("linhas"), list)
+    por_id = {}
+    for c in (combos or {}).get("linhas") or [] if isinstance(combos, dict) else []:
+        if isinstance(c, dict) and isinstance(c.get("id"), int):
+            por_id[c["id"]] = {"id": c["id"], "nome": c.get("nome") or "", "preco_cent": c.get("preco_cent") or 0,
+                               "fardo": bool(c.get("fardo")), "itens": c.get("itens") or [], "grupos": []}
+    cadastro = None
+    for f in escolhas["linhas"] if sincronizado else []:
+        if not isinstance(f, dict) or not isinstance(f.get("id"), int) or not isinstance(f.get("grupos"), list):
+            continue
+        linha = por_id.get(f["id"])
+        if linha is None:                                       # só tem escolhas: nome e preço vêm do cadastro
+            if cadastro is None:
+                dados, _ = secao(db, chave_loja, "cadastro:produtos")
+                campos = (dados or {}).get("campos") or []
+                cadastro = {p.get("id"): p for p in (dict(zip(campos, l)) for l in (dados or {}).get("linhas") or [])}
+            produto = cadastro.get(f["id"]) or {}
+            linha = por_id[f["id"]] = {"id": f["id"], "nome": produto.get("nome") or f"produto {f['id']}",
+                                       "preco_cent": produto.get("preco_cent") or 0, "fardo": False, "itens": [], "grupos": []}
+        linha["grupos"] = f["grupos"]
+    return {"linhas": sorted(por_id.values(), key=lambda l: str(l["nome"])), "sincronizado": sincronizado,
+            "atualizado_em": quando}
+
+
 def produtos_para_contagem(db: Session, chave_loja: str) -> dict:
     """Lista enxuta dos produtos ativos para a contagem pelo celular: a página acha o produto pelo código de barras
     (ou pelo código do cadastro) sem ir à nuvem a cada leitura. Fardo e combo ficam de fora: conta-se a unidade."""
@@ -313,6 +345,18 @@ def criar(db: Session, chave_loja: str, corpo: dict, autor: str, *, liberar_impo
         itens = dados.get("itens")
         if not isinstance(itens, list) or not 0 < len(itens) <= LIMITE_LOTE or not all(isinstance(i, dict) for i in itens):
             raise HTTPException(status_code=422, detail=f"Envie de 1 a {LIMITE_LOTE} itens para desfazer.")
+    if tipo in TIPOS_DA_FICHA:
+        # Caixa antigo recusaria o pedido só na loja ("atualize o programa"): avisa já aqui, antes de pôr na fila.
+        escolhas, _ = secao(db, chave_loja, "fichas")
+        if not isinstance(escolhas, dict):
+            raise HTTPException(status_code=409, detail="O caixa desta loja ainda não recebe composição e escolhas pela "
+                                                        "retaguarda. Atualize o programa da loja e abra o caixa uma vez.")
+        itens, grupos, destinos = dados.get("itens", []), dados.get("grupos", []), dados.get("destinos")
+        if tipo == "produto.ficha" and (not isinstance(itens, list) or len(itens) > 40
+                                        or not isinstance(grupos, list) or len(grupos) > 12):
+            raise HTTPException(status_code=422, detail="A composição aceita até 40 itens e 12 perguntas.")
+        if tipo == "produto.copiar_ficha" and (not isinstance(destinos, list) or not 0 < len(destinos) <= 200):
+            raise HTTPException(status_code=422, detail="Escolha de 1 a 200 produtos para receber a cópia.")
     texto = json.dumps(dados, ensure_ascii=False, separators=(",", ":"))
     if len(texto.encode("utf-8")) > LIMITE_COMANDO_BYTES:
         raise HTTPException(status_code=413, detail="Alteração grande demais.")
@@ -480,6 +524,10 @@ def _rotas_de_leitura_e_escrita(router: APIRouter, prefixo: str, loja_da_sessao,
         linhas = (dados or {}).get("linhas") if isinstance(dados, dict) else None
         return {"linhas": linhas if isinstance(linhas, list) else [], "sincronizado": isinstance(linhas, list),
                 "atualizado_em": quando}
+
+    @router.get(prefixo + "/fichas")
+    def fichas(chave_loja: str = Depends(loja_da_sessao), db: Session = Depends(get_db)):
+        return fichas_da_loja(db, chave_loja)
 
     # ---- IA (mesma cota da loja que o caixa usa; o fornecedor liga e define a cota na central)
     @router.get(prefixo + "/ia")
