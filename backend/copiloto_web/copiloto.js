@@ -24,6 +24,15 @@
     } catch (_) { return []; }
   }
 
+  const EXEMPLOS = [
+    "Crie a dose de 50 ml da garrafa ",
+    "Na dose de , pergunte qual energético vai e dê baixa no escolhido",
+    "Deixe todas as doses com as mesmas perguntas da dose de ",
+    "Monte um combo com ",
+    "Aumente 10% o preço das cervejas",
+    "Vendas por hora de hoje",
+  ];
+
   function montar(opcoes) {
     if (atual) atual.desmontar();
     const chave = opcoes.chave || "geral";
@@ -153,9 +162,24 @@
       if (!estado.mensagens.length) {
         const boas = el("div", null, "copiloto-msg copiloto-dele");
         boas.textContent = estado.ativo
-          ? "Oi! Sou o " + estado.nome + ". Posso mostrar as vendas hora a hora com o que vendeu, cada cupom, o caixa aberto, fechamentos e sangrias; consultar estoque e preços; cadastrar produtos, ajustar preço e estoque e preencher o NCM pela tabela oficial. Também leio foto de produto ou de nota de compra. Toda alteração só vai para o caixa depois que você confirmar."
+          ? "Oi! Sou o " + estado.nome + ". Posso mostrar as vendas hora a hora com o que vendeu, cada cupom, o caixa aberto, fechamentos e sangrias; consultar estoque e preços; cadastrar produtos, criar doses e combos, montar a composição e as perguntas do caixa (qual energético vai na dose), ajustar preço e estoque e preencher o NCM pela tabela oficial. Também leio foto de produto ou de nota de compra. Toda alteração só vai para o caixa depois que você confirmar."
           : (estado.motivo || "O copiloto não está disponível agora.");
         lista.append(boas);
+        if (estado.ativo) {
+          // Pedidos prontos: tocar só escreve no campo (não envia nem gasta a IA); a pessoa completa e manda.
+          const exemplos = el("div", null, "copiloto-exemplos");
+          EXEMPLOS.forEach((texto) => {
+            const b = el("button", texto, "copiloto-exemplo");
+            b.type = "button";
+            b.addEventListener("click", () => {
+              campo.value = texto;
+              campo.focus();
+              campo.setSelectionRange(texto.length, texto.length);
+            });
+            exemplos.append(b);
+          });
+          lista.append(exemplos);
+        }
       }
       for (const m of estado.mensagens) {
         const b = el("div", null, "copiloto-msg " + (m.papel === "usuario" ? "copiloto-meu" : "copiloto-dele"));

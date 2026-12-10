@@ -44,6 +44,15 @@ dose** e **Copiar para outros**. A página só monta o pedido; o caixa aplica na
 aparece em "Alterações enviadas". A tela só libera quando o caixa da loja está numa versão que manda a seção
 `fichas` (1.14.55 ou mais nova).
 
+## Pela IA (copiloto)
+
+Dá para pedir por conversa: "crie a dose de Black Label de 50 ml a R$ 35", "na dose pergunte qual energético vai e dê
+baixa no escolhido", "monte um combo com 6 long necks por R$ 50", "deixe todas as doses com as mesmas perguntas". A IA
+busca os produtos, faz a conta e mostra um cartão com o que vai mudar; só grava quando você toca em **Confirmar**. O
+que depende de um produto que ainda não existe (a pergunta de uma dose recém-criada) ela propõe depois que o caixa
+aplicar a criação. Ferramentas em `backend/copiloto.py` (`propor_composicao`, `propor_criar_doses`,
+`propor_criar_combo`, `propor_copiar_composicao`, `ver_composicao`).
+
 ## Regras que protegem o estoque
 
 - A opção não pode dar baixa no próprio produto nem num produto que já é feito dele.

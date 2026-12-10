@@ -41,9 +41,12 @@ MAX_RODADAS = 8
 MAX_RESPOSTA = 6000                    # tokens: hora a hora com os produtos de um dia cheio passou de 4 mil em uso real;
 #                                        mais que isto não cabe nos 90 s da chamada (o caixa espera 120 s)
 MAX_ALTERACOES = 60
-TIPOS_PERMITIDOS = ("cadastro.salvar", "estoque.movimento", "produtos.importar")
+TIPOS_PERMITIDOS = ("cadastro.salvar", "estoque.movimento", "produtos.importar", "produto.ficha", "produto.dose",
+                    "produto.combo", "produto.copiar_ficha")
 CAMPOS_PRODUTO = {"nome": str, "preco_cent": int, "custo_medio_cent": int, "preco_gelada_cent": int,
-                  "estoque_minimo": float, "cbarra": str, "ativo": int, "controla_estoque": int, "ncm": str}
+                  "estoque_minimo": float, "cbarra": str, "ativo": int, "controla_estoque": int, "ncm": str,
+                  "texto_sugestao": str}          # a descrição do produto ("Acompanha gelo e copo")
+MAX_ITENS_FICHA, MAX_PERGUNTAS, MAX_OPCOES = 40, 12, 20
 MAX_IMAGENS = 3                        # fotos por mensagem (só a última mensagem do usuário leva foto)
 MAX_IMAGEM_BYTES = 1_500_000           # depois de reduzida no caixa/navegador uma foto fica bem abaixo disso
 TIPOS_IMAGEM = ("image/jpeg", "image/png", "image/webp")
@@ -86,6 +89,16 @@ class Loja:
     def produto(self, ident) -> dict | None:
         return next((p for p in self.produtos() if p.get("id") == ident), None)
 
+    def fichas(self) -> dict:
+        """O que cada produto leva junto (itens fixos e perguntas do caixa) e se o caixa da loja já recebe isso."""
+        if getattr(self, "_fichas", None) is None:
+            from backend.retaguarda import fichas_da_loja
+            self._fichas = fichas_da_loja(self.db, self.chave)
+        return self._fichas
+
+    def ficha(self, ident) -> dict | None:
+        return next((f for f in self.fichas().get("linhas") or [] if f.get("id") == ident), None)
+
 
 def _produto_publico(p: dict) -> dict:
     return {"id": p.get("id"), "codigo": p.get("codigo"), "nome": p.get("nome"), "preco": reais(p.get("preco_cent")),
@@ -116,6 +129,33 @@ def buscar_produtos(loja: Loja, termo: str = "", filtro: str = "", limite: int =
     limite = max(1, min(int(limite or 25), 80))
     return {"encontrados": len(lista), "produtos": [_produto_publico(p) for p in lista[:limite]],
             "mostrando": min(len(lista), limite)}
+
+
+def _ficha_publica(f: dict) -> dict:
+    return {"produto_id": f.get("id"), "nome": f.get("nome"), "preco": reais(f.get("preco_cent")),
+            "sai_do_estoque_em_toda_venda": [{"produto_id": i.get("produto_id"), "nome": i.get("nome"),
+                                              "quantidade": i.get("quantidade")} for i in f.get("itens") or []],
+            "perguntas": [{"nome": g.get("nome"), "minimo": g.get("minimo"), "maximo": g.get("maximo"),
+                           "opcoes": [{"nome": o.get("nome"), "preco_cent": o.get("preco_cent"),
+                                       **({"produto_id": o["produto_id"], "quantidade": o.get("quantidade", 1)}
+                                          if o.get("produto_id") else {})} for o in g.get("opcoes") or []]}
+                          for g in f.get("grupos") or []]}
+
+
+def ver_composicao(loja: Loja, produto_id=None) -> dict:
+    """A composição e as perguntas de um produto, ou a lista de todos os produtos que têm alguma."""
+    fichas = loja.fichas()
+    aviso = {} if fichas.get("sincronizado") else {
+        "aviso": "O caixa desta loja ainda não recebe composição, perguntas e doses pela nuvem: precisa atualizar o "
+                 "programa da loja. Combo ele já recebe."}
+    if produto_id is not None:
+        p = loja.produto(produto_id)
+        if p is None:
+            return {"erro": "Produto não encontrado (busque antes)."}
+        f = loja.ficha(produto_id) or {"id": p["id"], "nome": p.get("nome"), "preco_cent": p.get("preco_cent")}
+        return {**_ficha_publica(f), "descricao": p.get("texto_sugestao") or "", **aviso}
+    linhas = [f for f in fichas.get("linhas") or [] if not f.get("fardo")]
+    return {"produtos": [_ficha_publica(f) for f in linhas[:60]], "total": len(linhas), **aviso}
 
 
 resumo_vendas = caixa.resumo_vendas
@@ -190,7 +230,8 @@ class Propostas:
                     continue
                 valor = alt[campo]
                 try:
-                    valor = tipo(valor) if tipo is not str else " ".join(str(valor).split())[:50]
+                    valor = tipo(valor) if tipo is not str else " ".join(str(valor).split())[
+                        :120 if campo == "texto_sugestao" else 50]
                 except (TypeError, ValueError):
                     erros.append(f"{p['nome']}: {campo} inválido")
                     continue
@@ -217,6 +258,8 @@ class Propostas:
                                   f"{reais(antes)} → {reais(valor)}")
                 elif campo in ("ativo", "controla_estoque"):
                     partes.append(f"{campo.replace('_', ' ')}: {'sim' if valor else 'não'}")
+                elif campo == "texto_sugestao":
+                    partes.append(f"descrição: {antes or '—'} → {valor or '—'}")
                 else:
                     partes.append(f"{campo.replace('_', ' ')}: {antes or '—'} → {valor}")
             if not valores:
@@ -296,6 +339,194 @@ class Propostas:
                           linhas, comandos)
 
 
+    # ---------------------------------------------- composição, perguntas, doses e combos
+    def _precisa_caixa_novo(self) -> dict | None:
+        if not self.loja.fichas().get("sincronizado"):
+            return {"erro": "O caixa desta loja ainda não recebe composição, perguntas e doses pela nuvem. É preciso "
+                            "atualizar o programa da loja e abrir o caixa uma vez."}
+        return None
+
+    def _itens_fixos(self, itens, dono_id=None) -> tuple[list[dict], list[str]]:
+        """[{produto_id, quantidade}] conferidos + as linhas para o cartão. Lança ValueError com o que está errado."""
+        if not isinstance(itens, list) or len(itens) > MAX_ITENS_FICHA:
+            raise ValueError(f"A composição aceita até {MAX_ITENS_FICHA} itens.")
+        limpos, linhas, vistos = [], [], set()
+        for item in itens:
+            p = self.loja.produto(item.get("produto_id")) if isinstance(item, dict) else None
+            if p is None:
+                raise ValueError("Item da composição não existe no cadastro (busque o produto antes).")
+            try:
+                quantidade = round(float(item.get("quantidade")), 4)
+            except (TypeError, ValueError):
+                raise ValueError(f"{p['nome']}: quantidade inválida.") from None
+            if not 0 < quantidade <= 100_000:
+                raise ValueError(f"{p['nome']}: quantidade inválida.")
+            if p["id"] == dono_id or p["id"] in vistos:
+                raise ValueError(f"{p['nome']}: não pode entrar duas vezes nem ser item de si mesmo.")
+            vistos.add(p["id"])
+            limpos.append({"produto_id": p["id"], "quantidade": quantidade})
+            linhas.append(f"{_qtd(quantidade)} x {p['nome']}")
+        return limpos, linhas
+
+    def composicao(self, produto_id, itens=None, perguntas=None) -> dict:
+        """`produto.ficha`: troca os itens fixos e/ou as perguntas do produto. O que não vier fica como está."""
+        from uuid import uuid4
+        bloqueio = self._precisa_caixa_novo()
+        if bloqueio:
+            return bloqueio
+        p = self.loja.produto(produto_id)
+        if p is None:
+            return {"erro": "Produto não encontrado (busque antes)."}
+        if itens is None and perguntas is None:
+            return {"erro": "Diga os itens que saem do estoque, as perguntas do caixa, ou os dois."}
+        atual = self.loja.ficha(produto_id) or {}
+        dados, linhas = {"produto_id": p["id"]}, []
+        try:
+            if itens is not None:
+                dados["itens"], textos = self._itens_fixos(itens, p["id"])
+                linhas.append("Sai do estoque em toda venda: " + (", ".join(textos) or "nada (tira os itens)"))
+            if perguntas is not None:
+                if not isinstance(perguntas, list) or len(perguntas) > MAX_PERGUNTAS:
+                    raise ValueError(f"No máximo {MAX_PERGUNTAS} perguntas por produto.")
+                # Pergunta e opção que já existem (mesmo nome) guardam o identificador: pedido de mesa em aberto
+                # e cardápio continuam apontando para a mesma opção.
+                antigos = {_norm(g.get("nome")): g for g in atual.get("grupos") or []}
+                grupos = []
+                for g in perguntas:
+                    nome = " ".join(str((g or {}).get("nome") or "").split())[:60] if isinstance(g, dict) else ""
+                    opcoes = g.get("opcoes") if isinstance(g, dict) else None
+                    if not nome or not isinstance(opcoes, list) or not 0 < len(opcoes) <= MAX_OPCOES:
+                        raise ValueError(f"Cada pergunta precisa de nome e de 1 a {MAX_OPCOES} opções.")
+                    minimo = int(g.get("minimo", 1))
+                    maximo = int(g.get("maximo", max(minimo, 1)))
+                    if not 0 <= minimo <= maximo <= MAX_OPCOES or minimo > len(opcoes) or maximo < 1:
+                        raise ValueError(f"{nome}: mínimo e máximo de escolhas inválidos.")
+                    antigo = antigos.get(_norm(nome)) or {}
+                    ids = {_norm(o.get("nome")): o.get("id") for o in antigo.get("opcoes") or []}
+                    limpas, textos = [], []
+                    for o in opcoes:
+                        rotulo = " ".join(str((o or {}).get("nome") or "").split())[:60] if isinstance(o, dict) else ""
+                        if not rotulo:
+                            raise ValueError(f"{nome}: cada opção precisa de nome.")
+                        preco = int(o.get("preco_cent") or 0)
+                        if not 0 <= preco <= 10_000_000:
+                            raise ValueError(f"{nome} › {rotulo}: preço inválido.")
+                        opcao = {"id": ids.get(_norm(rotulo)) or str(uuid4()), "nome": rotulo, "preco_cent": preco}
+                        texto = rotulo + (f" (+{reais(preco)})" if preco else "")
+                        if o.get("produto_id") is not None:
+                            alvo = self.loja.produto(o.get("produto_id"))
+                            if alvo is None or alvo["id"] == p["id"]:
+                                raise ValueError(f"{nome} › {rotulo}: o produto do estoque não existe ou é o próprio.")
+                            quantidade = round(float(o.get("quantidade") or 1), 4)
+                            if not 0 < quantidade <= 9999:
+                                raise ValueError(f"{nome} › {rotulo}: quantidade da baixa inválida.")
+                            opcao["produto_id"], opcao["quantidade"] = alvo["id"], quantidade
+                            texto += f" [baixa {_qtd(quantidade)} x {alvo['nome']}]"
+                        limpas.append(opcao)
+                        textos.append(texto)
+                    if len({_norm(o["nome"]) for o in limpas}) != len(limpas):
+                        raise ValueError(f"{nome}: há duas opções com o mesmo nome.")
+                    grupos.append({"id": antigo.get("id") or str(uuid4()), "nome": nome, "minimo": minimo,
+                                   "maximo": maximo, "opcoes": limpas})
+                    regra = "escolha 1" if minimo == maximo == 1 else f"de {minimo} a {maximo}"
+                    linhas.append(f"Pergunta {nome} ({regra}): " + "; ".join(textos))
+                if len({_norm(g["nome"]) for g in grupos}) != len(grupos):
+                    raise ValueError("Há duas perguntas com o mesmo nome.")
+                dados["grupos"] = grupos
+                if not grupos:
+                    linhas.append("Tira todas as perguntas do caixa")
+        except (TypeError, ValueError, AttributeError) as e:
+            return {"erro": str(e) or "Composição inválida."}
+        return self._nova(f"Composição de {p['nome']}", linhas, [{
+            "tipo": "produto.ficha", "dados": dados, "resumo": f"Copiloto: composição de {p['nome']}"[:200]}])
+
+    def criar_doses(self, doses) -> dict:
+        bloqueio = self._precisa_caixa_novo()
+        if bloqueio:
+            return bloqueio
+        if not isinstance(doses, list) or not 0 < len(doses) <= MAX_ALTERACOES:
+            return {"erro": f"Informe de 1 a {MAX_ALTERACOES} doses."}
+        existentes = {_norm(p.get("nome")) for p in self.loja.produtos()}
+        comandos, linhas = [], []
+        for d in doses:
+            g = self.loja.produto(d.get("garrafa_id")) if isinstance(d, dict) else None
+            if g is None:
+                return {"erro": "Garrafa não encontrada (busque antes)."}
+            try:
+                volume, dose, preco = int(d.get("volume_ml")), int(d.get("dose_ml")), int(d.get("preco_cent"))
+            except (TypeError, ValueError):
+                return {"erro": f"{g['nome']}: informe os ml da garrafa, os ml da dose e o preço da dose."}
+            if not 50 <= volume <= 50_000 or not 5 <= dose <= volume // 2 or not 0 < preco <= 100_000_000:
+                return {"erro": f"{g['nome']}: garrafa de 50 a 50.000 ml, dose de 5 ml até metade da garrafa e preço "
+                                "maior que zero."}
+            nome = (" ".join(str(d.get("nome") or "").split()) or f"DOSE {g['nome']}").upper()[:50]
+            if _norm(nome) in existentes:
+                return {"erro": f"Já existe um produto chamado {nome}. Use propor_composicao para mudar a dose que "
+                                "já existe."}
+            existentes.add(_norm(nome))
+            dados = {"garrafa_id": g["id"], "volume_ml": volume, "dose_ml": dose, "preco_cent": preco, "nome": nome}
+            extra = ""
+            if d.get("copiar_perguntas_de") is not None:
+                origem = self.loja.produto(d.get("copiar_perguntas_de"))
+                if origem is None or not (self.loja.ficha(origem["id"]) or {}).get("grupos"):
+                    return {"erro": f"{nome}: o produto de onde copiar as perguntas não existe ou não tem perguntas."}
+                dados["copiar_escolhas_de"] = origem["id"]
+                extra = f", com as perguntas de {origem['nome']}"
+            comandos.append({"tipo": "produto.dose", "dados": dados, "resumo": f"Copiloto: dose {nome}"[:200]})
+            linhas.append(f"{nome}: {reais(preco)}, {dose} ml de {g['nome']} ({volume} ml, {volume // dose} doses "
+                          f"por garrafa){extra}")
+        return self._nova("Criar " + (linhas[0].split(":")[0] if len(linhas) == 1 else f"{len(linhas)} doses"),
+                          linhas, comandos)
+
+    def criar_combo(self, nome, preco_cent, itens) -> dict:
+        nome = " ".join(str(nome or "").split()).upper()[:50]
+        if not nome:
+            return {"erro": "Dê um nome ao combo."}
+        if _norm(nome) in {_norm(p.get("nome")) for p in self.loja.produtos()}:
+            return {"erro": f"Já existe um produto chamado {nome}."}
+        try:
+            preco = int(preco_cent)
+            if not 0 < preco <= 100_000_000:
+                raise ValueError("Informe o preço do combo.")
+            if not isinstance(itens, list) or not 1 <= len(itens) <= 30:
+                raise ValueError("O combo leva de 1 a 30 produtos.")
+            limpos, textos = self._itens_fixos(itens)
+        except (TypeError, ValueError) as e:
+            return {"erro": str(e) or "Combo inválido."}
+        avulso = sum(round((self.loja.produto(i["produto_id"]).get("preco_cent") or 0) * i["quantidade"])
+                     for i in limpos)
+        return self._nova(f"Criar combo {nome}", [f"{nome}: {reais(preco)} (separado sairia {reais(avulso)})",
+                                                  "Leva: " + ", ".join(textos)],
+                          [{"tipo": "produto.combo", "dados": {"nome": nome, "preco_cent": preco, "itens": limpos},
+                            "resumo": f"Copiloto: combo {nome}"[:200]}])
+
+    def copiar_composicao(self, origem_id, destinos, perguntas=True, itens=False) -> dict:
+        bloqueio = self._precisa_caixa_novo()
+        if bloqueio:
+            return bloqueio
+        origem = self.loja.produto(origem_id)
+        if origem is None:
+            return {"erro": "Produto de origem não encontrado (busque antes)."}
+        if not isinstance(destinos, list) or not 0 < len(destinos) <= 200:
+            return {"erro": "Informe de 1 a 200 produtos para receber a cópia."}
+        alvos = [self.loja.produto(d) for d in dict.fromkeys(destinos)]
+        if any(a is None for a in alvos) or any(a["id"] == origem["id"] for a in alvos):
+            return {"erro": "Um dos produtos de destino não existe ou é o próprio produto de origem."}
+        if not perguntas and not itens:
+            return {"erro": "Diga o que copiar: as perguntas, os itens fixos ou os dois."}
+        ficha = self.loja.ficha(origem["id"]) or {}
+        if (perguntas and not ficha.get("grupos")) and (not itens or not ficha.get("itens")):
+            return {"erro": f"{origem['nome']} não tem o que copiar."}
+        oque = " e ".join(x for x in ("as perguntas" if perguntas else "", "os itens fixos" if itens else "") if x)
+        linhas = [f"Copia {oque} de {origem['nome']} para {len(alvos)} produto(s); o que eles tinham é trocado"]
+        linhas += [a["nome"] for a in alvos[:40]]
+        return self._nova(f"Copiar composição de {origem['nome']}", linhas, [{
+            "tipo": "produto.copiar_ficha",
+            "dados": {"origem_id": origem["id"], "destinos": [a["id"] for a in alvos], "escolhas": bool(perguntas),
+                      "composicao": bool(itens)},
+            "resumo": f"Copiloto: copiar composição de {origem['nome']} para {len(alvos)} produto(s)"[:200]}])
+
+
 # ------------------------------------------------------------------ ferramentas que o modelo enxerga
 def _ferramentas(central: bool) -> list[dict]:
     loja = {"loja": {"type": "string", "description": "Chave da loja (veja listar_lojas)."}} if central else {}
@@ -369,6 +600,9 @@ def _ferramentas(central: bool) -> list[dict]:
               "custo_medio_cent": {"type": "integer"}, "preco_gelada_cent": {"type": "integer"},
               "estoque_minimo": {"type": "number"}, "cbarra": {"type": "string"}, "ativo": {"type": "boolean"},
               "ncm": {"type": "string"},
+              "texto_sugestao": {"type": "string", "description": "Descrição do produto, até 120 letras: o caixa vê "
+                                                                  "na venda e o cliente no cardápio. Ex.: 'Acompanha "
+                                                                  "gelo e copo'."},
               "controla_estoque": {"type": "boolean"}}, "required": ["produto_id"]}}}, ["alteracoes"]),
         f("propor_ajuste_estoque", "Prepara movimentos de estoque: entrada (chegou mercadoria), saida, contagem "
                                    "(o estoque passa a ser exatamente a quantidade), quebra ou descarte. Não grava: o "
@@ -384,6 +618,54 @@ def _ferramentas(central: bool) -> list[dict]:
               "nome": {"type": "string"}, "preco_cent": {"type": "integer"}, "custo_cent": {"type": "integer"},
               "quantidade": {"type": "number"}, "grupo": {"type": "string"}, "unidade": {"type": "string"},
               "codigo_barras": {"type": "string"}}, "required": ["nome", "preco_cent"]}}}, ["produtos"]),
+        f("ver_composicao", "O que um produto leva junto: os itens que saem do estoque em toda venda (dose = fração da "
+                            "garrafa; combo = cada item) e as perguntas que o caixa faz na venda, com as opções e a "
+                            "baixa de cada uma. Sem produto_id, lista todos os produtos que têm composição ou "
+                            "pergunta. Use antes de mudar a composição de um produto.",
+          {"produto_id": numero_produto}),
+        f("propor_composicao", "Prepara a composição de UM produto que já existe. 'itens': o que sai do estoque em "
+                               "toda venda (lista completa; [] tira tudo). 'perguntas': o que o caixa pergunta na "
+                               "venda (lista completa; [] tira tudo); cada opção pode cobrar a mais (preco_cent) e dar "
+                               "baixa num produto do estoque (produto_id + quantidade; sem produto_id é opção só "
+                               "comercial, como 'Sem energético'). O que você não mandar fica como está. Pergunta "
+                               "obrigatória de uma escolha: minimo 1, maximo 1; opcional: minimo 0. Não grava: o "
+                               "usuário confirma na tela.",
+          {"produto_id": numero_produto,
+           "itens": {"type": "array", "items": {"type": "object", "properties": {
+               "produto_id": numero_produto, "quantidade": {"type": "number", "description": "Dose: ml da dose "
+                                                            "dividido pelos ml da garrafa (50 ml de 1 L = 0.05)."}},
+               "required": ["produto_id", "quantidade"]}},
+           "perguntas": {"type": "array", "items": {"type": "object", "properties": {
+               "nome": {"type": "string", "description": "Ex.: Energético."},
+               "minimo": {"type": "integer"}, "maximo": {"type": "integer"},
+               "opcoes": {"type": "array", "items": {"type": "object", "properties": {
+                   "nome": {"type": "string"}, "preco_cent": {"type": "integer"},
+                   "produto_id": {"type": "integer", "description": "Produto do estoque que a opção baixa."},
+                   "quantidade": {"type": "number"}}, "required": ["nome"]}}},
+               "required": ["nome", "opcoes"]}}}, ["produto_id"]),
+        f("propor_criar_doses", "Prepara a criação de doses: cada uma vira um produto novo que baixa a fração da "
+                                "garrafa no estoque. Informe os ml da garrafa (leia do nome quando ele diz, senão "
+                                "pergunte), os ml da dose (padrão 50) e o preço da dose. copiar_perguntas_de: id de "
+                                "um produto que já tem as perguntas certas (ex.: outra dose com Energético). Não "
+                                "grava: o usuário confirma na tela.",
+          {"doses": {"type": "array", "items": {"type": "object", "properties": {
+              "garrafa_id": numero_produto, "volume_ml": {"type": "integer"}, "dose_ml": {"type": "integer"},
+              "preco_cent": {"type": "integer"}, "nome": {"type": "string"},
+              "copiar_perguntas_de": {"type": "integer"}},
+              "required": ["garrafa_id", "volume_ml", "dose_ml", "preco_cent"]}}}, ["doses"]),
+        f("propor_criar_combo", "Prepara um combo novo (produto de preço fechado que baixa cada item do estoque): "
+                                "nome, preço e os itens com a quantidade. Para mudar um combo que já existe use "
+                                "propor_composicao (itens) e propor_alterar_produtos (preço). Não grava: o usuário "
+                                "confirma na tela.",
+          {"nome": {"type": "string"}, "preco_cent": {"type": "integer"},
+           "itens": {"type": "array", "items": {"type": "object", "properties": {
+               "produto_id": numero_produto, "quantidade": {"type": "number"}},
+               "required": ["produto_id", "quantidade"]}}}, ["nome", "preco_cent", "itens"]),
+        f("propor_copiar_composicao", "Prepara a cópia das perguntas (e, se pedido, dos itens fixos) de um produto "
+                                      "para outros, trocando o que eles tinham. É como se deixa todas as doses com "
+                                      "as mesmas opções de energético. Não grava: o usuário confirma na tela.",
+          {"origem_id": numero_produto, "destinos": {"type": "array", "items": {"type": "integer"}},
+           "perguntas": {"type": "boolean"}, "itens": {"type": "boolean"}}, ["origem_id", "destinos"]),
     ]
     if central:
         lista.insert(0, {"name": "listar_lojas", "description": "Todas as lojas do fornecedor: chave, nome, programa, "
@@ -418,11 +700,24 @@ def _sistema(nome: str, central: bool, origem: str, dia_da_loja: str = "") -> st
         "de fora e como pedir. Pergunta simples continua com resposta curta.\n"
         "Escreva em texto simples: a tela não mostra negrito, título nem tabela. Não use asterisco, cerquilha nem "
         "barra vertical; ponha um item por linha e uma linha em branco entre os blocos.\n"
-        "Para mudar algo (preço, custo, nome, estoque, cadastro novo) use as ferramentas propor_*: elas NÃO gravam, "
+        "Para mudar algo (preço, custo, nome, descrição, estoque, cadastro novo, composição, pergunta do caixa, dose, "
+        "combo) use as ferramentas propor_*: elas NÃO gravam, "
         "só preparam. Depois de propor, diga em uma frase o que vai mudar e peça para o usuário tocar em Confirmar no "
         "cartão que aparece na tela. Antes de propor, busque o produto para ter o id certo; se houver mais de um "
         "parecido, pergunte qual. Reajuste em massa (ex.: 'aumente 10% as cervejas'): busque, calcule cada preço "
         "arredondando para os 10 centavos e proponha tudo numa proposta só.\n"
+        "Composição, doses e combos: você monta tudo o que o produto leva junto. Dose de garrafa: propor_criar_doses "
+        "(a dose baixa a fração da garrafa). Combo novo: propor_criar_combo. O que um produto existente leva ou "
+        "pergunta: veja com ver_composicao e mude com propor_composicao. Quando o cliente escolhe algo que sai do "
+        "estoque (qual energético vai na dose), crie uma pergunta com uma opção para cada produto, cada uma dando "
+        "baixa no seu produto, mais a opção 'Sem ...' sem baixa quando fizer sentido. Para deixar vários produtos "
+        "iguais (todas as doses com o mesmo energético), monte um e use propor_copiar_composicao. O que só acompanha "
+        "e não tem estoque (gelo, copo) vai na descrição do produto (texto_sugestao em propor_alterar_produtos). "
+        "Pedido grande ('cadastre a dose de todos os whiskies com energético'): busque os produtos, faça as contas e "
+        "proponha em poucas propostas, na ordem em que o caixa deve aplicar; o que depende de um produto que ainda "
+        "não existe (a pergunta de uma dose que você acabou de propor) fica para depois de o usuário confirmar e o "
+        "caixa aplicar. Se faltar um número que você não pode adivinhar (preço, ml da garrafa sem estar no nome), "
+        "pergunte tudo de uma vez.\n"
         "NCM (classificação fiscal da nota): para preencher, busque os produtos (filtro sem_ncm), use consultar_ncm "
         "para cada tipo de produto e proponha com propor_alterar_produtos (campo ncm). Só proponha código que veio de "
         "consultar_ncm. Se ficar em dúvida entre dois códigos, diga a dúvida e pergunte em vez de chutar. Sempre "
@@ -486,6 +781,17 @@ def _executar(db: Session, nome: str, entrada: dict, lojas: dict, propostas: dic
             return grupo.ajustar_estoque(entrada.get("ajustes"))
         if nome == "propor_cadastrar_produtos":
             return grupo.cadastrar_produtos(entrada.get("produtos"))
+        if nome == "ver_composicao":
+            return ver_composicao(loja, entrada.get("produto_id"))
+        if nome == "propor_composicao":
+            return grupo.composicao(entrada.get("produto_id"), entrada.get("itens"), entrada.get("perguntas"))
+        if nome == "propor_criar_doses":
+            return grupo.criar_doses(entrada.get("doses"))
+        if nome == "propor_criar_combo":
+            return grupo.criar_combo(entrada.get("nome"), entrada.get("preco_cent"), entrada.get("itens"))
+        if nome == "propor_copiar_composicao":
+            return grupo.copiar_composicao(entrada.get("origem_id"), entrada.get("destinos"),
+                                           entrada.get("perguntas") is not False, entrada.get("itens") is True)
     except (TypeError, ValueError, KeyError) as e:
         return {"erro": f"Não consegui fazer isso: {e}"}
     return {"erro": "Ferramenta desconhecida."}
