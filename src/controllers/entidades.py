@@ -329,6 +329,10 @@ def _excluir_produto(banco, id_):
             raise ErroNegocio("Este produto está em mesa, comanda ou venda aberta. Feche ou cancele antes de excluir.")
         if banco.valor("SELECT 1 FROM composicoes WHERE insumo_id = ? AND produto_id <> ? LIMIT 1", (id_, id_)):
             raise ErroNegocio("Este produto é insumo de uma composição. Remova-o da ficha técnica antes de excluir.")
+        from src.controllers.opcoes_produto_controller import OpcoesProdutoController
+        usado = OpcoesProdutoController(banco).onde_e_opcao(id_)
+        if usado:
+            raise ErroNegocio(f"Este produto é uma opção de escolha em '{usado[0]}'. Tire-o das escolhas antes de excluir.")
         if banco.valor("""SELECT 1 FROM itens_estoque i JOIN lancamentos_estoque l ON l.id = i.lancamento_id
                           WHERE i.produto_id = ? AND l.tipo = 'pedido' LIMIT 1""", (id_,)):
             raise ErroNegocio("Este produto está em um pedido de compra. Remova-o do pedido antes de excluir.")
@@ -403,7 +407,7 @@ _ENTIDADES = [
               lookup="cascos", secao="Adega", na_grade=False),
         _sn("usa_observacao", "Permite observações"),
         Campo("comissao_pct", "Comissão %", "decimal", padrao=0, na_grade=False),
-        Campo("texto_sugestao", "Texto para sugestão", tamanho=60, na_grade=False),
+        Campo("texto_sugestao", "Descrição (o que acompanha)", tamanho=120, na_grade=False),
         _sn("mostrar_no_cardapio", "Mostrar no cardápio digital", 1, na_grade=True),
         _sn("ativo", "Ativo", 1),
         Campo("controla_estoque", "Controla estoque", "sn", padrao=0, secao="Estoque"),

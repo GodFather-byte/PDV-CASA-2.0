@@ -134,7 +134,8 @@ def coletar(banco) -> dict:
         from src.controllers.opcoes_produto_controller import OpcoesProdutoController
         grupos = OpcoesProdutoController(banco).grupos(r["produto_id"])
         if grupos:
-            item["grupos_opcoes"] = grupos
+            from src.core import opcoes_produto
+            item["grupos_opcoes"] = opcoes_produto.publico(grupos)
         codigo = (r["codigo"] or "").strip()
         if codigo.isdigit():
             item["codigo"] = str(int(codigo))              # sem os zeros da frente: é o que o pedido online devolve

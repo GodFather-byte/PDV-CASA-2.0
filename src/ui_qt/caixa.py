@@ -2077,7 +2077,18 @@ class JanelaCaixa(QMainWindow):
     def _mostrar_achado(self, p: dict) -> None:
         """O produto escolhido pelo código, antes do Enter que lança: nome, estoque (se controla) e quantidade x preço."""
         self._achado = p
+        self._achado_extra = self._acompanha(p)
         self._atualizar_achado()
+
+    def _acompanha(self, p: dict) -> str:
+        """O que vai junto do produto: a descrição do cadastro e as perguntas que o caixa vai fazer ao lançar."""
+        from src.controllers.opcoes_produto_controller import OpcoesProdutoController
+        try:
+            opcoes = OpcoesProdutoController(self.ctx.banco)
+            partes = [" ".join((p.get("texto_sugestao") or "").split()), opcoes.texto_escolhas(opcoes.grupos(p["id"]))]
+        except ErroNegocio:
+            return ""
+        return "  ·  ".join(parte for parte in partes if parte)
 
     def _atualizar_achado(self, _texto: str = "") -> None:
         p = self._achado
@@ -2092,7 +2103,10 @@ class JanelaCaixa(QMainWindow):
         estoque = f"   ·   estoque: {_fmt_qtd(p['qt_atual'])}" if p.get("controla_estoque") else ""
         conta = (f"{_fmt_qtd(qtd)} × {fmt.fmt_brl(preco)} = {fmt.fmt_brl(round(qtd * preco))}" if qtd and qtd > 0
                  else fmt.fmt_brl(preco))
-        self.lbl_achado.setText(f"<b>{p['nome']}</b>{estoque}   →   <b>{conta}</b>")
+        import html
+        extra = getattr(self, "_achado_extra", "")
+        self.lbl_achado.setText(f"<b>{p['nome']}</b>{estoque}   →   <b>{conta}</b>"
+                                + (f"<br>{html.escape(extra)}" if extra else ""))
         self.lbl_achado.show()
 
     def _mudar_qtd(self, passo: int) -> None:

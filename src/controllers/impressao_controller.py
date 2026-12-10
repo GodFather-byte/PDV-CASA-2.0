@@ -233,7 +233,8 @@ class ImpressaoController:
                 import json
                 import textwrap
                 for opcao in json.loads(r["opcoes_json"] or "[]"):
-                    linhas.extend(textwrap.wrap(f" + {opcao['nome']} ({fmt.fmt_brl(opcao['preco_cent'])})", w))
+                    preco = f" ({fmt.fmt_brl(opcao['preco_cent'])})" if opcao.get("preco_cent") else ""   # escolha grátis: só o nome
+                    linhas.extend(textwrap.wrap(f" + {opcao['nome']}{preco}", w))
                 if r["observacao"]:
                     linhas.append(f"   >> {r['observacao']}"[:w])
             saida[sub] = "\n".join(linhas)

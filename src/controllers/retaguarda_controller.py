@@ -184,7 +184,7 @@ class RetaguardaController:
     def espelho(self) -> dict:
         """As seções que sobem: `esquema`, `financeiro` e uma `cadastro:<chave>` por cadastro."""
         secoes = {"esquema": self.esquema(), "financeiro": self.financeiro(), "combos": {"linhas": self.combos()},
-                  "impressora": self.impressora()}
+                  "fichas": {"linhas": self.fichas()}, "impressora": self.impressora()}
         for ent in self.entidades():
             secoes[f"cadastro:{ent.chave}"] = self.linhas(ent.chave)
         return secoes
@@ -214,6 +214,22 @@ class RetaguardaController:
                           "cbarra": p["cbarra"] or "", "itens": itens,
                           "fardo": produtos.embalagem(p["id"]) is not None,
                           "avulso_cent": produtos.preco_avulso([(i["produto_id"], i["quantidade"]) for i in itens])})
+        return saida
+
+    def fichas(self) -> list[dict]:
+        """As escolhas que o caixa pergunta na venda, por produto (a composição fixa já sobe em `combos`). A seção
+        existir no espelho é o que diz à retaguarda que este caixa sabe aplicar `produto.ficha` e `produto.dose`."""
+        from src.controllers.opcoes_produto_controller import OpcoesProdutoController
+        opcoes, saida = OpcoesProdutoController(self.banco), []
+        for r in self.banco.todos(
+                """SELECT o.produto_id FROM produto_opcoes o JOIN produtos p ON p.id = o.produto_id
+                   WHERE o.grupos_json NOT IN ('', '[]') ORDER BY p.nome LIMIT 500"""):
+            try:
+                grupos = opcoes.grupos(r["produto_id"])
+            except ErroNegocio:
+                continue
+            if grupos:
+                saida.append({"id": r["produto_id"], "grupos": grupos})
         return saida
 
     @staticmethod
@@ -280,6 +296,12 @@ class RetaguardaController:
             return self._foto_produto(dados)
         if tipo == "produto.combo":
             return self._criar_combo(dados)
+        if tipo == "produto.ficha":
+            return self._definir_ficha(dados)
+        if tipo == "produto.dose":
+            return self._criar_dose(dados)
+        if tipo == "produto.copiar_ficha":
+            return self._copiar_ficha(dados)
         if tipo == "impressora.ajustar":
             return self._ajustar_impressora(dados)
         if tipo == "vendas.caderno":
@@ -419,6 +441,59 @@ class RetaguardaController:
                                                           operador_id=self.operador_id)
         self.ultimo_detalhe = "Combo criado."
         return pid
+
+    @staticmethod
+    def _pares_da_ficha(itens) -> list[tuple[int, float]]:
+        if not isinstance(itens, list) or len(itens) > 40:
+            raise ErroNegocio("A composição aceita até 40 itens.")
+        pares = []
+        for item in itens:
+            if not isinstance(item, dict):
+                raise ErroNegocio("Item da composição inválido.")
+            quantidade = item.get("quantidade")
+            if isinstance(quantidade, bool) or not isinstance(quantidade, (int, float)):
+                raise ErroNegocio("Quantidade inválida na composição.")
+            pares.append((_inteiro(item.get("produto_id"), "Produto"), float(quantidade)))
+        return pares
+
+    def _definir_ficha(self, dados: dict) -> None:
+        """Composição fixa e escolhas de um produto, editadas na retaguarda. Só mexe na parte que veio no comando
+        (`itens` e/ou `grupos`); as duas juntas entram ou não entram."""
+        from src.controllers.opcoes_produto_controller import OpcoesProdutoController
+        from src.controllers.produto_controller import ProdutoController
+        produto_id = _inteiro(dados.get("produto_id"), "Produto")
+        if "itens" not in dados and "grupos" not in dados:
+            raise ErroNegocio("Nada para alterar na composição.")
+        with self.banco.transacao():
+            if "itens" in dados:
+                ProdutoController(self.banco).definir_composicao(produto_id, self._pares_da_ficha(dados["itens"]),
+                                                                 self.operador_id)
+            if "grupos" in dados:
+                OpcoesProdutoController(self.banco).salvar(produto_id, dados["grupos"], self.operador_id)
+        self.ultimo_detalhe = "Composição e escolhas atualizadas."
+
+    def _criar_dose(self, dados: dict) -> int:
+        from src.controllers.produto_controller import ProdutoController
+        copiar = dados.get("copiar_escolhas_de")
+        pid = ProdutoController(self.banco).criar_dose(
+            _inteiro(dados.get("garrafa_id"), "Garrafa"), _inteiro(dados.get("volume_ml"), "Volume da garrafa"),
+            _inteiro(dados.get("dose_ml"), "Tamanho da dose"), _inteiro(dados.get("preco_cent"), "Preço"),
+            nome=str(dados.get("nome") or "") or None,
+            copiar_escolhas_de=None if copiar is None else _inteiro(copiar, "Produto das escolhas"),
+            operador_id=self.operador_id)
+        self.ultimo_detalhe = "Dose criada."
+        return pid
+
+    def _copiar_ficha(self, dados: dict) -> None:
+        from src.controllers.produto_controller import ProdutoController
+        destinos = dados.get("destinos")
+        if not isinstance(destinos, list) or not 1 <= len(destinos) <= 200:
+            raise ErroNegocio("Escolha de 1 a 200 produtos para receber a cópia.")
+        total = ProdutoController(self.banco).copiar_ficha(
+            _inteiro(dados.get("origem_id"), "Produto de origem"), [_inteiro(d, "Produto") for d in destinos],
+            composicao=dados.get("composicao") is True, escolhas=dados.get("escolhas") is not False,
+            operador_id=self.operador_id)
+        self.ultimo_detalhe = f"Copiado para {total} produto(s)."
 
     def _produto_do_comando(self, dados: dict) -> int:
         """O produto pelo id ou, para o cadastrado agora pela retaguarda (o id só existe depois), pelo código."""

@@ -200,6 +200,37 @@ class TesteJanelasCabem(BaseTelas):
             with self.subTest(cadastro=chave):
                 self.assertNadaCortado(self.abrir(FormularioCadastro(self.ctx, chave)), f"formulário {chave}")
 
+    def test_telas_da_composicao_e_das_escolhas_cabem(self):
+        from uuid import uuid4
+        from src.controllers.opcoes_produto_controller import OpcoesProdutoController
+        from src.ui_qt.cadastros import FormularioCadastro
+        from src.ui_qt.ficha_produto import DialogoAcharProduto, DialogoCopiarFicha, FormularioDose
+        from src.ui_qt.opcoes_produto import DialogoCadastroOpcoes, DialogoEscolherOpcoes
+        sub = self.banco.valor("SELECT id FROM subgrupos LIMIT 1")
+        un = self.banco.valor("SELECT id FROM unidades WHERE abreviatura = 'UN'")
+
+        def produto(nome, preco):
+            return self.ctx.cadastros.salvar("produtos", {
+                "codigo": self.ctx.cadastros.proximo_codigo_produto(), "nome": nome, "preco_cent": preco,
+                "subgrupo_id": sub, "unidade_id": un, "controla_estoque": "S"})
+        garrafa = produto("WHISKY JOHNNIE WALKER BLACK LABEL 12 ANOS 1L", "189,90")
+        latas = [produto(f"ENERGETICO RED BULL {sabor} LATA 250ML", "12,00") for sabor in ("TRADICIONAL", "TROPICAL", "MELANCIA")]
+        dose = self.ctx.produtos.criar_dose(garrafa, 1000, 50, 3500)
+        OpcoesProdutoController(self.banco).salvar(dose, [
+            {"id": str(uuid4()), "nome": "Energético", "minimo": 1, "maximo": 1, "opcoes": [
+                {"id": str(uuid4()), "nome": f"Red Bull {i}", "preco_cent": 200 * i, "produto_id": lata, "quantidade": 1}
+                for i, lata in enumerate(latas)] + [{"id": str(uuid4()), "nome": "Sem energético", "preco_cent": 0}]}])
+        formulario = FormularioCadastro(self.ctx, "produtos", dose)
+        formulario.abas.setCurrentWidget(formulario.editor_ficha)
+        telas = (("aba Composição", formulario), ("criar dose", FormularioDose(self.ctx, garrafa)),
+                 ("copiar composição", DialogoCopiarFicha(self.ctx, dose)),
+                 ("achar produto", DialogoAcharProduto(self.ctx)),
+                 ("adicionais e opções", DialogoCadastroOpcoes(self.ctx, dose)),
+                 ("pergunta da venda", DialogoEscolherOpcoes(self.banco, dose)))
+        for nome, janela in telas:
+            with self.subTest(tela=nome):
+                self.assertNadaCortado(self.abrir(janela), nome)
+
     def test_fechamento_do_turno_mostra_o_resultado_e_os_botoes_sem_rolar(self):
         from src.ui_qt.fechamento_turno import PainelFechamento
         skol = self.novo_produto("SKOL", 800, codigo="10")

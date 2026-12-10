@@ -259,6 +259,13 @@ class DevolucoesController:
                 saida.append((pid, q))           # produto excluído: o teto da baixa decide se volta
             else:
                 saida += self.caixa.produtos.consumos(pid, q)
+        from src.core import opcoes_produto
+        escolhas = self.banco.valor("SELECT opcoes_json FROM itens_venda WHERE id = ?", (item_id,), "[]")
+        for pid, q in opcoes_produto.consumos(escolhas, quantidade):      # o energético escolhido volta com a dose
+            if self.caixa.produtos.por_id(pid) is None:
+                saida.append((pid, q))
+            else:
+                saida += self.caixa.produtos.consumos(pid, q)
         return saida
 
     def _devolver_estoque(self, venda_id: int, devolucao_id: int, linhas: list[dict], cupom) -> None:

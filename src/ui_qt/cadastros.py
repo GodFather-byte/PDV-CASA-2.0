@@ -34,16 +34,30 @@ LINHAS_NA_TELA = 500        # a grade mostra só o começo da lista; o resto se 
 
 
 class FormularioCadastro(QDialog):
-    def __init__(self, ctx, chave, id_=None, parent=None):
+    # Duplicar: o que não vai do modelo para o registro novo (identidade do produto e o que o estoque calcula).
+    NAO_DUPLICA = ("codigo", "cbarra", "atalho")
+
+    def __init__(self, ctx, chave, id_=None, parent=None, modelo=None):
         super().__init__(parent)
         self.ctx, self.chave, self.id_ = ctx, chave, id_
         self._operador_id = ctx.operador_id
         self.entidade = exigir_acesso(ctx, chave)
         self.setWindowTitle(("Novo • " if id_ is None else "Editar • ") + self.entidade.titulo)
-        self.resize(620, 650)
+        self.resize(*((760, 680) if chave == "produtos" else (620, 650)))      # produto: 9 abas e a grade da composição
         self.campos = {}
         linha = ctx.cadastros.obter(chave, id_) if id_ is not None else None
         valores = ctx.cadastros.exibir(chave, linha) if linha else ctx.cadastros.valores_iniciais(chave)
+        self.modelo = None
+        copia = ctx.cadastros.obter(chave, modelo) if linha is None and modelo is not None else None
+        if copia is not None:                # registro novo que nasce igual ao modelo, com código próprio
+            self.modelo = modelo
+            do_modelo = ctx.cadastros.exibir(chave, copia)
+            for campo in self.entidade.campos:
+                if not campo.somente_leitura and campo.tipo != "senha" and campo.nome not in self.NAO_DUPLICA:
+                    valores[campo.nome] = do_modelo.get(campo.nome, "")
+            linha = {c.nome: copia.get(c.nome) for c in self.entidade.campos
+                     if c.tipo in ("lookup", "escolha") and c.nome not in self.NAO_DUPLICA}
+            self.setWindowTitle(f"Novo • {self.entidade.titulo} (cópia de {copia.get('nome') or modelo})")
         layout = QVBoxLayout(self)
         abas = QTabWidget()
         secoes = {}
@@ -122,7 +136,18 @@ class FormularioCadastro(QDialog):
             self.campos["preco_cent"].textChanged.connect(self._atualizar_lucro)
             self.campos["custo_medio_cent"].textChanged.connect(self._atualizar_lucro)
             self._atualizar_lucro()
+        self.editor_ficha = None
         if chave == "produtos":
+            # O que o produto leva: itens que saem do estoque em toda venda e as escolhas que o caixa pergunta.
+            from src.ui_qt.ficha_produto import EditorFicha
+            self.editor_ficha = EditorFicha(ctx, id_, lambda: self._centavos("preco_cent"))
+            abas.addTab(self.editor_ficha, "Composição")
+            self.campos["preco_cent"].textChanged.connect(self.editor_ficha.atualizar_resumo)
+            if self.modelo is not None:              # duplicando: a composição e as perguntas vêm junto
+                self.editor_ficha.copiar_de({"id": self.modelo})
+            if hasattr(self, "lbl_lucro"):           # produto feito de outros: o lucro é sobre o custo da composição
+                self.editor_ficha.ao_custo = self._atualizar_lucro
+                self._atualizar_lucro()
             from src.ui_qt.foto_produto import EditorFoto
             self.editor_foto = EditorFoto(ctx, id_, lambda: self.campos["cbarra"].text())
             abas.addTab(self.editor_foto, "Foto")
@@ -238,6 +263,13 @@ class FormularioCadastro(QDialog):
         except ErroNegocio as erro:
             self.mensagem.setText(str(erro))
             return
+        if self.editor_ficha is not None:
+            try:
+                self.editor_ficha.aplicar(self.id_)
+            except ErroNegocio as erro:          # o produto já foi salvo: avisa e deixa a pessoa corrigir a aba
+                self.abas.setCurrentWidget(self.editor_ficha)
+                self.mensagem.setText(f"Produto salvo, mas a composição não: {erro}")
+                return
         if self.editor_foto is not None:
             try:
                 self.editor_foto.aplicar(self.id_)
@@ -254,6 +286,11 @@ class FormularioCadastro(QDialog):
         texto_valor = self.campos[nome].text().strip()
         return fmt.para_centavos(texto_valor) if texto_valor else 0
 
+    def _custo_da_composicao(self):
+        """Custo pelos itens da aba Composição (None quando o produto não é feito de outros)."""
+        ficha = getattr(self, "editor_ficha", None)
+        return ficha.custo_cent() if ficha is not None else None
+
     def _atualizar_lucro(self) -> None:
         from src.core import custo_lucro
         from src.core import formatacao as fmt
@@ -263,15 +300,20 @@ class FormularioCadastro(QDialog):
         except ValueError:
             self.lbl_lucro.setText("Custo ou preço ainda não é um valor.")
             return
+        composto = self._custo_da_composicao()
+        if composto is not None:
+            custo = composto
         self.lbl_lucro.setText(
             f"Lucro {fmt.fmt_brl(custo_lucro.lucro_cent(venda, custo))} · "
-            f"margem {custo_lucro.margem_texto(venda, custo)}")
+            f"margem {custo_lucro.margem_texto(venda, custo)}"
+            + (f" · custo pela composição {fmt.fmt_brl(custo)}" if composto is not None else ""))
 
     def _sugerir_preco(self) -> None:
         from src.core import custo_lucro
         from src.core import formatacao as fmt
         try:
-            custo = self._centavos("custo_medio_cent")
+            composto = self._custo_da_composicao()
+            custo = composto if composto is not None else self._centavos("custo_medio_cent")
             margem = int((self.margem_desejada.text() or "").strip().replace("%", ""))
             preco = custo_lucro.preco_pela_margem(custo, margem)
         except (ErroNegocio, ValueError) as erro:
@@ -502,6 +544,18 @@ class JanelaCadastro(QDialog):
             extras.addWidget(adicionais)
             botao = QPushButton("Criar combo")
             botao.clicked.connect(self.criar_combo)
+            extras.addWidget(botao)
+            botao = QPushButton("Duplicar")
+            botao.setToolTip("Abre um produto novo igual ao selecionado (com a composição e as perguntas): mude o nome e salve")
+            botao.clicked.connect(self.duplicar)
+            extras.addWidget(botao)
+            botao = QPushButton("Criar dose")
+            botao.setToolTip("Selecione a garrafa: a dose vira um produto que baixa a fração dela no estoque")
+            botao.clicked.connect(self.criar_dose)
+            extras.addWidget(botao)
+            botao = QPushButton("Copiar composição")
+            botao.setToolTip("Leva as perguntas do caixa (e a composição) do produto selecionado para outros")
+            botao.clicked.connect(self.copiar_ficha)
             extras.addWidget(botao)
             for rotulo, acao in (
                 ("Tabela de preços", self.tabela_precos),
@@ -758,10 +812,17 @@ class JanelaCadastro(QDialog):
         linha = self.grade.currentRow()
         return self.grade.item(linha, 0).data(Qt.ItemDataRole.UserRole) if linha >= 0 else None
 
-    def _formulario(self, id_=None):
+    def duplicar(self):
+        id_ = self.selecionado()
+        if id_ is None:
+            self.mensagem.setText("Selecione o produto para duplicar.")
+            return
+        self._formulario(modelo=id_)
+
+    def _formulario(self, id_=None, modelo=None):
         try:
             self.exigir_acesso()
-            dialogo = FormularioCadastro(self.ctx, self.chave, id_, self)
+            dialogo = FormularioCadastro(self.ctx, self.chave, id_, self, modelo=modelo)
             self.formulario_aberto.emit(dialogo)
             dialogo.exec()
             dialogo.deleteLater()
@@ -821,6 +882,42 @@ class JanelaCadastro(QDialog):
                 dialogo.deleteLater()
         except ErroNegocio as exc:
             self.mensagem.setText(str(exc))
+
+    def criar_dose(self):
+        try:
+            self.exigir_acesso()
+            id_ = self.selecionado()
+            if id_ is None:
+                self.mensagem.setText("Selecione a garrafa para criar a dose.")
+                return
+            from src.ui_qt.ficha_produto import FormularioDose
+            dialogo = FormularioDose(self.ctx, id_, self)
+            try:
+                if dialogo.exec() == QDialog.DialogCode.Accepted:
+                    self.atualizar()
+                    self.mensagem.setText("Dose criada: vender 1 baixa a fração da garrafa no estoque.")
+            finally:
+                dialogo.deleteLater()
+        except ErroNegocio as erro:
+            self.mensagem.setText(str(erro))
+
+    def copiar_ficha(self):
+        try:
+            self.exigir_acesso()
+            id_ = self.selecionado()
+            if id_ is None:
+                self.mensagem.setText("Selecione o produto que já está com a composição e as escolhas certas.")
+                return
+            from src.ui_qt.ficha_produto import DialogoCopiarFicha
+            dialogo = DialogoCopiarFicha(self.ctx, id_, self)
+            try:
+                if dialogo.exec() == QDialog.DialogCode.Accepted:
+                    self.atualizar()
+                    self.mensagem.setText(f"Copiado para {dialogo.copiados} produto(s).")
+            finally:
+                dialogo.deleteLater()
+        except ErroNegocio as erro:
+            self.mensagem.setText(str(erro))
 
     def criar_combo(self):
         try:

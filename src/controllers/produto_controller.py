@@ -369,6 +369,8 @@ class ProdutoController:
         if produto_id in _pilha:
             raise ErroNegocio("Composição circular detectada no estoque.")
         p = self.por_id(produto_id)
+        if p is None:
+            return []
         saida = []
         if p["controla_estoque"]:
             saida.append((produto_id, fmt.arred_qtd(quantidade)))
@@ -388,6 +390,143 @@ class ProdutoController:
             return custo_vigente(atual["custo_medio_cent"] if "custo_medio_cent" in atual.keys() else 0,
                                  atual["ult_preco_cent"])
         return sum(fmt.mult_cent(self.custo(c["insumo_id"]), c["quantidade"]) for c in comps)
+
+    # ------------------------------------------------- ficha do produto (composição fixa + escolhas)
+    def achar_no_cadastro(self, termo: str, limite: int = 80) -> list[dict]:
+        """Produtos ativos pelo nome, código ou código de barras, para escolher o que entra numa composição ou numa
+        opção. Traz a unidade, o saldo e o custo, que a tela mostra ao lado do nome."""
+        t = (termo or "").strip().replace("%", "").replace("_", "")
+        direto = self.buscar_codigo(t, apenas_venda=False) if t else None
+        linhas = self.banco.todos(
+            """SELECT p.id, p.codigo, p.nome, p.qt_atual, p.controla_estoque, u.abreviatura AS unidade
+               FROM produtos p JOIN unidades u ON u.id = p.unidade_id
+               WHERE p.ativo = 1 AND (norm(p.nome) LIKE norm(?) OR p.id = ?)
+               ORDER BY (p.id = ?) DESC, (norm(p.nome) LIKE norm(?)) DESC, p.nome LIMIT ?""",
+            (f"%{t}%", direto["id"] if direto else 0, direto["id"] if direto else 0, f"{t}%", limite))
+        return [dict(r) for r in linhas]
+
+    @staticmethod
+    def volume_ml_pelo_nome(nome: str) -> int | None:
+        """Quantos ml a garrafa tem, lido do nome ("BLACK LABEL 1L", "ABSOLUT 750ML"); None quando o nome não diz."""
+        import re
+        achado = re.search(r"(\d+(?:[.,]\d+)?)\s*(ML|LITROS?|LTS?|L)\b", (nome or "").upper())
+        if not achado:
+            return None
+        valor = float(achado.group(1).replace(",", "."))
+        ml = round(valor if achado.group(2) == "ML" else valor * 1000)
+        return ml if 50 <= ml <= 50_000 else None
+
+    def ficha(self, produto_id: int) -> dict:
+        """O que o produto leva: `itens` saem do estoque em toda venda (composição) e `grupos` são as escolhas que o
+        caixa pergunta. `custo_cent` é o custo dos itens fixos; cada opção com baixa traz o custo dela."""
+        from src.controllers.opcoes_produto_controller import OpcoesProdutoController
+        itens = [{"insumo_id": c["insumo_id"], "nome": c["nome"], "quantidade": c["quantidade"], "unidade": c["unidade"],
+                  "custo_cent": fmt.mult_cent(self.custo(c["insumo_id"]), c["quantidade"])}
+                 for c in self.composicao(produto_id)]
+        grupos = OpcoesProdutoController(self.banco).grupos(produto_id)
+        for g in grupos:
+            for o in g["opcoes"]:
+                if "produto_id" in o:
+                    alvo = self.por_id(o["produto_id"])
+                    o["produto_nome"] = alvo["nome"] if alvo else "(produto excluído)"
+                    o["custo_cent"] = fmt.mult_cent(self.custo(o["produto_id"]), o["quantidade"]) if alvo else 0
+        return {"itens": itens, "grupos": grupos, "custo_cent": sum(i["custo_cent"] for i in itens)}
+
+    def definir_composicao(self, produto_id: int, itens: list[tuple[int, float]], operador_id: int | None = None) -> None:
+        """Troca a composição fixa do produto pela lista dada (tudo ou nada). Insumo que ainda não controla estoque
+        passa a controlar, como no combo: sem isso a venda não daria baixa em nada."""
+        produto = self.por_id(produto_id)
+        if produto is None:
+            raise ErroNegocio("Produto não encontrado.")
+        novos: dict[int, float] = {}
+        for insumo_id, quantidade in itens:
+            try:
+                insumo_id, quantidade = int(insumo_id), fmt.validar_qtd(quantidade)
+            except (TypeError, ValueError):
+                raise ErroNegocio("Item da composição inválido.") from None
+            if insumo_id in novos:
+                raise ErroNegocio("O mesmo produto aparece duas vezes na composição: some as quantidades numa linha só.")
+            novos[insumo_id] = quantidade
+        atuais = {c["insumo_id"]: c for c in self.composicao(produto_id)}
+        if {i: fmt.arred_qtd(q) for i, q in novos.items()} == {i: c["quantidade"] for i, c in atuais.items()}:
+            return
+        with self.banco.transacao():
+            for insumo_id, c in atuais.items():
+                if insumo_id not in novos or fmt.arred_qtd(novos[insumo_id]) != c["quantidade"]:
+                    self.excluir_composicao(c["id"])
+            for insumo_id, quantidade in novos.items():
+                if insumo_id in atuais and fmt.arred_qtd(quantidade) == atuais[insumo_id]["quantidade"]:
+                    continue
+                insumo = self.por_id(insumo_id)
+                if insumo is not None and not insumo["controla_estoque"] and not self.composicao(insumo_id):
+                    self.banco.executar("UPDATE produtos SET controla_estoque = 1 WHERE id = ?", (insumo_id,))
+                    self.banco.log("estoque_controle_ligado", insumo["nome"], operador_id)
+                self.incluir_composicao(produto_id, insumo_id, quantidade)
+            self.banco.log("produto_composicao", f"{produto['nome']}: " + (", ".join(
+                f"{fmt.fmt_qtd(q)} x {self.por_id(i)['nome']}" for i, q in novos.items()) or "sem itens"), operador_id)
+
+    def criar_dose(self, garrafa_id: int, volume_ml: int, dose_ml: int, preco_cent: int, nome: str | None = None,
+                   copiar_escolhas_de: int | None = None, operador_id: int | None = None) -> int:
+        """Dose de uma garrafa (50 ml de um litro): um produto novo cuja venda baixa a fração da garrafa no estoque.
+        A garrafa passa a controlar estoque. `copiar_escolhas_de` leva as escolhas de outro produto (o energético
+        das outras doses) para a dose nova."""
+        from src.controllers.cadastro_controller import CadastroController     # import tardio: evita ciclo de importação
+        from src.controllers.opcoes_produto_controller import OpcoesProdutoController
+        from src.core import opcoes_produto
+        garrafa = self.por_id(garrafa_id)
+        if garrafa is None or not garrafa["ativo"]:
+            raise ErroNegocio("Garrafa não encontrada ou inativa.")
+        if garrafa["casco_produto_id"]:
+            raise ErroNegocio("Produto com casco vinculado não pode virar dose. Desvincule o casco antes.")
+        if type(volume_ml) is not int or not 50 <= volume_ml <= 50_000:
+            raise ErroNegocio("Informe quantos ml tem a garrafa (de 50 a 50.000).")
+        if type(dose_ml) is not int or not 5 <= dose_ml <= volume_ml // 2:
+            raise ErroNegocio("Informe quantos ml tem a dose (no mínimo 5 e no máximo metade da garrafa).")
+        if type(preco_cent) is not int or preco_cent <= 0:
+            raise ErroNegocio("Informe o preço da dose.")
+        nome = (nome or "").strip() or f"DOSE {garrafa['nome']}"[:50]
+        grupos = []
+        if copiar_escolhas_de is not None:
+            grupos = opcoes_produto.clonar(OpcoesProdutoController(self.banco).grupos(copiar_escolhas_de))
+        unidade = self.banco.valor(
+            "SELECT id FROM unidades WHERE abreviatura IN ('DS', 'DOSE', 'UN') "
+            "ORDER BY CASE abreviatura WHEN 'DS' THEN 0 WHEN 'DOSE' THEN 1 ELSE 2 END LIMIT 1") or garrafa["unidade_id"]
+        with self.banco.transacao():
+            pid = CadastroController(self.banco).salvar("produtos", {
+                "codigo": self.proximo_codigo(), "nome": nome, "subgrupo_id": garrafa["subgrupo_id"],
+                "unidade_id": unidade, "preco_cent": fmt.fmt_num(preco_cent)})
+            self.definir_composicao(pid, [(garrafa_id, fmt.arred_qtd(dose_ml / volume_ml))], operador_id)
+            if grupos:
+                OpcoesProdutoController(self.banco).salvar(pid, grupos, operador_id)
+            self.banco.log("produto_dose", f"{nome}: {dose_ml} ml de {garrafa['nome']} ({volume_ml} ml, "
+                                           f"{volume_ml // dose_ml} doses por garrafa)", operador_id)
+        return pid
+
+    def copiar_ficha(self, origem_id: int, destinos: list[int], composicao: bool = False, escolhas: bool = True,
+                     operador_id: int | None = None) -> int:
+        """Leva as escolhas (e, se pedido, a composição fixa) de um produto para outros, trocando o que eles tinham.
+        É o que mantém todas as doses com as mesmas opções de energético sem cadastrar uma a uma. Tudo ou nada."""
+        from src.controllers.opcoes_produto_controller import OpcoesProdutoController
+        from src.core import opcoes_produto
+        if self.por_id(origem_id) is None:
+            raise ErroNegocio("Produto de origem não encontrado.")
+        destinos = [int(d) for d in dict.fromkeys(destinos) if int(d) != origem_id]
+        if not destinos:
+            raise ErroNegocio("Escolha os produtos que vão receber a cópia.")
+        if not composicao and not escolhas:
+            raise ErroNegocio("Escolha o que copiar: as escolhas, a composição ou os dois.")
+        opcoes = OpcoesProdutoController(self.banco)
+        grupos = opcoes.grupos(origem_id)
+        itens = [(c["insumo_id"], c["quantidade"]) for c in self.composicao(origem_id)]
+        with self.banco.transacao():
+            for destino in destinos:
+                if self.por_id(destino) is None:
+                    raise ErroNegocio("Um dos produtos de destino não existe mais.")
+                if escolhas:
+                    opcoes.salvar(destino, opcoes_produto.clonar(grupos), operador_id)
+                if composicao:
+                    self.definir_composicao(destino, itens, operador_id)
+        return len(destinos)
 
     # ------------------------------------------------- cadastro rápido e embalagens (adega)
     def proximo_codigo(self) -> str:
