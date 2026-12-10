@@ -46,3 +46,7 @@
 .copiloto-foto { border: 1px solid #c9d2cd; background: #fff; border-radius: 10px; padding: 0 10px; font-size: 18px; cursor: pointer; }
 .copiloto-foto:disabled { opacity: .5; cursor: default; }
 .copiloto-anexos { padding: 6px 12px; font-size: 13px; color: #1f6f4a; background: #eef7f2; border-top: 1px solid #dfe5e2; }
+.copiloto-exemplos { display: flex; flex-wrap: wrap; gap: 6px; }
+.copiloto-exemplo { padding: 7px 10px; border: 1px solid #b9d9c8; border-radius: 999px; background: #fff; color: #185a3c;
+  font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.copiloto-exemplo:hover, .copiloto-exemplo:focus-visible { background: #e8f4ee; }

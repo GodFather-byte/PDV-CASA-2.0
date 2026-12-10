@@ -1,3 +1,21 @@
+# Handoff de 10/12/2026 (manhã): copiloto monta composição, perguntas, doses e combos (só nuvem; branch `copiloto-faz-tudo`)
+
+Pedido do dono: a IA do caixa fazer por conversa tudo o que a tela de composição faz.
+
+- `backend/copiloto.py`: ferramentas novas `ver_composicao`, `propor_composicao` (`produto.ficha`),
+  `propor_criar_doses` (`produto.dose`), `propor_criar_combo` (`produto.combo`) e `propor_copiar_composicao`
+  (`produto.copiar_ficha`); `propor_alterar_produtos` aceita `texto_sugestao` (descrição). Continuam só propondo: o
+  dono confirma no cartão (`TIPOS_PERMITIDOS` ganhou os quatro tipos). Pergunta e opção de mesmo nome guardam o id.
+- Loja com caixa antigo (sem a seção `fichas`): as ferramentas devolvem o aviso de atualizar em vez da proposta;
+  combo continua valendo.
+- Limite conhecido: o que depende de produto que ainda não existe (a pergunta de uma dose recém-proposta) só dá para
+  propor depois de confirmar e o caixa aplicar; o texto do sistema manda a IA avisar isso.
+- Web do copiloto: pedidos prontos na conversa vazia (tocar só escreve no campo, não envia).
+- Não foi feita chamada real à IA (gasta a conta do dono): os testes usam o modelo simulado
+  (`tests/test_copiloto_composicao.py`, no portão do deploy). O comportamento do modelo de verdade com as
+  ferramentas novas só se vê em uso.
+- De fora, de propósito: vender, cancelar venda, turno, sangria, nota fiscal, senhas/permissões e configuração da loja.
+
 # Handoff de 10/12/2026: composição e escolhas no cadastro do produto (versão 1.14.55; branch `composicao-e-escolhas`)
 
 Pedido do dono: no cadastro do produto dar para montar composição/combo; a dose de Black Label (R$ 35) mostrar que
@@ -26,8 +44,6 @@ leva Red Bull e gelo; o caixa perguntar qual Red Bull vai e dar baixa; e um jeit
 
 ## Pendências (ideias conversadas, nada combinado)
 
-- Copiloto (IA) propor composição e escolhas por texto ("a dose leva 50 ml e um Red Bull à escolha"): faltam as
-  ferramentas `propor_*` em `backend/copiloto.py` (área do Antigravity; hoje só cadastra, altera e ajusta estoque).
 - Cardápio digital esconder a opção cujo produto ligado está zerado.
 - Contagem obrigatória na troca de turno (E&A) e jukebox pelo celular nas adegas: só conversa, o dono não pediu.
 
