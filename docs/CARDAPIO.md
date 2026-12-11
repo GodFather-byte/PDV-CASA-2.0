@@ -30,6 +30,14 @@ O painel do dono (`/painel/`) tem um link **Cardápio** para a mesma página, se
 
 Código: `src/sync/cardapio_envio.py`, `src/cardapio/`, `src/ui_qt/cardapio_qr.py`, `backend/cardapio.py`, `backend/cardapio_web/`. Esquema **32** (`produtos.mostrar_no_cardapio`). Testes: `tests/test_cardapio.py`.
 
+## Abas "Lanches e porções" e "Adega" (só Will Adega)
+
+Quando o cardápio da adega tem produto de cozinha (subgrupo com **Imprimir em outra impressora**) e produto da
+adega, a página mostra as abas **Tudo**, **Lanches e porções** e **Adega**. O caixa (1.14.56+) manda `cozinha: true`
+no produto; a nuvem devolve `areas` em `GET /v1/cardapio` só quando há os dois tipos e a loja é Will Adega. A busca
+e as categorias respeitam a aba escolhida; o carrinho é um só. Guia da adega com cozinha:
+[ADEGA_COM_COZINHA.md](ADEGA_COM_COZINHA.md).
+
 ## Pedido online (só Will Adega)
 
 Na boate o cardápio continua **só consulta**. No **Will Adega**, o cliente pode pedir pelo próprio cardápio:

@@ -549,7 +549,8 @@ def _ferramentas(central: bool) -> list[dict]:
                                                  "sem_ncm", "sem_codigo_barras", "sem_foto"]},
            "limite": {"type": "integer"}}),
         f("resumo_vendas", "Resumo das vendas fechadas num período: faturamento, ticket médio, descontos, canceladas, "
-                           "devoluções, formas de pagamento, operadores, categorias, os 15 mais vendidos e, com mais de "
+                           "devoluções, formas de pagamento, operadores, categorias, setores (cozinha: lanches e "
+                           "porções; e o setor principal: a adega), os 15 mais vendidos e, com mais de "
                            "um dia, o total de cada dia. " + PERIODO, datas),
         f("vendas_por_hora", "Vendas hora a hora, com os produtos vendidos em cada hora (quantidade e valor de cada "
                              "um). Use para 'vendas por hora', 'o que vendeu às 22h', 'qual o horário mais forte' e "

@@ -232,6 +232,16 @@ def montar(db: Session, chave_loja: str, dia: str) -> tuple[str, str]:
     add("")
     fechadas = [x for x in vendas if x.get("status") == "fechada"]
     canceladas = [x for x in vendas if x.get("status") == "cancelada"]
+    from backend.setores import por_setor
+    setores = por_setor(fechadas)
+    if setores:                    # cozinha (lanches, porções) x setor principal (a adega)
+        titulo("POR SETOR")
+        total_setores = sum(s["valor_cent"] for s in setores)
+        for s in setores:
+            parte = s["valor_cent"] * 100 / total_setores if total_setores else 0
+            add(f"- {s['nome']}: {_dinheiro(s['valor_cent'])} em {_qtd(s['quantidade'])} item(ns) ({parte:.0f}%)")
+        add("   Valor dos produtos, antes de desconto, serviço e taxa de entrega.")
+        add("")
     titulo("COMO FOI PAGO")
     if r["formas"]:
         vezes: dict[str, int] = defaultdict(int)

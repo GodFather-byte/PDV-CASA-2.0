@@ -773,9 +773,10 @@ def indicadores_bar(vendas: list[dict], pct_comissao: float = 0) -> dict:
                                                                             "valor_cent": 0, "quantidade": 0.0})
                 g["valor_cent"] += valor
                 g["quantidade"] += qtd
-            if "setor" in i:
+            if "setor" in i or "area" in i:
                 tem_setor = True
-                nome = str(i.get("setor") or "").strip() or "Sem setor"
+                # Loja com cozinha manda `area` (Cozinha, Adega): o que não vai para a cozinha ganha nome em vez de "Sem setor".
+                nome = str(i.get("area") or i.get("setor") or "").strip()[:40] or "Sem setor"
                 s = setores.setdefault(nome, {"nome": nome, "valor_cent": 0, "quantidade": 0.0})
                 s["valor_cent"] += valor
                 s["quantidade"] += qtd

@@ -60,6 +60,7 @@ class Edicao:
     fixas: dict = field(default_factory=dict)          # configuração -> valor que nunca muda nesta edição
     ocultas: frozenset = frozenset()                   # configurações que não aparecem em Configurações
     menu_oculto: frozenset = frozenset()               # botões do menu principal que não aparecem
+    menu_se_ligado: dict = field(default_factory=dict)  # botão -> módulo: o botão só aparece com o módulo ligado
     sufixo_titulo: str = ""            # complemento do título da janela principal
     titulo_entrada: str = "Entrada"    # título da tela de entrada (depois do nome)
     aviso_entrada: str = ""            # faixa de aviso na tela de entrada (vazio: sem aviso)
@@ -91,7 +92,8 @@ EDICOES = {
         "WILL-ADEGA", perfil="adega",
         fixas={"usar_garotas": "N", "usar_portaria": "N", "usar_rodizio": "N", "usar_prepago": "N", "usar_quartos": "N"},
         ocultas=(CHAVES_CASA_NOTURNA - CHAVES_MESAS) | CHAVES_HOTEL,
-        menu_oculto=frozenset({"cozinha", "quartos", "hotel"}),
+        # A tela da cozinha só aparece na adega que serve lanche e porção: com o módulo Cozinha/Bar ligado.
+        menu_oculto=frozenset({"quartos", "hotel"}), menu_se_ligado={"cozinha": "util_cozinha"},
         recebimento_direto=True,
         executavel="WillAdega", script_instalador="WillAdega.iss"),
     "willvariedades": Edicao(

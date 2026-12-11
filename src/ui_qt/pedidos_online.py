@@ -177,6 +177,8 @@ def atender(janela, vigia: VigiaPedidosOnline) -> None:
                 janela._enviar_remoto(r["item_ids"])
             janela.avisar(f"{marca(pedido['numero'], pedido.get('canal') or '')} lançado na mesa {pedido['mesa']}.")
             return
+        if not r.get("ja_existia"):
+            janela._enviar_remoto(None, r["venda_id"])      # lanche ou porção do pedido: a cozinha recebe o papel dela
         emitido, _ = janela._executar(janela.ctx.entregas.emitir_pedido, r["venda_id"])
         if emitido:
             janela._documento_operacao(

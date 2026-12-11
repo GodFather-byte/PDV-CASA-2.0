@@ -93,6 +93,40 @@ class TestePedidoOnlineNoCaixa(BaseCaixaQt):
         principal._fechamento_autorizado = True
         principal.close()
 
+    def test_pedido_com_lanche_manda_o_papel_para_a_cozinha_ao_aceitar_e_uma_vez_so(self):
+        from src.controllers.cadastro_controller import CadastroController
+        from src.controllers.impressao_controller import ImpressaoController
+        cad = CadastroController(self.banco)
+        grupo = cad.salvar("grupos", {"nome": "LANCHES"})
+        sub = cad.salvar("subgrupos", {"nome": "HAMBURGUER", "grupo_id": grupo, "impressora_remota": "S"})
+        burger = self.novo_produto("X-BURGER", 2500, codigo="102")
+        self.banco.executar("UPDATE produtos SET subgrupo_id = ? WHERE id = ?", (sub, burger))
+        self.na_nuvem[0].update(observacao="sem cebola", total_cent=3400, itens=[
+            {"codigo": "101", "nome": "SKOL", "qtd": 2}, {"codigo": "102", "nome": "X-BURGER", "qtd": 1}])
+        with mock.patch.object(ImpressaoController, "enviar_remoto", autospec=True) as cozinha:
+            self.j.vigia_pedidos.buscar(sincrono=True)
+            self.j.dialogos.escolhas = [31, "aceitar"]
+            self.j.btn_pedidos_online.click()
+            papel, = [" ".join(chamada.args[1].split()) for chamada in cozinha.call_args_list]   # o recado quebra a linha
+            for trecho in ("PEDIDO - HAMBURGUER", "Entrega pedido", "1 x X-BURGER", "Pedido online #5", "sem cebola"):
+                self.assertIn(trecho, papel)
+            self.assertNotIn("SKOL", papel)                                  # o que é da adega não sobe para a cozinha
+            # O aviso à nuvem falhou e o pedido voltou para a lista: aceitar de novo não imprime outro papel na cozinha.
+            self.j.vigia_pedidos.buscar(sincrono=True)
+            self.j.dialogos.escolhas = [31, "aceitar"]
+            self.j.btn_pedidos_online.click()
+            self.assertEqual(cozinha.call_count, 1)
+        self.assertEqual(self.banco.valor("SELECT COUNT(*) FROM vendas WHERE modalidade = 'entrega'"), 1)
+
+    def test_pedido_so_de_bebida_nao_manda_nada_para_a_cozinha(self):
+        from src.controllers.impressao_controller import ImpressaoController
+        with mock.patch.object(ImpressaoController, "enviar_remoto", autospec=True) as cozinha:
+            self.j.vigia_pedidos.buscar(sincrono=True)
+            self.j.dialogos.escolhas = [31, "aceitar"]
+            self.j.btn_pedidos_online.click()
+        cozinha.assert_not_called()
+        self.assertEqual(self.banco.valor("SELECT COUNT(*) FROM vendas WHERE modalidade = 'entrega'"), 1)
+
     def test_some_fora_do_will_adega_ou_desligado(self):
         with mock.patch.dict(os.environ, {"PDV_EDICAO": "willpdv"}):
             self.j.vigia_pedidos.buscar(sincrono=True)

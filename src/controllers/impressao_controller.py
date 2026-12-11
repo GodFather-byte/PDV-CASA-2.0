@@ -215,6 +215,30 @@ class ImpressaoController:
         As observações dos itens (ao ponto, sem gelo...) só aparecem aqui, não no cupom do cliente."""
         w = self.largura()
         v = self.caixa.obter(venda_id)
+        return {sub: self._texto_pedido_remoto(v, sub, [(None, itens)], w)
+                for sub, itens in self._itens_remotos(venda_id, item_ids).items()}
+
+    def pedidos_remotos_da_venda(self, venda_id: int) -> list[tuple[dict | None, str, str]]:
+        """A venda inteira para a cozinha/bar, um papel por impressora: (setor de impressão ou None, nome, texto).
+        Subgrupos que saem na mesma impressora vão juntos, cada um com o seu título, para o pedido já pago (ou o pedido
+        online aceito) não virar vários papéis soltos. Com um subgrupo só, o papel é o de sempre."""
+        w = self.largura()
+        v = self.caixa.obter(venda_id)
+        destinos: dict = {}
+        for sub, itens in self._itens_remotos(venda_id, None).items():
+            setor = self.setor_do_subgrupo(sub)
+            destinos.setdefault(setor["id"] if setor else None, (setor, []))[1].append((sub, itens))
+        saida = []
+        for setor, blocos in destinos.values():
+            if len(blocos) == 1:
+                titulo, partes = blocos[0][0], [(None, blocos[0][1])]
+            else:
+                titulo, partes = ((setor or {}).get("nome") or "").strip() or "COZINHA/BAR", blocos
+            saida.append((setor, f"pedido_{titulo}".replace("/", "_"), self._texto_pedido_remoto(v, titulo, partes, w)))
+        return saida
+
+    def _itens_remotos(self, venda_id: int, item_ids: list[int] | None) -> dict[str, list[dict]]:
+        """Os itens da venda que vão para a cozinha/bar, por subgrupo."""
         sql = """SELECT i.id, i.quantidade, i.observacao, i.opcoes_json, pr.nome, s.nome AS subgrupo FROM itens_venda i
                  JOIN produtos_historico pr ON pr.id = i.produto_id JOIN subgrupos s ON s.id = pr.subgrupo_id
                  WHERE i.venda_id = ? AND i.cancelado = 0 AND s.impressora_remota = 1"""
@@ -224,21 +248,42 @@ class ImpressaoController:
             params += item_ids
         porsub: dict = {}
         for r in self.banco.todos(sql + " ORDER BY s.nome, i.id", params):
-            porsub.setdefault(r["subgrupo"], []).append(r)
-        saida = {}
-        for sub, itens in porsub.items():
-            linhas = [f"PEDIDO - {sub}".center(w), _lr(self._origem(v), fmt.fmt_hora(fmt.agora())[:5], w), "-" * w]
+            r = dict(r)
+            iguais = porsub.setdefault(r["subgrupo"], [])
+            # Pedido inteiro de uma vez (balcão pago): lanches iguais, com as mesmas escolhas e observação, viram uma
+            # linha só com a quantidade somada. O balcão não agrupa item de cozinha ao lançar, então viriam repetidos.
+            gemeo = next((x for x in iguais if (x["nome"], x["opcoes_json"] or "[]", x["observacao"] or "")
+                          == (r["nome"], r["opcoes_json"] or "[]", r["observacao"] or "")), None) if not item_ids else None
+            if gemeo is not None:
+                gemeo["quantidade"] += r["quantidade"]
+            else:
+                iguais.append(r)
+        return porsub
+
+    def _texto_pedido_remoto(self, v: dict, titulo: str, partes: list[tuple[str | None, list[dict]]], w: int) -> str:
+        """Um papel da cozinha/bar: o título, de onde veio o pedido e os itens. Em `partes`, cada (subtítulo, itens);
+        o subtítulo (o subgrupo) só aparece quando o papel junta mais de um."""
+        import json
+        import textwrap
+        origem = self._origem(v)
+        if v["modalidade"] == "balcao" and v["status"] == "fechada" and v.get("cupom"):
+            origem = f"Balcão - cupom {v['cupom']} (pago)"          # a cozinha chama pelo número do cupom do cliente
+        linhas = [f"PEDIDO - {titulo}".center(w)[:w], _lr(origem, fmt.fmt_hora(fmt.agora())[:5], w), "-" * w]
+        for subtitulo, itens in partes:
+            if subtitulo:
+                linhas.append(f"{subtitulo}:"[:w])
             for r in itens:
-                linhas.append(f"{Q(r['quantidade'], 0) if r['quantidade'] == int(r['quantidade']) else Q(r['quantidade'])} x {r['nome']}"[:w])
-                import json
-                import textwrap
+                quantidade = Q(r["quantidade"], 0) if r["quantidade"] == int(r["quantidade"]) else Q(r["quantidade"])
+                linhas.append(f"{quantidade} x {r['nome']}"[:w])
                 for opcao in json.loads(r["opcoes_json"] or "[]"):
                     preco = f" ({fmt.fmt_brl(opcao['preco_cent'])})" if opcao.get("preco_cent") else ""   # escolha grátis: só o nome
                     linhas.extend(textwrap.wrap(f" + {opcao['nome']}{preco}", w))
                 if r["observacao"]:
                     linhas.append(f"   >> {r['observacao']}"[:w])
-            saida[sub] = "\n".join(linhas)
-        return saida
+        if v["modalidade"] == "entrega" and (v.get("mensagem") or "").strip():
+            linhas.append("-" * w)           # retira na loja, pagamento e a observação que o cliente escreveu no pedido
+            linhas.extend(textwrap.wrap(v["mensagem"].strip(), w))
+        return "\n".join(linhas)
 
     def setor_do_subgrupo(self, nome_subgrupo: str) -> dict | None:
         """O setor de impressão (Configurações > Módulos > Cozinha/Bar) do subgrupo, se tiver um cadastrado."""
@@ -299,6 +344,9 @@ class ImpressaoController:
 
         # 3) Vendas.
         linhas += ["", faixa("VENDAS", w), _lr("Produtos", M(resumo["venda"]), w)]
+        for setor in resumo.get("setores") or []:          # cozinha x adega: quanto de cada um compõe "Produtos"
+            quantos = Q(setor["quantidade"], 0) if setor["quantidade"] == int(setor["quantidade"]) else Q(setor["quantidade"])
+            linhas.append(_lr(f"  {setor['nome']} ({quantos} itens)"[:w - 12], M(setor["valor"]), w))
         liga = {"desconto": "usar_desconto", "venda_caderneta": "usar_caderneta", "pagtos_caderneta": "usar_caderneta"}
         for rotulo, chave in (("Desconto (-)", "desconto"), ("Serviço (+)", "servico"), ("Taxa de entrega / compl. consumação (+)", "taxa"),
                               ("Taxa do crédito (+)", "acrescimo"),

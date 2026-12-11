@@ -151,18 +151,28 @@ def _coletar_vendas(banco, limite: int | None, uuids: list[str] | None) -> list[
            WHERE v.status IN ('fechada','cancelada') AND v.sincronizado = 0""" + filtro + " ORDER BY v.id LIMIT ?",
         (*(() if uuids is None else uuids), limite))
     saida = []
+    from src.core import setor_venda
+    com_cozinha, principal = setor_venda.tem_cozinha(banco), setor_venda.nome_principal(banco)
     for v in vendas:
         v = dict(v)
         itens = [dict(i) for i in banco.todos(
             """SELECT p.nome, p.codigo, u.abreviatura AS unidade, i.quantidade, i.preco_unit_cent, i.preco_base_cent,
                       i.total_cent, i.temperatura, i.cancelado, i.observacao, i.comissao_cent,
-                      gr.nome AS grupo, COALESCE(st.nome, '') AS setor, p.custo_cent AS custo_unit_cent,
+                      gr.nome AS grupo, COALESCE(st.nome, '') AS setor, s.impressora_remota AS _remota,
+                      p.custo_cent AS custo_unit_cent,
                       c.custo_cent AS custo_linha_cent
                FROM itens_venda i JOIN produtos_historico p ON p.id = i.produto_id
                LEFT JOIN itens_venda_custos c ON c.item_id = i.id
                JOIN unidades u ON u.id = p.unidade_id JOIN subgrupos s ON s.id = p.subgrupo_id
                JOIN grupos gr ON gr.id = s.grupo_id LEFT JOIN setores_impressao st ON st.id = s.setor_impressao_id
                WHERE i.venda_id = ? ORDER BY i.id""", (v["id"],))]
+        for i in itens:
+            # `area`: cozinha (lanches, porções) ou o setor principal (a adega), para o relatório da nuvem separar. Só
+            # sobe em loja que tem cozinha; sem isso os relatórios ficam como eram.
+            remota = i.pop("_remota")
+            if com_cozinha:
+                i["area"] = (i["setor"].strip() or setor_venda.COZINHA) if remota else principal
+                i["cozinha"] = bool(remota)
         pagamentos = [dict(p) for p in banco.todos(
             """SELECT t.tipo, p.valor_cent, p.troco_cent FROM pagamentos_venda p
                JOIN tipos_pagamento t ON t.id = p.tipo_pagamento_id WHERE p.venda_id = ? ORDER BY p.id""", (v["id"],))]

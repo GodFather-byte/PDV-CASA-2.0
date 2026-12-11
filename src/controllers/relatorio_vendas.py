@@ -228,6 +228,36 @@ class RelatoriosVendas:
         rel.criterios.append("Vendas brutas; quantidades devolvidas não reescrevem as vendas originais.")
         return rel
 
+    def vendas_por_setor(self, f: dict) -> Relatorio:
+        """Cozinha (o que sai na impressora remota: lanches, porções) x setor principal (a adega), produto a produto."""
+        from src.core import setor_venda
+        onde, p = self._onde_vendas(f)
+        principal = setor_venda.nome_principal(self.banco)
+        rel = Relatorio("Venda por setor", [Coluna("Setor / Produto", 36), Coluna("Quant", 10, "d"),
+                                            Coluna("Total", 12, "d"), Coluna("%", 8, "d")], criterios=self.criterios(f))
+        linhas = self.banco.todos(
+            f"""SELECT {setor_venda.SQL_SETOR} AS setor, MAX({setor_venda.SQL_COZINHA}) AS cozinha, pr.nome AS produto,
+                       SUM(i.quantidade) AS qt, SUM(i.total_cent) AS tot
+                FROM itens_venda i JOIN vendas v ON v.id = i.venda_id JOIN produtos_historico pr ON pr.id = i.produto_id
+                JOIN subgrupos s ON s.id = pr.subgrupo_id
+                LEFT JOIN setores_impressao st ON st.id = s.setor_impressao_id
+                WHERE i.cancelado = 0 AND {onde} GROUP BY 1, pr.id ORDER BY 2 DESC, 1, pr.nome""", [principal, *p])
+        geral = sum(r["tot"] for r in linhas)
+        setores: dict = {}
+        for r in linhas:
+            setores.setdefault(r["setor"], []).append(r)
+        for setor, itens in setores.items():
+            rel.add(setor, "", "", "", estilo="secao")
+            for r in itens:
+                rel.add("  " + r["produto"], Q(r["qt"]), M(r["tot"]), "")
+            soma = sum(r["tot"] for r in itens)
+            rel.add(f"Total {setor}", Q(sum(r["qt"] for r in itens)), M(soma),
+                    Q(soma * 100 / geral, 2) if geral else "0,00", estilo="subtotal")
+        rel.add("TOTAL DE VENDAS", "", M(geral), "100,00" if geral else "0,00", estilo="total")
+        rel.criterios.append(f"Cozinha: o que sai na impressora da cozinha/bar. O resto é {principal}.")
+        rel.criterios.append("Valor dos produtos, antes de desconto, serviço e taxa de entrega.")
+        return rel
+
     def mais_vendidos(self, f: dict) -> Relatorio:
         """Produtos mais vendidos no período, opcionalmente recortados por grupo/categoria."""
         onde, p = self._onde_vendas(f)

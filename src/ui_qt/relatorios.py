@@ -90,6 +90,7 @@ class Spec:
 # Catálogo dos relatórios por módulo.
 SPECS = {
     "vendas_grupo": Spec("Venda por grupo", "rel_vendas_grupo", "vendas_por_grupo", VENDAS_CATEGORIA, mais=VENDAS_MAIS),
+    "vendas_setor": Spec("Venda por setor (cozinha e adega)", "rel_vendas_grupo", "vendas_por_setor", VENDAS, mais=VENDAS_MAIS),
     "mais_vendidos": Spec("Produtos mais vendidos", "rel_vendas_grupo", "mais_vendidos", VENDAS_CATEGORIA, mais=VENDAS_MAIS),
     "informativo": Spec("Informativo de vendas por dia", "rel_informativos", "informativo_dias", PERIODO + ("operador_id",), "mes"),
     "horas": Spec("Vendas por hora", "rel_informativos", "vendas_por_hora", PERIODO + ("hora_ini", "hora_fim"), "mes"),

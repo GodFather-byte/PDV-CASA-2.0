@@ -1,5 +1,5 @@
 /* Guarda só a página. O cardápio em si (/v1/cardapio) vai sempre à rede: o preço muda no happy hour. */
-const VERSAO = "cardapio-v4";
+const VERSAO = "cardapio-v5";
 const ARQUIVOS = ["./","./index.html","./app.js","./estilo.css","./manifest.webmanifest","./icone.svg"];
 
 self.addEventListener("install", (evento) => {

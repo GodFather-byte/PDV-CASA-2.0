@@ -230,6 +230,19 @@ if BaseQt is not None:
             self.assertTrue(janela.botoes["caixa"].isVisible())
             self.assertFalse(janela.faixa_noite.isVisible())                 # sem mesas: sem a "noite ao vivo"
 
+        def test_adega_que_liga_a_cozinha_ganha_o_botao_dela_no_menu(self):
+            with patch.dict(os.environ, ADEGA):
+                edicao.preparar(self.banco)
+                self.banco.cfg_set("usar_cozinha_bar", "S")                  # adega que serve lanche e porção
+                janela = self.principal()
+                janela.show()
+                janela.filtrar_modulos("")
+                self.assertTrue(janela.botoes["cozinha"].isVisible())
+                self.assertTrue(janela.botoes["cozinha"].isEnabled())
+                self.banco.cfg_set("usar_cozinha_bar", "N")
+                janela.filtrar_modulos("")
+                self.assertFalse(janela.botoes["cozinha"].isVisible())
+
         def test_entrada_da_adega_com_a_marca_will_adega_e_sem_aviso_de_piloto(self):
             from PySide6.QtWidgets import QLabel
             with patch.dict(os.environ, ADEGA):

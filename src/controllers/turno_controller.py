@@ -362,6 +362,9 @@ class TurnoController:
         r["esperado"] = t["valor_inicial_cent"] + na_gaveta + entradas - saidas
         r["fora_da_gaveta"] = total_recebido - na_gaveta
         r["maquininha"] = self.maquininha(turno_id)
+        # O valor dos produtos separado em cozinha (lanches, porções) e setor principal (a adega). Vazio sem cozinha.
+        from src.core import setor_venda
+        r["setores"] = setor_venda.vendas(b, "v.turno_id = ? AND v.status = 'fechada'", (turno_id,))
         from src.controllers.devolucoes_controller import DevolucoesController
         r["devolucoes"] = DevolucoesController(b).resumo_turno(turno_id)
         r.update(conferencia_turno.conferencia(b, t))      # posições abertas, cancelamentos e transferências do turno
