@@ -41,6 +41,8 @@ class PreparoController:
                  WHERE i.cancelado = 0 AND s.impressora_remota = 1
                    AND i.status_preparo IN ({})""".format(",".join("?" * len(status)))
         params: list = list(status)
+        if self.banco.cfg_bool("cozinha_ao_pagar", False):
+            sql += " AND (v.modalidade <> 'balcao' OR v.status = 'fechada')"     # balcão ainda não pago não vai para a cozinha
         if setor_id is not None:
             sql += " AND s.setor_impressao_id = ?"
             params.append(setor_id)

@@ -1,3 +1,39 @@
+# Handoff de 10/12/2026 (noite): adega com cozinha (versão 1.14.56; branch `adega-com-cozinha`)
+
+Pedido do dono: a adega vai vender lanche e porção. Quem paga no caixa de baixo faz subir o papel do lanche na
+impressora de cima; o fechamento e os relatórios separam o valor dos lanches do valor da adega; e o cardápio digital
+da adega junta os dois.
+
+- **Regra única** (`src/core/setor_venda.py`): item é da cozinha quando o subgrupo tem "Imprimir em outra impressora"
+  (`subgrupos.impressora_remota`); o nome é o do setor de impressão ou "Cozinha". O resto é o setor principal
+  ("Adega" no Will Adega, "Bar" na boate, ou `setor_principal_nome`). Loja sem subgrupo marcado não muda em nada.
+- **Pedido depois de pago**: configuração `cozinha_ao_pagar` (de fábrica N). Ligada, o balcão não manda nada ao
+  lançar; ao fechar a venda sai um papel por impressora (`ImpressaoController.pedidos_remotos_da_venda`: cabeçalho
+  `Balcão - cupom N (pago)`, lanches iguais somados, subgrupos da mesma impressora juntos). Mesa, comanda, fiado e
+  entrega continuam saindo ao lançar. O painel da cozinha (`PreparoController.fila`) segue a mesma regra.
+- **Pedido online aceito como entrega** agora manda o papel para a cozinha (antes só a mesa mandava), uma vez só, com
+  o recado do pedido no fim. Vale para todas as edições que aceitam pedido online.
+- **Fechamento**: `resumo["setores"]`; a folha mostra os setores embaixo de "Produtos" e agrupa PRODUTOS VENDIDOS por
+  setor (`conferencia_turno.py`); a tela do fechamento mostra embaixo de "Venda (+)". Restaurante que já imprime na
+  cozinha passa a ver essas linhas também.
+- **Relatório novo**: Vendas > "Venda por setor (cozinha e adega)" (`RelatoriosVendas.vendas_por_setor`).
+- **Nuvem**: o caixa manda `area` e `cozinha` em cada item vendido e `cozinha` no produto do cardápio.
+  `backend/setores.py` soma por setor; o PDF do período, o e-mail diário, o resumo da IA e o bloco "Por setor" do
+  painel do dono usam. Cardápio: `areas` em `GET /v1/cardapio` e as abas Tudo / Lanches e porções / Adega na página
+  (só Will Adega e só quando há os dois tipos; `sw.js` foi para `cardapio-v5`).
+- Will Adega: o botão **Cozinha / Bar** do menu aparece só com o módulo ligado (`Edicao.menu_se_ligado`).
+- **Ordem de publicação**: a nuvem sobe antes do caixa (senão o primeiro envio do cardápio perde a marca da cozinha
+  e só reenvia quando o catálogo mudar).
+- Não testado: impressora de verdade em outro andar (rede/Wi-Fi). O envio usa a impressora remota e a fila que já
+  existiam; o que é novo é o momento do envio.
+- Guia: `docs/ADEGA_COM_COZINHA.md`. Testes: `tests/test_cozinha_adega.py`, `tests/test_qt_cozinha_adega.py`,
+  `tests/test_setores_nuvem.py` (no portão do deploy) e dois casos novos em `tests/test_qt_pedido_online.py`.
+
+## Pendências (ideias conversadas, nada combinado)
+
+- Observação por item no pedido online (hoje o cliente escreve uma observação geral, que vai no papel da cozinha).
+- Ligar isso numa loja da E&A depende de o dono dizer qual loja e como a impressora de cima está ligada.
+
 # Handoff de 10/12/2026 (manhã): copiloto monta composição, perguntas, doses e combos (só nuvem; branch `copiloto-faz-tudo`)
 
 Pedido do dono: a IA do caixa fazer por conversa tudo o que a tela de composição faz.

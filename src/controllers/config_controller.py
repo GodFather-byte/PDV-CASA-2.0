@@ -190,6 +190,10 @@ CAMPOS_CONFIG = [
     ("usar_contas", "Contas a pagar/receber, plano de contas e relatórios financeiros", "sn", "Módulos"),
     ("usar_cozinha_bar", "Cozinha/Bar: imprimir por setor (impressoras nomeadas) e acompanhar o preparo dos itens "
      "(pendente/em preparo/entregue)", "sn", "Módulos"),
+    ("cozinha_ao_pagar", "Cozinha/bar: no balcão, mandar o pedido para a impressora da cozinha só depois de pago "
+     "(mesa e comanda continuam saindo ao lançar)", "sn", "Módulos"),
+    ("setor_principal_nome", "Nome do setor principal no fechamento e nos relatórios: o que não vai para a cozinha "
+     "(em branco: Adega, Bar ou Loja, conforme o programa)", "texto", "Módulos"),
     ("usar_rodizio", "Rodízio: cobrança fixa por pessoa nas mesas/comandas marcadas (produtos do rodízio não "
      "entram na conta por item; cada mesa decide se é rodízio)", "sn", "Módulos"),
     ("valor_rodizio_pessoa", "Valor do rodízio por pessoa (R$)", "texto", "Módulos"),

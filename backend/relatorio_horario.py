@@ -339,6 +339,8 @@ def montar(db: Session, chave_loja: str, inicio: datetime, fim: datetime, agora:
     formas = _formas(fechadas)
     recebido = sum(f["valor"] for f in formas)
     varios_dias = inicio.date() != fim.date()
+    from backend.setores import por_setor
+    setores = por_setor(fechadas)
 
     def hora_da(v: dict, com_dia: bool = varios_dias) -> str:
         momento = str(v.get("fechada_em") or "")
@@ -435,6 +437,14 @@ def montar(db: Session, chave_loja: str, inicio: datetime, fim: datetime, agora:
         frase(comparacao)
     if not fechadas:
         add("Nenhuma venda fechada neste horário está na nuvem.", "negrito")
+    if setores:                    # cozinha (lanches, porções) x setor principal (a adega)
+        total_setores = sum(s["valor_cent"] for s in setores)
+        add()
+        add(f"{'Por setor (valor dos produtos)':<40}{'Itens':>12}{'Valor':>18}{'Parte':>10}", "cabecalho")
+        for s in setores:
+            parte = f"{s['valor_cent'] * 100 / total_setores:.0f}%" if total_setores else "-"
+            add(f"{s['nome']:<40}{_qtd(s['quantidade']):>12}{_dinheiro(s['valor_cent']):>18}{parte:>10}")
+        add("Antes de desconto, serviço e taxa de entrega. Cozinha é o que sai na impressora da cozinha.", "cinza")
     add()
 
     add("2. FORMAS DE PAGAMENTO", "secao")
@@ -616,6 +626,9 @@ def montar(db: Session, chave_loja: str, inicio: datetime, fim: datetime, agora:
         corpo.append("Nenhuma venda fechada neste horário está na nuvem.")
     if comparacao:
         corpo.append(comparacao)
+    if setores:
+        corpo += ["", "POR SETOR (valor dos produtos)"]
+        corpo += [f"- {s['nome']}: {_dinheiro(s['valor_cent'])} em {_qtd(s['quantidade'])} item(ns)" for s in setores]
     if formas:
         corpo += ["", "COMO FOI PAGO"]
         corpo += [f"- {f['tipo']}: {_dinheiro(f['valor'])} em {f['vezes']} pagamento(s)"

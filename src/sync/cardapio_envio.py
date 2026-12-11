@@ -101,7 +101,7 @@ def coletar(banco) -> dict:
                       p.preco_gelada_cent, p.promo_gelada_cent, p.sem_gelada_cent, p.hora_gelada_cent,
                       p.aceita_decimal, p.casco_produto_id, p.controla_estoque, p.qt_atual,
                       p.bandeira2, p.preco_bandeira2_cent, p.preco_gelada_bandeira2_cent,
-                      g.nome AS grupo, s.nome AS subgrupo, s.figura AS foto,
+                      g.nome AS grupo, s.nome AS subgrupo, s.figura AS foto, s.impressora_remota AS cozinha,
                       f.origem AS foto_origem, f.miniatura AS foto_miniatura
                FROM produtos p
                JOIN subgrupos s ON s.id = p.subgrupo_id
@@ -128,6 +128,8 @@ def coletar(banco) -> dict:
             "fracionado": bool(r["aceita_decimal"]),
             "retornavel": bool(r["casco_produto_id"]),
         }
+        if r["cozinha"]:
+            item["cozinha"] = True                      # lanche ou porção: o cardápio separa do que é da adega
         _aplicar_bandeira2(item, dict(r), bandeira)
         if r["controla_estoque"] and float(r["qt_atual"] or 0) <= 0:
             item["esgotado"] = True                     # só o sim/não: a quantidade não sai do caixa

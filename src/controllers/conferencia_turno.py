@@ -96,12 +96,26 @@ def _cupons_cancelados(banco, turno_id: int) -> list[dict]:
 
 
 def _produtos_vendidos(banco, turno_id: int) -> list[dict]:
-    """O que saiu no turno: cada produto das vendas fechadas nele (itens não cancelados), do maior total ao menor."""
-    return [dict(r) for r in banco.todos(
-        """SELECT p.nome AS produto, SUM(i.quantidade) AS quantidade, SUM(i.total_cent) AS total_cent
-           FROM itens_venda i JOIN vendas v ON v.id = i.venda_id JOIN produtos_historico p ON p.id = i.produto_id
-           WHERE v.turno_id = ? AND v.status = 'fechada' AND i.cancelado = 0
-           GROUP BY p.id ORDER BY total_cent DESC, p.nome""", (turno_id,))]
+    """O que saiu no turno: cada produto das vendas fechadas nele (itens não cancelados), do maior total ao menor.
+    Na loja com cozinha cada produto leva o `setor` dele (Cozinha, Adega...) e a lista vem com a cozinha primeiro."""
+    from src.core import setor_venda
+    if not setor_venda.tem_cozinha(banco):
+        return [dict(r) for r in banco.todos(
+            """SELECT p.nome AS produto, SUM(i.quantidade) AS quantidade, SUM(i.total_cent) AS total_cent
+               FROM itens_venda i JOIN vendas v ON v.id = i.venda_id JOIN produtos_historico p ON p.id = i.produto_id
+               WHERE v.turno_id = ? AND v.status = 'fechada' AND i.cancelado = 0
+               GROUP BY p.id ORDER BY total_cent DESC, p.nome""", (turno_id,))]
+    linhas = [dict(r) for r in banco.todos(
+        f"""SELECT p.nome AS produto, SUM(i.quantidade) AS quantidade, SUM(i.total_cent) AS total_cent,
+                   {setor_venda.SQL_SETOR} AS setor, {setor_venda.SQL_COZINHA} AS cozinha
+            FROM itens_venda i JOIN vendas v ON v.id = i.venda_id JOIN produtos_historico p ON p.id = i.produto_id
+            JOIN subgrupos s ON s.id = p.subgrupo_id LEFT JOIN setores_impressao st ON st.id = s.setor_impressao_id
+            WHERE v.turno_id = ? AND v.status = 'fechada' AND i.cancelado = 0
+            GROUP BY p.id ORDER BY cozinha DESC, setor, total_cent DESC, p.nome""",
+        (setor_venda.nome_principal(banco), turno_id))]
+    for linha in linhas:
+        linha.pop("cozinha")
+    return linhas
 
 
 _TIPO_VENDA = {("balcao", 0): "Balcão", ("mesa", 1): "Comandas", ("mesa", 0): "Mesas", ("caderneta", 0): "Caderneta",
@@ -255,9 +269,19 @@ def linhas_fita(res: dict, w: int = 40) -> list[str]:
                         lambda t: [_lr(f"  {t['tipo']} ({t['cupons']} cupons)", M(t["total_cent"]), w)], w)
     if res.get("produtos_vendidos"):
         produtos = res["produtos_vendidos"]
-        saida += _secao("PRODUTOS VENDIDOS", produtos,
-                        lambda p: [_lr(f"  {_qtd(p['quantidade'])}x {p['produto']}", M(p["total_cent"]), w)], w,
-                        limite=LIMITE_PRODUTOS)
+        nomes_dos_setores = list(dict.fromkeys(p.get("setor") for p in produtos))
+        if len(nomes_dos_setores) > 1:       # loja com cozinha: os produtos de cada setor juntos, com o total do setor
+            saida += ["", faixa(f"PRODUTOS VENDIDOS ({len(produtos)})", w)]
+            for nome in nomes_dos_setores:
+                do_setor = [p for p in produtos if p.get("setor") == nome]
+                saida.append(f"{nome or 'Outros'}:"[:w])
+                saida += [_lr(f"  {_qtd(p['quantidade'])}x {p['produto']}", M(p["total_cent"]), w)
+                          for p in do_setor[:LIMITE_PRODUTOS]]
+                saida.append(_lr(f"  Total {nome or 'Outros'}", M(sum(p["total_cent"] for p in do_setor)), w))
+        else:
+            saida += _secao("PRODUTOS VENDIDOS", produtos,
+                            lambda p: [_lr(f"  {_qtd(p['quantidade'])}x {p['produto']}", M(p["total_cent"]), w)], w,
+                            limite=LIMITE_PRODUTOS)
         saida.append(_lr("  Total dos produtos", M(sum(p["total_cent"] for p in produtos)), w))
     abertas = res.get("posicoes_abertas") or []
     if abertas:

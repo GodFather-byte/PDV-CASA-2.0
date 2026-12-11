@@ -135,7 +135,20 @@ def produto_limpo(item: dict) -> dict | None:
         limpo["retornavel"] = True
     if item.get("esgotado") is True:
         limpo["esgotado"] = True
+    if item.get("cozinha") is True:
+        limpo["cozinha"] = True                 # lanche ou porção: o cardápio separa do que é da adega
     return limpo
+
+
+def areas(grupos: list[dict], edicao: str) -> list[dict]:
+    """As abas do cardápio da adega que também vende comida: "Lanches e porções" e "Adega". Lista vazia quando o
+    cardápio só tem um dos dois (ou em outra edição): aí não há o que separar e a página fica como era."""
+    if edicao != "willadega":
+        return []
+    produtos = [p for g in grupos for s in g["subgrupos"] for p in s["produtos"]]
+    if not any(p.get("cozinha") for p in produtos) or all(p.get("cozinha") for p in produtos):
+        return []
+    return [{"chave": "cozinha", "nome": "Lanches e porções"}, {"chave": "principal", "nome": "Adega"}]
 
 
 def _ler_produtos(bruto: str) -> list[dict]:
@@ -182,6 +195,8 @@ def agrupar(produtos: list[dict], quando: datetime | None = None) -> list[dict]:
             publico["retornavel"] = True
         if item.get("esgotado"):
             publico["esgotado"] = True
+        if item.get("cozinha"):
+            publico["cozinha"] = True
         bloco["produtos"].append(publico)
     return grupos
 
@@ -238,13 +253,15 @@ def instalar(app: FastAPI, Loja, autenticar) -> APIRouter:
             raise HTTPException(status_code=404, detail="O cardápio ainda não foi publicado.")
         numero = _mesa(mesa)
         from backend import pedido_online
+        grupos = agrupar(_ler_produtos(linha.produtos), agora_local())
         return {
             "pedido": pedido_online.config_publica(db, cadastro),
             "loja": {"chave": cadastro.chave_loja, "nome": linha.nome or cadastro.nome},
             "logo": linha.logo or "",
             "mesa": numero,
             "atualizado_em": linha.atualizado_em,
-            "grupos": agrupar(_ler_produtos(linha.produtos), agora_local()),
+            "grupos": grupos,
+            "areas": areas(grupos, pedido_online._edicao_cadastrada(cadastro)),
         }
 
     def _catalogo(db: Session, cadastro) -> tuple[str, dict[str, dict]]:

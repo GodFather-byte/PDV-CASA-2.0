@@ -1427,7 +1427,8 @@ class JanelaCaixa(QMainWindow):
         if texto:
             ok, _ = self._executar(self.ctx.caixa.definir_observacao, item_id, texto)
             if ok:
-                self._enviar_remoto([item_id])
+                if not self._cozinha_espera_pagar():
+                    self._enviar_remoto([item_id])
                 self.recarregar()
 
     def desconto(self) -> None:
@@ -2573,13 +2574,26 @@ class JanelaCaixa(QMainWindow):
         except BaseException:
             self.venda_id = anterior
             raise
-        self._enviar_remoto([item_id])
+        if not self._cozinha_espera_pagar():
+            self._enviar_remoto([item_id])
         return item_id
 
-    def _enviar_remoto(self, item_ids: list[int]) -> None:
-        """Manda os itens para a cozinha/bar. Falha da impressora remota não bloqueia a venda."""
+    def _cozinha_espera_pagar(self) -> bool:
+        """Balcão que cobra antes de preparar (`cozinha_ao_pagar`): o pedido só vai para a cozinha quando a venda fecha,
+        num papel só com tudo o que é dela. Mesa e comanda continuam saindo ao lançar, porque pagam no fim."""
+        if not self.ctx.banco.cfg_bool("cozinha_ao_pagar", False) or self.venda_id is None:
+            return False
+        return self.ctx.banco.valor("SELECT modalidade FROM vendas WHERE id = ?", (self.venda_id,)) == "balcao"
+
+    def _enviar_remoto(self, item_ids: list[int] | None, venda_id: int | None = None) -> None:
+        """Manda os itens para a cozinha/bar (`item_ids` None = todos os da venda). Falha da impressora remota não
+        bloqueia a venda."""
         try:
-            for sub, texto in self.ctx.impressao.pedido_remoto(self.venda_id, item_ids).items():
+            if item_ids is None:             # a venda inteira: um papel por impressora, com tudo o que é dela
+                for setor, nome, texto in self.ctx.impressao.pedidos_remotos_da_venda(venda_id or self.venda_id):
+                    self.ctx.impressao.enviar_remoto(texto, nome, setor=setor)
+                return
+            for sub, texto in self.ctx.impressao.pedido_remoto(venda_id or self.venda_id, item_ids).items():
                 setor = self.ctx.impressao.setor_do_subgrupo(sub)
                 self.ctx.impressao.enviar_remoto(texto, f"pedido_{sub}", setor=setor)
         except ErroImpressao as e:
@@ -3468,6 +3482,13 @@ class JanelaCaixa(QMainWindow):
 
     def _pos_fechamento(self, venda: dict) -> None:
         """A venda já está gravada: falha de impressão só é avisada (o cupom é mostrado na tela, nunca se perde)."""
+        if venda.get("modalidade") == "balcao" and venda.get("status") == "fechada" \
+                and self.ctx.banco.cfg_bool("cozinha_ao_pagar", False):
+            try:
+                self._enviar_remoto(None, venda["id"])    # pago: agora a cozinha recebe o pedido, com o número do cupom
+            except Exception as e:  # noqa: BLE001 - a venda já está gravada: o cupom do cliente sai de qualquer jeito
+                self._registrar_falha(e)
+                self.avisar("O pedido não foi para a impressora da cozinha: avise a cozinha.", VERMELHO)
         try:
             saida = self.ctx.impressao.saida_da_venda(venda["id"])
         except Exception as e:  # noqa: BLE001 - a venda já está gravada

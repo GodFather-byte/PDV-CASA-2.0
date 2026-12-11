@@ -65,6 +65,11 @@ button { cursor: pointer; }
   width: 100%; min-height: 44px; border: 1px solid var(--borda); border-radius: 11px;
   padding: 0 1rem 0 2.9rem; font-size: 1rem; background: var(--cartao); color: var(--texto);
 }
+.areas { min-width: 0; display: flex; gap: .4rem; overflow-x: auto; overscroll-behavior-inline: contain; }
+.areas button { flex: 1 0 auto; min-height: 40px; padding: .3rem .85rem; white-space: nowrap; cursor: pointer; font: inherit; font-size: .93rem; font-weight: 650; color: var(--texto); background: var(--cartao); border: 1px solid var(--borda); border-radius: 11px; }
+.areas button[aria-pressed="true"] { color: var(--fundo); background: var(--verde); border-color: var(--verde); }
+.areas button:focus-visible { outline-offset: -3px; }
+@media (max-width: 359px) { .areas { gap: .3rem; } .areas button { padding: .3rem .4rem; font-size: .85rem; } }
 #categorias { min-width: 0; display: flex; gap: .5rem; overflow-x: auto; overscroll-behavior-inline: contain; }
 #categorias a { flex: none; display: inline-flex; align-items: center; color: var(--verde); font-weight: 650; border: 1px solid var(--borda); border-radius: 99px; padding: .35rem .85rem; text-decoration: none; font-size: .9rem; }
 #categorias a:hover, #categorias a:focus-visible { background: var(--tinta); }

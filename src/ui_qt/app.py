@@ -745,6 +745,8 @@ class JanelaPrincipal(QMainWindow):
             visivel = chave not in self.edicao.menu_oculto and (not busca or busca in normalizar(rotulo))
             if chave == "porteiro" and not usa_mesas:
                 visivel = False
+            if self.edicao.menu_se_ligado.get(chave) in desligados:
+                visivel = False                     # nesta edição o botão só existe com o módulo ligado
             if chave.startswith("tutorial_") and ROTEIROS[chave[len("tutorial_"):]].modulo in desligados:
                 visivel = False                     # a casa não usa este cadastro: o tutorial dele some
             botao.setVisible(visivel)

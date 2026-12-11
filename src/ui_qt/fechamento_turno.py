@@ -149,6 +149,8 @@ def dados_financeiros(ctx, res: dict) -> list[tuple[str, str, bool]]:
             continue
         valor = str(res[chave]) if chave == "entregas_pendentes" else M(res[chave])
         linhas.append((rotulo, valor, chave == "esperado"))
+        if chave == "venda":                 # cozinha x adega: quanto de cada setor compõe a venda
+            linhas += [(f"  {s['nome']}", M(s["valor"]), False) for s in res.get("setores") or []]
     return linhas
 
 

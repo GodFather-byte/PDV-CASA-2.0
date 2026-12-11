@@ -103,6 +103,8 @@ CONFIG_PADRAO = {
     "nfce_ibscbs_enviar": "N", "nfce_ibscbs_cst_padrao": "000", "nfce_ibscbs_class_padrao": "000001",
     # Módulo de operação Cozinha/Bar: impressoras nomeadas por setor e status de preparo por item.
     "usar_cozinha_bar": "N",
+    # Balcão que cobra antes de preparar: o pedido só vai para a impressora da cozinha depois de pago.
+    "cozinha_ao_pagar": "N", "setor_principal_nome": "",
     # Módulo de operação Rodízio: cobrança fixa por pessoa, por mesa/comanda (opt-in por mesa).
     "usar_rodizio": "N", "valor_rodizio_pessoa": "0",
     # Módulo de operação Pré-pago: crédito carregado na comanda, consumo até o saldo e a sobra devolvida na saída.

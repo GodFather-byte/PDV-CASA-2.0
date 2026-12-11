@@ -1,0 +1,89 @@
+# Adega com cozinha: lanches e porções no mesmo caixa
+
+Para a adega que também vende lanche e porção. O cliente paga no caixa, o pedido do lanche sai na impressora da
+cozinha (em outro andar, se for o caso) e o fechamento mostra separado o que foi **cozinha** e o que foi **adega**.
+
+Vale a partir da versão **1.14.56** do caixa. Loja que não tem nada marcado para a cozinha não muda em nada.
+
+## Como ligar (uma vez)
+
+1. **Impressora da cozinha.** Configurações > Máquinas > *Impressora remota (cozinha/bar): conexão*:
+   - **Rede (TCP/IP)**: impressora térmica com cabo de rede ou Wi-Fi no mesmo roteador do caixa. No endereço vai o IP
+     e a porta, por exemplo `192.168.0.50:9100`. É o jeito indicado para impressora em outro andar.
+   - **Impressora do Windows**: impressora instalada neste computador (USB ou compartilhada por outro computador). No
+     endereço vai o nome dela no Windows.
+   - Pela rede ou pelo Windows o pedido entra na fila de impressão: se a impressora estiver desligada, ele sai quando
+     ela voltar (menu > Fila de impressão mostra o que está parado).
+2. **O que é da cozinha.** Cadastros > Subgrupos: nos subgrupos de lanche e de porção, marque **Imprimir em outra
+   impressora (cozinha/bar)**. É essa marca que manda o pedido para cima **e** separa o valor no fechamento. Bebida
+   fica sem a marca.
+3. **Pagar antes de preparar.** Configurações > Parâmetros e módulos > Módulos > **Cozinha/bar: no balcão, mandar o
+   pedido para a impressora da cozinha só depois de pago** = Sim.
+
+Opcional, em Configurações > Parâmetros e módulos > Módulos:
+
+- **Cozinha/Bar** (o módulo): só é preciso para ter mais de uma impressora (chapa, fritadeira, bar), cada uma com o
+  seu *setor de impressão*, ou para usar o painel da cozinha na tela. Com ele ligado, o botão **Cozinha / Bar**
+  aparece no menu do Will Adega.
+- **Nome do setor principal**: o nome do que não vai para a cozinha. Em branco, o Will Adega usa "Adega".
+
+## O que acontece no caixa
+
+| Venda | Quando o pedido vai para a cozinha |
+|---|---|
+| Balcão, com "só depois de pago" ligado | Ao fechar a venda. Um papel por impressora, com tudo o que é dela (lanche e porção de subgrupos diferentes saem juntos), lanches iguais somados e o cabeçalho `Balcão - cupom 123 (pago)`: a cozinha chama pelo número do cupom do cliente. |
+| Balcão, com a opção desligada | Ao lançar cada item, como sempre foi. |
+| Mesa e comanda | Ao lançar (paga no fim). |
+| Fiado (caderneta) | Ao lançar. |
+| Entrega lançada no caixa (F6) | Ao lançar. |
+| Pedido online aceito (cardápio digital, Insta-BDelivery) | Ao aceitar, também um papel por impressora, com o recado do pedido no fim (retira na loja, pagamento e a observação do cliente). |
+
+Venda do balcão cancelada antes de pagar não chega na cozinha. O que é da adega nunca sai no papel da cozinha.
+A observação do item (`sem cebola`) vai no papel.
+
+## Fechamento e relatórios
+
+- **Folha do fechamento** (e a leitura parcial): em VENDAS, embaixo de *Produtos*, uma linha por setor com a
+  quantidade de itens e o valor. Em PRODUTOS VENDIDOS, os produtos vêm agrupados por setor, com o total de cada um.
+  A mesma folha sobe para o painel do dono e para o e-mail do fechamento.
+- **Tela do fechamento**: as mesmas linhas embaixo de *Venda (+)*.
+- **Relatórios > Vendas > Venda por setor (cozinha e adega)**: produto a produto dentro de cada setor, total e
+  percentual, no período que escolher. Usa a permissão do relatório por grupo.
+- **Nuvem**: o PDF de vendas de um horário e o e-mail diário ganham o bloco *Por setor*; o painel do dono mostra
+  Cozinha e Adega em *Por setor* (antes aparecia "Sem setor"); e o resumo de vendas que a IA consulta traz os
+  setores, para perguntas como "quanto vendeu de lanche hoje".
+
+O valor por setor é o **valor dos produtos** (itens não cancelados de vendas fechadas), antes de desconto na venda,
+serviço e taxa de entrega. Por isso a soma dos setores bate com a linha *Produtos* do fechamento, não com o total
+recebido quando houve desconto ou taxa.
+
+## Cardápio digital
+
+Quando o cardápio da adega tem lanche **e** bebida, a página ganha as abas **Tudo**, **Lanches e porções** e
+**Adega**. A busca e as categorias respeitam a aba; o carrinho é um só. Cardápio só com bebida (ou só com lanche)
+fica como era. As abas dependem do caixa 1.14.56 ou mais novo publicar o cardápio de novo (acontece sozinho na
+rodada seguinte da sincronização).
+
+## Regras
+
+- Setor da cozinha = subgrupo com **Imprimir em outra impressora**. O nome é o do setor de impressão do subgrupo
+  ou, sem setor, "Cozinha". Todo o resto é o setor principal.
+- Loja com restaurante que já usava a impressora da cozinha passa a ver as linhas por setor no fechamento (Cozinha
+  e Bar). Os totais não mudam.
+- Mudar a marca de um subgrupo muda também os relatórios de períodos passados no caixa (o setor é lido do cadastro
+  na hora). Na nuvem cada venda guarda o setor que valia quando subiu.
+- A nuvem precisa estar publicada antes do caixa novo para o cardápio guardar a marca da cozinha; caixa antigo
+  continua funcionando com a nuvem nova.
+
+## Onde está no código
+
+- Regra: `src/core/setor_venda.py`. Fechamento: `turno_controller.py` (`resumo["setores"]`),
+  `conferencia_turno.py` (lista de produtos), `impressao_controller.py` (folha e `pedido_remoto`),
+  `ui_qt/fechamento_turno.py`. Relatório: `relatorio_vendas.py` (`vendas_por_setor`).
+- Pedido depois de pago: `ui_qt/caixa.py` (`_cozinha_espera_pagar`, `_pos_fechamento`), `preparo_controller.py`
+  (fila do painel), `ui_qt/pedidos_online.py` (entrega aceita).
+- Nuvem: o caixa manda `area` e `cozinha` em cada item (`src/sync/painel_envio.py`) e `cozinha` no produto do
+  cardápio (`src/sync/cardapio_envio.py`); `backend/setores.py`, `relatorio_horario.py`, `relatorio_diario.py`,
+  `copiloto_caixa.py`, `painel.py` (`indicadores_bar`), `cardapio.py` (`areas`) e `backend/cardapio_web/`.
+- Testes: `tests/test_cozinha_adega.py`, `tests/test_qt_cozinha_adega.py`, `tests/test_setores_nuvem.py`,
+  `tests/test_qt_pedido_online.py`.

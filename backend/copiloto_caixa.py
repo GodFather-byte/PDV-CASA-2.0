@@ -15,6 +15,8 @@ import re
 import unicodedata
 from datetime import date, datetime, timedelta
 
+from backend import setores
+
 LIMITE_TEXTO = 24_000        # o resultado vai inteiro para o modelo; a conversa corta em 30 mil caracteres
 VIRADA_PADRAO = 6
 MAX_DIAS = 62
@@ -220,6 +222,9 @@ def resumo_vendas(loja, de: str = "", ate: str = "") -> dict:
                        for c in a["categorias"][:15]],
         "mais_vendidos": [{"produto": p["nome"], "quantidade": qtd(p["quantidade"]), "valor": reais(p["valor_cent"])}
                           for p in a["produtos"][:15]],
+        # Cozinha (lanches, porções) x setor principal (a adega); vazio em loja sem cozinha ou com caixa antigo.
+        "setores": [{"setor": s["nome"], "itens": qtd(s["quantidade"]), "valor": reais(s["valor_cent"])}
+                    for s in setores.por_setor(fechadas)],
         "produtos_diferentes": len(a["produtos"]),
     }
     for campo, nome in (("servico_cent", "servico"), ("taxa_cent", "taxa_de_entrega"), ("acrescimo_cent", "acrescimos")):

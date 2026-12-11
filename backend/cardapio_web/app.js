@@ -154,6 +154,32 @@
     return el("div", { class: "qtd" }, ...pedacos);
   }
 
+  let areaAtual = "";          // "", "cozinha" ou "principal": a aba escolhida no cardápio que tem comida e bebida
+
+  function daArea(p) {
+    return !areaAtual || (areaAtual === "cozinha") === !!p.cozinha;
+  }
+
+  /** Abas "Tudo / Lanches e porções / Adega": só aparecem quando a nuvem diz que a loja tem os dois. */
+  function desenharAreas(dados) {
+    const barra = $("areas");
+    const lista = Array.isArray(dados.areas) ? dados.areas : [];
+    barra.hidden = lista.length < 2;
+    if (barra.hidden) return;
+    const botoes = [{ chave: "", nome: "Tudo" }, ...lista].map((a) => {
+      const b = el("button", { type: "button", text: a.nome });
+      b.setAttribute("aria-pressed", String(a.chave === areaAtual));
+      b.addEventListener("click", () => {
+        areaAtual = a.chave;
+        desenharAreas(dados);
+        desenhar(dados, $("campo-busca").value);
+        window.scrollTo({ top: 0 });
+      });
+      return b;
+    });
+    barra.replaceChildren(...botoes);
+  }
+
   function desenhar(dados, filtro) {
     const alvo = $("conteudo");
     alvo.replaceChildren();
@@ -163,8 +189,8 @@
     for (const [indice, grupo] of (dados.grupos || []).entries()) {
       const subs = [];
       for (const sub of grupo.subgrupos || []) {
-        const itens = (sub.produtos || []).filter((p) => !busca || normalizar(p.nome).includes(busca) ||
-          normalizar(p.descricao).includes(busca));
+        const itens = (sub.produtos || []).filter((p) => daArea(p) && (!busca || normalizar(p.nome).includes(busca) ||
+          normalizar(p.descricao).includes(busca)));
         if (!itens.length) continue;
         const lista = el("div", { class: "subgrupo" });
         if (sub.nome) lista.append(el("h3", { class: "sub", text: sub.nome }));
@@ -244,6 +270,7 @@
     cardapioDados = dados;
     if (dados.pedido) prepararPedido(dados.pedido);
     acompanhar();
+    desenharAreas(dados);
     desenhar(dados, "");
     $("campo-busca").disabled = false;
     $("campo-busca").addEventListener("input", (e) => desenhar(dados, e.target.value));
