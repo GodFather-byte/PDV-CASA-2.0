@@ -30,6 +30,8 @@ from src.core.formatacao import mult_cent
 
 EDICAO = "willadega"  # migração legada: não atribuir esta edição a restaurantes
 EDICOES_PEDIDO = frozenset({"willadega", "willrestaurante"})
+# Pedido pelo QR da mesa (cai na conta da mesa): restaurante e adega com mesas (lanches e porções no local).
+EDICOES_MESA = frozenset({"willadega", "willrestaurante"})
 PAGAMENTOS = {"dinheiro": "Dinheiro", "pix": "Pix na entrega", "cartao": "Cartão na entrega",
               "na_mesa": "Acertar a conta no caixa"}
 MAX_LINHAS = 40
@@ -122,7 +124,7 @@ def pode_pedir(loja, edicao_enviada) -> bool:
 def gravar_config(db: Session, loja, bruto, edicao_enviada) -> dict:
     """Chamado no envio do cardápio. Boate (ou cadastro de outra edição) fica sempre desligada."""
     cfg = config_limpa(bruto) if pode_pedir(loja, edicao_enviada) else {"ligado": False}
-    if _edicao_cadastrada(loja) != "willrestaurante" and cfg.get("ligado"):
+    if _edicao_cadastrada(loja) not in EDICOES_MESA and cfg.get("ligado"):
         cfg["mesas"] = 0
     linha = db.get(PedidoOnlineConfig, loja.chave_loja)
     if linha is None:
@@ -143,7 +145,7 @@ def config_da_loja(db: Session, loja) -> dict:
         return {"ligado": False}
     if not isinstance(cfg, dict) or not cfg.get("ligado") or _edicao_cadastrada(loja) not in EDICOES_PEDIDO:
         return {"ligado": False}
-    if _edicao_cadastrada(loja) != "willrestaurante":
+    if _edicao_cadastrada(loja) not in EDICOES_MESA:
         cfg["mesas"] = 0
     return cfg
 
@@ -154,7 +156,7 @@ def config_publica(db: Session, loja) -> dict | None:
     if not cfg.get("ligado") or not cfg.get("whatsapp"):
         return None
     return {k: cfg[k] for k in ("minimo_cent", "taxa_padrao_cent", "retirada", "bairros")} | {
-        "mesas": cfg.get("mesas", 0) if _edicao_cadastrada(loja) == "willrestaurante" else 0,
+        "mesas": cfg.get("mesas", 0) if _edicao_cadastrada(loja) in EDICOES_MESA else 0,
         "pagamentos": [{"chave": k, "nome": v} for k, v in PAGAMENTOS.items() if k != "na_mesa"]}
 
 

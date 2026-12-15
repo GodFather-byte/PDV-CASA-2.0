@@ -64,6 +64,20 @@ Quando o cardápio da adega tem lanche **e** bebida, a página ganha as abas **T
 fica como era. As abas dependem do caixa 1.14.56 ou mais novo publicar o cardápio de novo (acontece sozinho na
 rodada seguinte da sincronização).
 
+## Pedido pelo QR da mesa (1.14.57+)
+
+Para o cliente pedir da mesa e o pedido cair no caixa da adega:
+
+1. Configurações > Parâmetros e módulos: ligue **Mesas e comandas no caixa** e informe o **Número de mesas**.
+2. Configurações > Nuvem: **Cardápio digital** ligado. Módulos: **Pedido online pelo cardápio** ligado, com o
+   WhatsApp da loja.
+3. Configurações > Nuvem > **QR do cardápio das mesas…**: imprima a folha e ponha um QR em cada mesa.
+
+O cliente aponta a câmera, escolhe (abas *Lanches e porções* e *Adega*), informa nome e telefone e envia: sem endereço
+nem taxa. No caixa o botão **🛵 Pedidos online** acende; ao **Aceitar**, os itens entram na conta daquela mesa e o que é
+da cozinha sai na impressora dela na hora (mesa paga no fim, então não espera o pagamento). O acerto é no caixa.
+Confira a mesa com o cliente antes de aceitar: o número no QR não prova que ele está sentado lá.
+
 ## Regras
 
 - Setor da cozinha = subgrupo com **Imprimir em outra impressora**. O nome é o do setor de impressão do subgrupo
