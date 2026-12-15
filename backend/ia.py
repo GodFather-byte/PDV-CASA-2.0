@@ -28,6 +28,9 @@ COTA_PADRAO = 300
 LIMITE_IMAGEM = 5 * 1024 * 1024
 LIMITE_NOMES = 200
 TIPOS_IMAGEM = {"image/jpeg", "image/png", "image/webp", "image/gif"}
+TIPO_PDF = "application/pdf"
+LIMITE_CARDAPIO = 8 * 1024 * 1024
+TOKENS_CARDAPIO = 16000
 # Preço por token em nanodólares (US$ por milhão de tokens x 1000), entrada e saída.
 PRECOS = {"claude-haiku-5-5": (100, 500), "claude-sonnet-5-5": (2000, 10000), "claude-opus-5-5": (4000, 20000)}
 
@@ -109,7 +112,7 @@ def chamar_claude(conteudo: list, ferramenta: dict, sistema: str, max_tokens: in
         "x-api-key": os.environ.get("ANTHROPIC_API_KEY", ""), "anthropic-version": "2023-06-01",
         "content-type": "application/json"})
     try:
-        with abrir(pedido, timeout=90) as resposta:
+        with abrir(pedido, timeout=90 if max_tokens <= 8192 else 240) as resposta:
             dados = json.loads(resposta.read().decode("utf-8"))
     except HTTPError as e:
         raise HTTPException(status_code=502, detail=f"A IA respondeu com erro ({e.code}). Tente de novo.") from None
@@ -119,6 +122,8 @@ def chamar_claude(conteudo: list, ferramenta: dict, sistema: str, max_tokens: in
     entrada = int(uso.get("input_tokens") or 0) + int(uso.get("cache_read_input_tokens") or 0) \
         + int(uso.get("cache_creation_input_tokens") or 0)
     saida = int(uso.get("output_tokens") or 0)
+    if dados.get("stop_reason") == "max_tokens":      # a resposta foi cortada: a lista viria pela metade
+        return {"_cortado": True}, (modelo, entrada, saida)
     for bloco in dados.get("content") or []:
         if bloco.get("type") == "tool_use" and bloco.get("name") == ferramenta["name"]:
             return bloco.get("input") or {}, (modelo, entrada, saida)
@@ -233,6 +238,93 @@ def ler_foto(db: Session, chave_loja: str, dados: dict) -> dict:
     return {"tipo_imagem": str(resultado.get("tipo_imagem") or "outro"), "produtos": produtos}
 
 
+SISTEMA_CARDAPIO = (
+    "Você cadastra o cardápio de uma lanchonete, hamburgueria, restaurante ou adega do Brasil num PDV. Leia somente "
+    "o que está escrito no arquivo; não invente item nem preço. Para cada item vendido devolva: nome claro com até "
+    "50 letras; preço em centavos inteiros (R$ 28,90 = 2890; sem preço, 0); a categoria como está no cardápio, em "
+    "poucas palavras (Hambúrgueres, Porções, Bebidas...); 'cozinha' verdadeiro para o que é preparado na cozinha "
+    "(lanche, porção, prato, pizza, sobremesa montada) e falso para bebida e produto pronto; e a descrição com os "
+    "ingredientes, em até 120 letras. Item com tamanhos (P, M, G; meia e inteira; 300 ml e 500 ml) vira um produto "
+    "por tamanho, com o tamanho no nome. Adicionais (bacon, cheddar, ovo, molho extra, borda recheada) não são "
+    "produtos: vão na lista 'adicionais', com o preço cobrado a mais e as categorias de produto em que valem.")
+
+FERRAMENTA_CARDAPIO = {
+    "name": "cardapio",
+    "description": "Itens e adicionais lidos no cardápio.",
+    "input_schema": {"type": "object", "properties": {
+        "produtos": {"type": "array", "maxItems": 300, "items": {"type": "object", "properties": {
+            "nome": {"type": "string"},
+            "preco_cent": {"type": "integer", "description": "Preço de venda em centavos (0 se não houver)."},
+            "categoria": {"type": "string"},
+            "cozinha": {"type": "boolean", "description": "Preparado na cozinha (lanche, porção, prato)."},
+            "descricao": {"type": "string", "description": "Ingredientes ou o que acompanha."},
+        }, "required": ["nome", "categoria", "cozinha"]}},
+        "adicionais": {"type": "array", "maxItems": 60, "items": {"type": "object", "properties": {
+            "nome": {"type": "string"},
+            "preco_cent": {"type": "integer", "description": "Valor cobrado a mais, em centavos."},
+            "categorias": {"type": "array", "items": {"type": "string"},
+                           "description": "Categorias de produto em que o adicional vale (as mesmas dos produtos)."},
+        }, "required": ["nome", "preco_cent"]}},
+    }, "required": ["produtos"]},
+}
+
+
+def limpar_cardapio(dados: dict) -> dict:
+    """O que a IA leu, já no formato do caixa: produtos com grupo, cozinha e descrição; adicionais com os grupos."""
+    produtos, grupos = [], set()
+    for p in (dados.get("produtos") or [])[:300]:
+        if not isinstance(p, dict) or not _texto(p.get("nome")):
+            continue
+        grupo = _texto(p.get("categoria"), 40) or "Cardápio"
+        grupos.add(grupo.casefold())
+        produtos.append({"nome": _texto(p.get("nome"), 50), "preco_cent": _inteiro(p.get("preco_cent")),
+                         "grupo": grupo, "cozinha": p.get("cozinha") is True,
+                         "descricao": _texto(p.get("descricao"), 120)})
+    adicionais, vistos = [], set()
+    for a in (dados.get("adicionais") or [])[:60]:
+        nome = _texto(a.get("nome") if isinstance(a, dict) else "", 60)
+        if not nome or nome.casefold() in vistos:
+            continue
+        vistos.add(nome.casefold())
+        onde = a.get("categorias") if isinstance(a.get("categorias"), list) else []
+        adicionais.append({"nome": nome, "preco_cent": _inteiro(a.get("preco_cent")),
+                           "grupos": [g for g in (_texto(c, 40) for c in onde[:20]) if g.casefold() in grupos]})
+    return {"produtos": produtos, "adicionais": adicionais}
+
+
+def ler_cardapio(db: Session, chave_loja: str, dados: dict) -> dict:
+    """Cardápio em PDF ou foto -> produtos (com categoria, cozinha e descrição) e adicionais para o caixa conferir.
+    Conta na cota da loja."""
+    tipo = str(dados.get("tipo") or "")
+    if tipo != TIPO_PDF and tipo not in TIPOS_IMAGEM:
+        raise HTTPException(status_code=422, detail="Envie o cardápio em PDF ou em foto (JPG, PNG ou WEBP).")
+    try:
+        arquivo = base64.b64decode(str(dados.get("arquivo_b64") or ""), validate=True)
+    except (binascii.Error, ValueError):
+        raise HTTPException(status_code=422, detail="Arquivo inválido.") from None
+    limite = LIMITE_CARDAPIO if tipo == TIPO_PDF else LIMITE_IMAGEM
+    if not arquivo or len(arquivo) > limite:
+        raise HTTPException(status_code=422, detail=f"O arquivo precisa ter até {limite // (1024 * 1024)} MB.")
+    if tipo == TIPO_PDF and not arquivo.startswith(b"%PDF"):
+        raise HTTPException(status_code=422, detail="Este arquivo não é um PDF.")
+    registro = _liberar(db, chave_loja)
+    fonte = {"type": "base64", "media_type": tipo, "data": base64.b64encode(arquivo).decode("ascii")}
+    conteudo = [{"type": "document" if tipo == TIPO_PDF else "image", "source": fonte},
+                {"type": "text", "text": "Liste os itens e os adicionais deste cardápio para cadastro."}]
+    try:
+        resultado, uso = chamar_claude(conteudo, FERRAMENTA_CARDAPIO, SISTEMA_CARDAPIO, TOKENS_CARDAPIO)
+    except HTTPException:
+        db.rollback()
+        raise
+    if resultado.get("_cortado"):
+        _anotar(db, registro, "produtos_cardapio", uso, False)
+        raise HTTPException(status_code=422, detail="O cardápio tem itens demais para uma leitura só. Envie em "
+                                                    "partes (um PDF com menos páginas de cada vez).")
+    cardapio = limpar_cardapio(resultado)
+    _anotar(db, registro, "produtos_cardapio", uso, bool(cardapio["produtos"]))
+    return cardapio
+
+
 def padronizar_nomes(db: Session, chave_loja: str, dados: dict) -> dict:
     """Nomes abreviados (da NF-e ou do cadastro) -> nomes claros e grupo, na mesma ordem. Conta na cota da loja."""
     itens = dados.get("itens")
@@ -286,6 +378,10 @@ def instalar(app: FastAPI, autenticar) -> APIRouter:
     @router.post("/v1/ia/produtos/foto")
     def foto(dados: dict = Body(...), chave_loja: str = Depends(loja_do_caixa), db: Session = Depends(get_db)):
         return ler_foto(db, chave_loja, dados)
+
+    @router.post("/v1/ia/produtos/cardapio")
+    def cardapio(dados: dict = Body(...), chave_loja: str = Depends(loja_do_caixa), db: Session = Depends(get_db)):
+        return ler_cardapio(db, chave_loja, dados)
 
     @router.post("/v1/ia/produtos/nomes")
     def nomes(dados: dict = Body(...), chave_loja: str = Depends(loja_do_caixa), db: Session = Depends(get_db)):

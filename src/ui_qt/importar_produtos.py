@@ -3,7 +3,7 @@ from pathlib import Path
 import re
 import sqlite3
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QObject, QRunnable, Qt, QThreadPool, Signal
 from PySide6.QtGui import QColor, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QLineEdit,
@@ -18,6 +18,29 @@ from src.core.erros import ErroNegocio, ErroPermissao
 from src.ui_qt import tema
 from src.ui_qt.tema import texto
 from src.ui_qt.grade import Grade
+
+
+class _SinaisIA(QObject):
+    pronto = Signal(str, object, object)          # (arquivo, cardápio lido ou None, mensagem de erro ou None)
+
+
+class _LeituraCardapio(QRunnable):
+    """A leitura do cardápio demora (a IA lê o PDF inteiro): roda fora da thread da tela, só com cópias."""
+
+    def __init__(self, acesso, caminho, sinais):
+        super().__init__()
+        self.acesso, self.caminho, self.sinais = acesso, caminho, sinais
+
+    def run(self):
+        from src.sync import ia
+        try:
+            cardapio = ia.cardapio_do_arquivo(self.acesso, self.caminho)
+        except ErroNegocio as erro:
+            self.sinais.pronto.emit(self.caminho, None, str(erro))
+        except Exception:                                 # noqa: BLE001 - a tela nunca cai por causa da rede
+            self.sinais.pronto.emit(self.caminho, None, "Erro inesperado ao ler o cardápio. Tente de novo.")
+        else:
+            self.sinais.pronto.emit(self.caminho, cardapio, None)
 
 
 ROTULOS_ACAO = {"criar": "Criar", "atualizar": "Atualizar", "recusar": "Recusado"}
@@ -41,6 +64,10 @@ class JanelaImportarProdutos(QDialog):
         self.imp_nfe = ImportacaoNFe(ctx.banco, ctx.operador_id)
         self.caminho = None
         self.tabela = None
+        self.adicionais = []                    # adicionais do cardápio lido pela IA, gravados depois dos produtos
+        self._executar = lambda tarefa: QThreadPool.globalInstance().start(tarefa)
+        self._sinais_ia = _SinaisIA(self)
+        self._sinais_ia.pronto.connect(self._cardapio_lido)
         self.previa: Previa | None = None
         self.setWindowTitle("Importar produtos")
         self.resize(1120, 760)
@@ -72,6 +99,11 @@ class JanelaImportarProdutos(QDialog):
                                  "Recurso pago, ligado pelo fornecedor.")
         self.btn_foto.clicked.connect(self.ler_foto)
         arquivos.addWidget(self.btn_foto)
+        self.btn_cardapio = QPushButton("Ler cardápio (PDF) com IA…")
+        self.btn_cardapio.setToolTip("PDF ou foto do cardápio: a IA monta a prévia com lanches, porções, bebidas e "
+                                     "adicionais, e você confere antes de gravar. Recurso pago, ligado pelo fornecedor.")
+        self.btn_cardapio.clicked.connect(self.ler_cardapio)
+        arquivos.addWidget(self.btn_cardapio)
         self.arquivo = QLabel("Nenhuma planilha escolhida")
         self.arquivo.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         arquivos.addWidget(self.arquivo, 1)
@@ -208,11 +240,56 @@ class JanelaImportarProdutos(QDialog):
         finally:
             QApplication.restoreOverrideCursor()
         self.caminho = str(caminho)
+        self.adicionais = []
         self.tabela = ia.para_tabela(produtos)
         self.arquivo.setText(f"{Path(caminho).name}  ({len(self.tabela)} produtos lidos pela IA: confira nome e "
                              "preço antes de importar)")
         self.mensagem.clear()
         return self.analisar()
+
+    def ler_cardapio(self, caminho=None):
+        """PDF (ou foto) do cardápio -> IA na nuvem -> mesma prévia da planilha, com a cozinha marcada e os adicionais.
+        A leitura roda em segundo plano; nada grava antes de Importar."""
+        if not caminho:
+            caminho, _ = QFileDialog.getOpenFileName(self, "Cardápio", "",
+                                                     "Cardápio (*.pdf *.jpg *.jpeg *.png *.webp)")
+        if not caminho:
+            return False
+        from src.sync import ia
+        try:
+            self._exigir_acesso()
+            if not ia.configurado(self.ctx.banco):
+                raise ErroNegocio("A IA precisa da nuvem configurada neste caixa (endereço e token da loja).")
+            acesso = ia.Acesso(self.ctx.banco)
+        except ErroNegocio as erro:
+            self.mensagem.setText(str(erro))
+            return False
+        self.btn_cardapio.setEnabled(False)
+        self.btn_cardapio.setText("Lendo o cardápio…")
+        self.mensagem.clear()
+        self.resumo.setText("A IA está lendo o cardápio. Pode levar de um a três minutos; a prévia aparece aqui.")
+        self._executar(_LeituraCardapio(acesso, str(caminho), self._sinais_ia))
+        return True
+
+    def _cardapio_lido(self, caminho, cardapio, erro):
+        from src.controllers import cardapio_ia
+        self.btn_cardapio.setEnabled(True)
+        self.btn_cardapio.setText("Ler cardápio (PDF) com IA…")
+        if erro or not cardapio:
+            self.resumo.setText("O cardápio não foi lido.")
+            self.mensagem.setText(erro or "A IA não devolveu itens.")
+            return
+        self.caminho = str(caminho)
+        self.tabela = cardapio_ia.tabela(cardapio)
+        self.adicionais = list(cardapio.get("adicionais") or [])
+        self.arquivo.setText(f"{Path(caminho).name}  ({len(self.tabela)} itens e {len(self.adicionais)} adicionais "
+                             "lidos pela IA: confira nome e preço antes de importar)")
+        self.mensagem.clear()
+        if self.analisar() and self.adicionais and self.previa is not None:
+            nomes = ", ".join(a["nome"] for a in self.adicionais[:8]) + ("…" if len(self.adicionais) > 8 else "")
+            self.mensagem.setText(f"Adicionais que entram em {cardapio_ia.quantos_recebem(self.previa, self.adicionais)} "
+                                  f"produto(s) ao importar: {nomes}. Preço e nomes se ajustam depois, no cadastro do "
+                                  "produto.")
 
     def carregar(self, caminho):
         try:
@@ -222,6 +299,7 @@ class JanelaImportarProdutos(QDialog):
             self.mensagem.setText(str(erro))
             return False
         self.caminho = str(caminho)
+        self.adicionais = []
         self.tabela = tabela
         self.arquivo.setText(f"{Path(caminho).name}  ({len(tabela)} linhas)")
         self.mensagem.clear()
@@ -337,13 +415,22 @@ class JanelaImportarProdutos(QDialog):
         except (ErroNegocio, OSError, ValueError, sqlite3.Error) as erro:
             self.mensagem.setText(f"Importação não concluída: {erro}")
             return False
+        com_adicionais = ""
+        if self.adicionais:
+            from src.controllers import cardapio_ia
+            try:
+                feitos = cardapio_ia.aplicar_adicionais(self.ctx.banco, previa, previa.ids,
+                                                        self.adicionais, self.ctx.operador_id)
+                com_adicionais = f"\nAdicionais gravados em {feitos} produto(s)."
+            except (ErroNegocio, OSError, ValueError, sqlite3.Error) as erro:
+                com_adicionais = f"\nOs produtos entraram, mas os adicionais não foram gravados: {erro}"
 
         QMessageBox.information(
             self, "Importação concluída",
             f"Pronto: {resultado['criados']} produto(s) criado(s), "
             f"{resultado['atualizados']} atualizado(s)" +
             (f" e {resultado['estoque']} com estoque lançado."
-             if resultado["estoque"] else "."),
+             if resultado["estoque"] else ".") + com_adicionais,
         )
         if self.ao_importar:
             try:
@@ -352,6 +439,7 @@ class JanelaImportarProdutos(QDialog):
                 self.mensagem.setText(
                     f"Importação concluída; não foi possível atualizar a lista: {erro}")
         self.tabela = None
+        self.adicionais = []
         self.previa = None
         self.caminho = None
         self.grade.setRowCount(0)

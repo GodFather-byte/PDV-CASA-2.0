@@ -151,6 +151,16 @@ def areas(grupos: list[dict], edicao: str) -> list[dict]:
     return [{"chave": "cozinha", "nome": "Lanches e porções"}, {"chave": "principal", "nome": "Adega"}]
 
 
+def cozinha_primeiro(grupos: list[dict]) -> list[dict]:
+    """A comida antes da bebida: grupos (e, dentro deles, subgrupos) que têm item da cozinha sobem, sem mexer na
+    ordem entre os iguais. Usado só quando o cardápio tem as duas áreas."""
+    def tem(sub: dict) -> bool:
+        return any(p.get("cozinha") for p in sub["produtos"])
+    for g in grupos:
+        g["subgrupos"].sort(key=lambda s: not tem(s))
+    return sorted(grupos, key=lambda g: not any(tem(s) for s in g["subgrupos"]))
+
+
 def _ler_produtos(bruto: str) -> list[dict]:
     try:
         dados = json.loads(bruto or "[]")
@@ -254,6 +264,9 @@ def instalar(app: FastAPI, Loja, autenticar) -> APIRouter:
         numero = _mesa(mesa)
         from backend import pedido_online
         grupos = agrupar(_ler_produtos(linha.produtos), agora_local())
+        abas = areas(grupos, pedido_online._edicao_cadastrada(cadastro))
+        if abas:
+            grupos = cozinha_primeiro(grupos)           # lanches e porções primeiro, bebidas depois
         return {
             "pedido": pedido_online.config_publica(db, cadastro),
             "loja": {"chave": cadastro.chave_loja, "nome": linha.nome or cadastro.nome},
@@ -261,7 +274,7 @@ def instalar(app: FastAPI, Loja, autenticar) -> APIRouter:
             "mesa": numero,
             "atualizado_em": linha.atualizado_em,
             "grupos": grupos,
-            "areas": areas(grupos, pedido_online._edicao_cadastrada(cadastro)),
+            "areas": abas,
         }
 
     def _catalogo(db: Session, cadastro) -> tuple[str, dict[str, dict]]:

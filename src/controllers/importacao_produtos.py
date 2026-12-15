@@ -293,6 +293,8 @@ class LinhaPrevia:
     preco_gelada_cent: int | None = None    # None: a planilha não trouxe (não mexe); 0 desliga a gelada
     atacado_qtd: float | None = None
     preco_atacado_cent: int | None = None
+    descricao: str | None = None            # texto do cardápio (ingredientes); None não mexe no cadastro
+    cozinha: bool = False                   # o grupo passa a imprimir na cozinha (cardápio lido pela IA)
     produto_id: int | None = None   # produto existente (atualizar)
     liberar_id: int | None = None   # produto guardado (inativo) que ocupa o código da linha e passa para um código de arquivo
     motivo: str = ""                # por que foi recusado, ou aviso
@@ -302,6 +304,7 @@ class LinhaPrevia:
 @dataclass
 class Previa:
     linhas: list[LinhaPrevia]
+    ids: dict[int, int] = field(default_factory=dict)      # linha -> produto gravado, preenchido por `importar`
 
     def contar(self, acao: str) -> int:
         return sum(1 for l in self.linhas if l.acao == acao)
@@ -374,6 +377,8 @@ class ImportacaoProdutos:
         grupos = {self._k(r["nome"]) for r in self.banco.todos("SELECT nome FROM subgrupos")} | \
                  {self._k(r["nome"]) for r in self.banco.todos("SELECT nome FROM grupos")}
         unidades = {r["abreviatura"].upper() for r in self.banco.todos("SELECT abreviatura FROM unidades")}
+        self._na_cozinha = {self._k(r["nome"]) for r in
+                            self.banco.todos("SELECT nome FROM subgrupos WHERE impressora_remota = 1")}
 
         # 1º passo: códigos explícitos da planilha entram como ocupados, para a sequência não colidir com eles
         ocupados = set(existentes_cod) | reservados
@@ -514,6 +519,10 @@ class ImportacaoProdutos:
         if p.codigo_barras and len(p.codigo_barras) > 14:
             raise ValueError("Código de barras com mais de 14 números.")
         p.atalho = str(l.get("atalho") or "").strip()[:10]
+        p.descricao = " ".join(str(l.get("descricao_cardapio") or "").split())[:120] or None
+        p.cozinha = str(l.get("cozinha") or "").strip().upper() in ("S", "SIM", "1", "X")
+        if p.cozinha and self._k(p.grupo) not in getattr(self, "_na_cozinha", set()):
+            p.avisos.append(f"O grupo '{p.grupo}' passa a imprimir na cozinha.")
         self._preencher_adega(p, l)
 
     @staticmethod
@@ -566,6 +575,7 @@ class ImportacaoProdutos:
             raise ErroNegocio("Nada para importar: todas as linhas foram recusadas.")
         criados = atualizados = 0
         com_estoque: list[tuple[int, LinhaPrevia]] = []
+        ids: dict[int, int] = {}
         with self.banco.transacao():
             for p in itens:                                  # primeiro os códigos que os guardados cedem à planilha
                 if p.liberar_id:
@@ -584,6 +594,11 @@ class ImportacaoProdutos:
                     valores["custo_medio_cent"] = fmt.fmt_num(p.custo_cent)
                 if p.preco_gelada_cent is not None:
                     valores["preco_gelada_cent"] = fmt.fmt_num(p.preco_gelada_cent)
+                if p.descricao:
+                    valores["texto_sugestao"] = p.descricao
+                if p.cozinha:                                # lanche e porção: o papel sobe e o setor separa no fechamento
+                    self.banco.executar("UPDATE subgrupos SET impressora_remota = 1 WHERE id = ? AND impressora_remota = 0",
+                                        (valores["subgrupo_id"],))
                 if p.atacado_qtd is not None:
                     valores["atacado_qtd"] = fmt.fmt_qtd(p.atacado_qtd, 4).rstrip("0").rstrip(",")
                     valores["preco_atacado_cent"] = fmt.fmt_num(p.preco_atacado_cent or 0)
@@ -601,6 +616,7 @@ class ImportacaoProdutos:
                         criados += 1
                 except ErroValidacao as e:
                     raise ErroNegocio(f"Linha {p.linha} ({p.nome}): {e}") from e
+                ids[p.linha] = pid
                 if p.quantidade is not None or p.estoque_minimo is not None:
                     com_estoque.append((pid, p))
             if com_estoque:
@@ -629,6 +645,7 @@ class ImportacaoProdutos:
                         self.estoque.adicionar_item(lanc, pid, p.quantidade, estoque_minimo=p.estoque_minimo,
                                                     ligar_controle=True)
             self.banco.log("importacao_produtos", f"{criados} criados, {atualizados} atualizados, {len(com_estoque)} com estoque")
+        previa.ids = ids
         return {"criados": criados, "atualizados": atualizados, "estoque": len(com_estoque)}
 
     def _arquivar_codigo(self, produto_id: int) -> None:
