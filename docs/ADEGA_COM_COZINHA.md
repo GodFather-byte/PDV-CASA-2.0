@@ -64,6 +64,10 @@ Quando o cardápio da adega tem lanche **e** bebida, a página ganha as abas **T
 fica como era. As abas dependem do caixa 1.14.56 ou mais novo publicar o cardápio de novo (acontece sozinho na
 rodada seguinte da sincronização).
 
+A partir da 1.14.59, quando há as duas abas, a página mostra **primeiro os lanches e as porções e depois as bebidas**
+(vale assim que a nuvem atualiza; não depende da versão do caixa). Para cadastrar o cardápio do restaurante de uma vez,
+a partir de um PDF, veja "Cardápio em PDF lido pela IA" em `docs/IMPORTAR_PRODUTOS.md`.
+
 ## Pedido pelo QR da mesa (1.14.57+)
 
 Para o cliente pedir da mesa e o pedido cair no caixa da adega:

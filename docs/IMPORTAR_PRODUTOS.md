@@ -100,3 +100,32 @@ Planilha pronta com os 31 produtos da folha de preços do salão, já com os **c
 padrão). Na folha, os códigos 6 (Catuaba, Fogo Paulista e Montila), 25 (Whisk Nasc. e Capirinha) e 20 (Ice e Long Neck) se repetiam; como
 cada código é de um produto só, Fogo Paulista ficou com 7, Montila com 8, Capirinha com 22 e Long Neck com 21 (números que não estavam
 em uso). A Música não tem código na folha e recebe o primeiro número livre (9). Confira os preços e as comissões antes de importar.
+
+## Cardápio em PDF lido pela IA (1.14.59+)
+
+Para cadastrar de uma vez os lanches, as porções, as bebidas e os adicionais de um cardápio pronto.
+
+1. Produtos > **Importar produtos** > **Ler cardápio (PDF) com IA…**. Escolha o PDF (até 8 MB) ou uma foto do
+   cardápio (até 5 MB).
+2. A leitura leva de um a três minutos e roda em segundo plano. Depois aparece a **prévia**: nome, preço e grupo de
+   cada item. Preço se corrige ali mesmo, com dois cliques. Nada foi gravado ainda.
+3. Confira e clique em **Importar**.
+
+O que a importação faz, além de criar os produtos:
+
+- **Grupo**: a categoria do cardápio (Hambúrgueres, Porções, Bebidas) vira o grupo e o subgrupo.
+- **Cozinha**: o grupo do que é preparado na cozinha fica marcado com *Imprimir em outra impressora (cozinha/bar)*. É a
+  mesma marca que faz o papel subir e separa cozinha e adega no fechamento (`docs/ADEGA_COM_COZINHA.md`). A prévia
+  avisa: "O grupo ... passa a imprimir na cozinha". Bebida fica sem a marca.
+- **Descrição**: os ingredientes vão para a *Descrição (o que acompanha)* do produto e aparecem no cardápio digital.
+- **Adicionais** (bacon, cheddar, ovo): entram como o grupo de opções **Adicionais** nos produtos da categoria em que
+  valem. Adicional sem categoria vale para tudo o que é da cozinha. Produto que já tinha adicionais cadastrados fica
+  como estava. Para ajustar, abra o produto no cadastro.
+- Item com tamanhos (P, M, G) vira um produto por tamanho.
+
+Limites e cuidados:
+
+- É recurso pago, ligado pelo fornecedor por loja (central > loja > IA no caixa). Cada leitura conta uma vez na cota.
+- A IA pode errar preço e nome, sobretudo em PDF que é foto de baixa qualidade. Confira a prévia antes de importar.
+- Cardápio muito grande pode não caber numa leitura: o caixa avisa, e aí envie em partes (um PDF com menos páginas).
+- Produto com o mesmo nome de um já cadastrado é atualizado, não duplicado.

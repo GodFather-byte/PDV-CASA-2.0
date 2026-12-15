@@ -13,6 +13,8 @@ from src.core.erros import ErroNegocio
 TIPOS = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
 LIMITE_FOTO = 5 * 1024 * 1024
 LIMITE_NOMES = 200
+TIPOS_CARDAPIO = {**TIPOS, ".pdf": "application/pdf"}
+LIMITE_CARDAPIO = 8 * 1024 * 1024
 
 
 def configurado(banco) -> bool:
@@ -75,6 +77,38 @@ def produtos_da_foto(banco, caminho, http=None) -> list[dict]:
     if not produtos:
         raise ErroNegocio("A IA não achou produtos nesta foto. Tente uma foto mais nítida e de frente.")
     return produtos
+
+
+def cardapio_do_arquivo(banco, caminho, http=None) -> dict:
+    """Cardápio em PDF (ou foto) -> {produtos, adicionais} lidos pela IA. Nada grava: vai para a prévia."""
+    caminho = Path(caminho)
+    tipo = TIPOS_CARDAPIO.get(caminho.suffix.lower())
+    if tipo is None:
+        raise ErroNegocio("Escolha o cardápio em PDF ou em foto (JPG, PNG ou WEBP).")
+    try:
+        dados = caminho.read_bytes()
+    except OSError as e:
+        raise ErroNegocio(f"Não consegui ler o arquivo: {e}") from e
+    limite = LIMITE_CARDAPIO if tipo == "application/pdf" else LIMITE_FOTO
+    if not dados or len(dados) > limite:
+        raise ErroNegocio(f"O arquivo precisa ter até {limite // (1024 * 1024)} MB.")
+    r = _chamar(banco, "POST", "/v1/ia/produtos/cardapio",
+                {"arquivo_b64": base64.b64encode(dados).decode("ascii"), "tipo": tipo}, http, timeout=(5, 300))
+    produtos = [p for p in r.get("produtos") or [] if isinstance(p, dict) and p.get("nome")]
+    if not produtos:
+        raise ErroNegocio("A IA não achou itens neste cardápio. Confira se o PDF tem os nomes e os preços legíveis.")
+    adicionais = [a for a in r.get("adicionais") or [] if isinstance(a, dict) and a.get("nome")]
+    return {"produtos": produtos, "adicionais": adicionais}
+
+
+class Acesso:
+    """Cópia do endereço e do token da nuvem, para a chamada demorada rodar fora da thread da tela sem o banco."""
+
+    def __init__(self, banco):
+        self._cfg = {c: banco.cfg(c) for c in ("api_url", "api_token")}
+
+    def cfg(self, chave, padrao=None):
+        return self._cfg.get(chave, padrao)
 
 
 def para_tabela(produtos: list[dict]) -> list[dict]:

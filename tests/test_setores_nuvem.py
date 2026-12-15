@@ -160,6 +160,21 @@ class TesteAbasDoCardapio(BaseCaixa):
         self.assertIs(produtos["X-BURGER"]["cozinha"], True)
         self.assertNotIn("cozinha", produtos["SKOL"])
 
+    def test_com_as_duas_areas_a_comida_vem_antes_da_bebida(self):
+        criar_cozinha(self)
+        cardapio = self.publicar()
+        ordem = [any(p.get("cozinha") for s in g["subgrupos"] for p in s["produtos"]) for g in cardapio["grupos"]]
+        self.assertTrue(ordem[0])                                           # o primeiro grupo é da cozinha
+        self.assertEqual(ordem, sorted(ordem, reverse=True))                # e nenhuma bebida fica no meio da comida
+        from backend import cardapio as modulo
+        grupos = [{"nome": "A", "subgrupos": [{"nome": "Cerveja", "produtos": [{"nome": "Skol"}]}]},
+                  {"nome": "B", "subgrupos": [{"nome": "Suco", "produtos": [{"nome": "Laranja"}]},
+                                              {"nome": "Lanche", "produtos": [{"nome": "X", "cozinha": True}]}]},
+                  {"nome": "C", "subgrupos": [{"nome": "Vinho", "produtos": [{"nome": "Tinto"}]}]}]
+        novo = modulo.cozinha_primeiro(grupos)
+        self.assertEqual([g["nome"] for g in novo], ["B", "A", "C"])        # quem não é da cozinha mantém a ordem
+        self.assertEqual([s["nome"] for s in novo[0]["subgrupos"]], ["Lanche", "Suco"])
+
     def test_sem_lanche_so_com_lanche_ou_em_outro_programa_o_cardapio_nao_tem_abas(self):
         self.assertEqual(self.publicar()["areas"], [])                       # adega sem cozinha
         criar_cozinha(self)

@@ -23,6 +23,20 @@ def resposta_foto(conteudo, ferramenta, sistema, max_tokens=4096):
         ("claude-haiku-5-5", 1500, 300))
 
 
+PDF = base64.b64encode(b"%PDF-1.4\n" + b"0" * 200).decode()
+
+
+def resposta_cardapio(conteudo, ferramenta, sistema, max_tokens=4096):
+    return ({"produtos": [
+        {"nome": "X-Bacon", "preco_cent": 2890, "categoria": "Hambúrgueres", "cozinha": True,
+         "descricao": "Pão,  hambúrguer 150g, bacon e queijo"},
+        {"nome": "Coca-Cola Lata 350ml", "preco_cent": 700, "categoria": "Bebidas", "cozinha": False},
+        {"nome": "", "preco_cent": 100, "categoria": "Bebidas", "cozinha": False}],
+        "adicionais": [{"nome": "Bacon", "preco_cent": 500, "categorias": ["hambúrgueres", "Pizzas"]},
+                       {"nome": "bacon", "preco_cent": 600},
+                       {"nome": "Ovo", "preco_cent": "x"}]}, ("claude-haiku-5-5", 9000, 2000))
+
+
 @unittest.skipIf(TestClient is None or ia is None, "Dependências da nuvem ausentes")
 class TesteIaNuvem(unittest.TestCase):
     def setUp(self):
@@ -76,6 +90,70 @@ class TesteIaNuvem(unittest.TestCase):
         uso = self.http.get(f"/v1/fornecedor/lojas/{self.loja}/ia", headers=self.central()).json()
         self.assertEqual(uso["usos_mes"], 1)
         self.assertAlmostEqual(uso["custo_mes_usd"], (1500 * 100 + 300 * 500) / 1e9)
+
+    def cardapio(self, arquivo=PDF, tipo="application/pdf"):
+        return self.http.post("/v1/ia/produtos/cardapio", json={"arquivo_b64": arquivo, "tipo": tipo},
+                              headers=cabecalho(self.loja))
+
+    def test_cardapio_em_pdf_vira_produtos_com_cozinha_e_adicionais(self):
+        self.ligar()
+        visto = {}
+
+        def resposta(conteudo, ferramenta, sistema, max_tokens=4096):
+            visto.update(tipo=conteudo[0]["type"], midia=conteudo[0]["source"]["media_type"],
+                         ferramenta=ferramenta["name"], tokens=max_tokens)
+            return resposta_cardapio(conteudo, ferramenta, sistema, max_tokens)
+        with patch.object(ia, "chamar_claude", side_effect=resposta):
+            r = self.cardapio()
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(visto, {"tipo": "document", "midia": "application/pdf", "ferramenta": "cardapio",
+                                 "tokens": ia.TOKENS_CARDAPIO})
+        dados = r.json()
+        self.assertEqual(dados["produtos"], [
+            {"nome": "X-Bacon", "preco_cent": 2890, "grupo": "Hambúrgueres", "cozinha": True,
+             "descricao": "Pão, hambúrguer 150g, bacon e queijo"},
+            {"nome": "Coca-Cola Lata 350ml", "preco_cent": 700, "grupo": "Bebidas", "cozinha": False,
+             "descricao": ""}])
+        self.assertEqual(dados["adicionais"], [                       # repetido sai; categoria que não existe sai
+            {"nome": "Bacon", "preco_cent": 500, "grupos": ["hambúrgueres"]},
+            {"nome": "Ovo", "preco_cent": 0, "grupos": []}])
+        uso = self.http.get(f"/v1/fornecedor/lojas/{self.loja}/ia", headers=self.central()).json()
+        self.assertEqual(uso["usos_mes"], 1)
+
+    def test_cardapio_recusa_arquivo_errado_sem_gastar_e_avisa_quando_a_resposta_corta(self):
+        self.ligar()
+        with patch.object(ia, "chamar_claude") as chamar:
+            self.assertEqual(self.cardapio(tipo="text/plain").status_code, 422)
+            self.assertEqual(self.cardapio(arquivo=base64.b64encode(b"nao e pdf").decode()).status_code, 422)
+            self.assertEqual(self.cardapio(arquivo="%%%").status_code, 422)
+            chamar.assert_not_called()
+        with patch.object(ia, "chamar_claude", return_value=({"_cortado": True}, ("claude-haiku-5-5", 9000, 16000))):
+            r = self.cardapio()
+        self.assertEqual(r.status_code, 422)
+        self.assertIn("partes", r.json()["detail"])
+        uso = self.http.get(f"/v1/fornecedor/lojas/{self.loja}/ia", headers=self.central()).json()
+        self.assertEqual(uso["usos_mes"], 1)                          # a leitura cortada gastou e fica registrada
+
+    def test_resposta_cortada_da_api_nao_devolve_lista_pela_metade(self):
+        import io
+        import json as _json
+
+        class Resposta(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+        corpo = {"stop_reason": "max_tokens", "usage": {"input_tokens": 10, "output_tokens": 20},
+                 "content": [{"type": "tool_use", "name": "cardapio", "input": {"produtos": [{"nome": "Meio"}]}}]}
+        esperas = []
+
+        def abrir(pedido, timeout=0):
+            esperas.append(timeout)
+            return Resposta(_json.dumps(corpo).encode())
+        dados, uso = ia.chamar_claude([], ia.FERRAMENTA_CARDAPIO, "", ia.TOKENS_CARDAPIO, abrir=abrir)
+        self.assertEqual((dados, uso[1:]), ({"_cortado": True}, (10, 20)))
+        self.assertEqual(esperas, [240])                              # o cardápio inteiro tem mais tempo que a foto
 
     def test_cota_acaba(self):
         self.ligar(cota_usos=1)

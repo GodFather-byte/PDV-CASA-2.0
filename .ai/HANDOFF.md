@@ -1,3 +1,31 @@
+# Handoff de 15/12/2026 (noite): cardápio em PDF lido pela IA e lanches primeiro (versão 1.14.59)
+
+Pedido do dono: mandar o PDF do cardápio do restaurante e a IA cadastrar lanches, adicionais e bebidas no Will Adega;
+e o cardápio digital mostrar primeiro os lanches e depois as bebidas.
+
+- **Nuvem** (`backend/ia.py`): `POST /v1/ia/produtos/cardapio` (`ler_cardapio`): PDF até 8 MB ou foto; bloco `document`
+  na API; ferramenta `cardapio` (produtos com categoria, `cozinha`, descrição; adicionais com as categorias);
+  `TOKENS_CARDAPIO` 16000 e espera de 240 s; resposta cortada (`stop_reason: max_tokens`) vira `{"_cortado": True}` em
+  `chamar_claude` e a rota responde 422 "envie em partes", com o uso anotado. Ação de uso: `produtos_cardapio`.
+- **Caixa**: `src/sync/ia.py` (`cardapio_do_arquivo`, `Acesso` = cópia de endereço e token para a thread);
+  `src/controllers/cardapio_ia.py` (`tabela`, `adicionais_de`, `aplicar_adicionais`); `ImportacaoProdutos` aceita as
+  chaves `descricao_cardapio` (vai para `texto_sugestao`) e `cozinha` ("S" marca `subgrupos.impressora_remota`) nas
+  linhas, e guarda `previa.ids` (linha -> produto) ao importar; o retorno de `importar` não mudou. Tela: botão
+  "Ler cardápio (PDF) com IA…" em `ui_qt/importar_produtos.py`, leitura em `QRunnable` (`_LeituraCardapio`).
+- **Adicionais**: grupo de opções "Adicionais" (mínimo 0) por produto; quem já tem opções não é tocado.
+- **Ordem do cardápio** (`backend/cardapio.py`, `cozinha_primeiro`): só quando há as duas abas (Will Adega com comida e
+  bebida). Não precisa de caixa novo.
+- Não testado: leitura de verdade na API (nenhuma chamada real foi feita; a resposta é simulada nos testes) e um PDF
+  real de cardápio. O primeiro uso de verdade é a prova: conferir a prévia.
+- Testes: `tests/test_ia_nuvem.py` (agora no portão do deploy), `tests/test_ia_caixa.py`, `tests/test_setores_nuvem.py`.
+  Guia: `docs/IMPORTAR_PRODUTOS.md` (seção nova).
+- Lição do dia: arquivo novo em `src/` entra na lista de `src/autoteste.py` (o "Testes" da 1.14.58 caiu por isso).
+
+## Pendências com o dono
+- Dizer se a lentidão é no caixa 2 (rede) ou também no principal; qual passo do pagamento pelo teclado está diferente.
+- Jukebox: PR 18 em rascunho, esperando o teste dele na adega.
+- IA: a loja da adega precisa estar com a IA ligada na central para o botão funcionar.
+
 # Handoff de 10/12/2026 (noite): adega com cozinha (versão 1.14.56; branch `adega-com-cozinha`)
 
 Pedido do dono: a adega vai vender lanche e porção. Quem paga no caixa de baixo faz subir o papel do lanche na
