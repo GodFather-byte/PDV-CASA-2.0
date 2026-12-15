@@ -54,6 +54,12 @@ Na boate o cardápio continua **só consulta**. No **Will Adega**, o cliente pod
    motivo. Produto fora de venda não aceita o resto do pedido. O cliente acompanha no cardápio: confirmado, saiu para
    entrega, entregue ou cancelado, também se reabrir a página.
 
+**Pix pelo cardápio (pedido da mesa):** com a opção ligada no caixa, o pedido nasce com `pix.estado = "gerando"`, o
+caixa gera a cobrança no Mercado Pago e manda o copia e cola por `POST /v1/pedidos-online/{id}/pix` (`aguardando`),
+depois avisa `pago` ou que não foi pago (o pedido vira recusado). A nuvem não guarda token nem fala com o Mercado
+Pago. Código: `src/sync/pix_pedido.py`, `_lancar_pix` em `src/controllers/pedido_mesa_controller.py`,
+`backend/pedido_online.py`. Testes: `tests/test_pix_pedido.py`. Guia: [ADEGA_COM_COZINHA.md](ADEGA_COM_COZINHA.md).
+
 Proteções: o preço vale o do caixa; no máximo 3 pedidos aguardando por telefone (6 por hora) e 120 por hora por loja;
 nada é cobrado online. Na nuvem: `backend/pedido_online.py` (tabelas `pedido_online_config` e `pedidos_online`).
 

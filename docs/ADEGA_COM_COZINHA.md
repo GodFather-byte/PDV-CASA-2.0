@@ -78,6 +78,27 @@ nem taxa. No caixa o botão **🛵 Pedidos online** acende; ao **Aceitar**, os i
 da cozinha sai na impressora dela na hora (mesa paga no fim, então não espera o pagamento). O acerto é no caixa.
 Confira a mesa com o cliente antes de aceitar: o número no QR não prova que ele está sentado lá.
 
+### Pagar no Pix pelo cardápio (1.14.58+)
+
+Para o cliente pagar da mesa e o pedido já chegar pago. Cartão e dinheiro continuam no caixa.
+
+1. Configurações > Integrações: **Pix integrado** ligado, com o Access Token do Mercado Pago da loja (veja
+   [PIX.md](PIX.md)). O token fica só neste computador: é o caixa que gera a cobrança e confere o pagamento.
+2. Configurações > Parâmetros e módulos > Módulos: **Pedido online da mesa: o cliente pode pagar no Pix pelo
+   cardápio** = Sim.
+
+No celular aparece **Pagar agora no Pix**. O cliente envia o pedido, o código copia e cola aparece em alguns segundos,
+ele paga no banco e volta. O pedido **só aparece no botão Pedidos online depois de pago** (com "PAGO NO PIX"). Ao
+aceitar, os itens e o pagamento entram na conta da mesa; no fechamento só falta o que ele consumir depois.
+
+- O programa do caixa precisa estar aberto e com internet: sem ele o código não é gerado e, em 2 minutos, o pedido é
+  desfeito com o aviso para pagar no caixa.
+- Pix não pago vence sozinho e o pedido não chega ao caixa.
+- **Recusar um pedido já pago devolve o Pix** pelo Mercado Pago (o caixa pede confirmação). Se a devolução falhar, o
+  pedido continua na lista: nada é recusado com o dinheiro do cliente na conta.
+- O caixa só aceita o que conferiu no Mercado Pago (aprovado, com a referência do pedido e o valor inteiro).
+- Por enquanto vale para o pedido da mesa. Entrega e retirada seguem pagando na entrega.
+
 ## Regras
 
 - Setor da cozinha = subgrupo com **Imprimir em outra impressora**. O nome é o do setor de impressão do subgrupo

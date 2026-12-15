@@ -8,6 +8,12 @@ Rotas do caixa (token da loja):
   GET  /v1/pedidos-online                pedidos novos da loja
   POST /v1/pedidos-online/{id}/aceitar
   POST /v1/pedidos-online/{id}/recusar   {"motivo": "..."}
+  POST /v1/pedidos-online/{id}/pix       o caixa informa o Pix do pedido: código gerado, pago ou não pago
+
+Pix pelo cardápio (pedido da mesa, `pagamento = "pix_online"`): a nuvem não guarda token nem fala com o Mercado Pago.
+O pedido nasce com `pix.estado = "gerando"`; o caixa da loja gera a cobrança com o token dele e manda o copia e cola
+(`aguardando`), depois avisa `pago` (ou que não foi pago, e o pedido é recusado). O caixa só oferece o pedido para
+aceitar depois de pago.
 
 A configuração (ligado, WhatsApp, bairros e taxas, mínimo, retirada) chega no envio do cardápio. Só vale para loja da
 edição Will Adega: boate mostra o cardápio só para consulta. O preço aqui é uma estimativa; o caixa recalcula ao aceitar.
@@ -33,7 +39,9 @@ EDICOES_PEDIDO = frozenset({"willadega", "willrestaurante"})
 # Pedido pelo QR da mesa (cai na conta da mesa): restaurante e adega com mesas (lanches e porções no local).
 EDICOES_MESA = frozenset({"willadega", "willrestaurante"})
 PAGAMENTOS = {"dinheiro": "Dinheiro", "pix": "Pix na entrega", "cartao": "Cartão na entrega",
-              "na_mesa": "Acertar a conta no caixa"}
+              "na_mesa": "Acertar a conta no caixa", "pix_online": "Pix pago pelo cardápio"}
+PIX_SEM_CODIGO_MIN = 2          # o caixa não gerou o Pix nesse tempo (fechado, sem internet): o pedido é desfeito
+PIX_ESTADOS = ("gerando", "aguardando", "pago")
 MAX_LINHAS = 40
 MAX_QTD = 99
 ABERTOS_POR_TELEFONE = 3        # pedidos ainda não respondidos pelo caixa, por telefone
@@ -105,6 +113,7 @@ def config_limpa(bruto) -> dict:
         "taxa_padrao_cent": max(0, min(_int(bruto.get("taxa_padrao_cent")), 100000)),
         "retirada": bool(bruto.get("retirada", True)),
         "mesas": min(999, max(0, _int(bruto.get("mesas")))),
+        "pix_online": bool(bruto.get("pix_online")),      # o caixa tem o Pix integrado ligado e aceita pagar pelo cardápio
         "bairros": bairros,
     }
 
@@ -157,7 +166,8 @@ def config_publica(db: Session, loja) -> dict | None:
         return None
     return {k: cfg[k] for k in ("minimo_cent", "taxa_padrao_cent", "retirada", "bairros")} | {
         "mesas": cfg.get("mesas", 0) if _edicao_cadastrada(loja) in EDICOES_MESA else 0,
-        "pagamentos": [{"chave": k, "nome": v} for k, v in PAGAMENTOS.items() if k != "na_mesa"]}
+        "pix_online": bool(cfg.get("pix_online")),
+        "pagamentos": [{"chave": k, "nome": v} for k, v in PAGAMENTOS.items() if k not in ("na_mesa", "pix_online")]}
 
 
 def texto_whatsapp(nome_loja: str, numero: int, d: dict) -> str:
@@ -170,7 +180,9 @@ def texto_whatsapp(nome_loja: str, numero: int, d: dict) -> str:
         for o in i.get("opcoes", []):
             linhas.append(f"  + {o['nome']} ({reais(o['preco_cent'])})")
     linhas.append("")
-    if d.get("mesa"):
+    if d.get("mesa") and d.get("pagamento") == "pix_online":
+        linhas.append(f"Mesa {d['mesa']} — pedido pago no Pix pelo cardápio")
+    elif d.get("mesa"):
         linhas.append(f"Mesa {d['mesa']} — pedido aguardando confirmação do caixa")
     elif d["retirada"]:
         linhas.append("Retirar na loja")
@@ -202,13 +214,18 @@ def montar_pedido(cfg: dict, catalogo: dict[str, dict], corpo: dict, quando: dat
     endereco = _txt(corpo.get("endereco"), 160)
     bairro = _txt(corpo.get("bairro"), 60)
     pagamento = "na_mesa" if mesa is not None else str(corpo.get("pagamento") or "")
+    if str(corpo.get("pagamento") or "") == "pix_online":
+        # Por enquanto só no pedido da mesa: o Pix pago entra na conta dela quando o caixa aceita.
+        if mesa is None or not cfg.get("pix_online"):
+            raise HTTPException(status_code=422, detail="Esta loja não recebe Pix pelo cardápio neste pedido.")
+        pagamento = "pix_online"
     if len(nome) < 2:
         raise HTTPException(status_code=422, detail="Informe o seu nome.")
     if not _TEL.fullmatch(telefone):
         raise HTTPException(status_code=422, detail="Informe o telefone com DDD (só números).")
     if not retirada and len(endereco) < 5:
         raise HTTPException(status_code=422, detail="Informe o endereço de entrega.")
-    if pagamento not in PAGAMENTOS or (mesa is None and pagamento == "na_mesa"):
+    if pagamento not in PAGAMENTOS or (mesa is None and pagamento in ("na_mesa", "pix_online")):
         raise HTTPException(status_code=422, detail="Escolha a forma de pagamento.")
     linhas = corpo.get("itens")
     if not isinstance(linhas, list) or not linhas:
@@ -294,16 +311,51 @@ def montar_pedido(cfg: dict, catalogo: dict[str, dict], corpo: dict, quando: dat
         "bairro": "" if retirada else bairro, "pagamento": pagamento, "troco_para_cent": troco,
         "observacao": _txt(corpo.get("observacao"), 200), "aviso": aviso, "itens": list(itens.values()),
         "subtotal_cent": subtotal, "taxa_cent": taxa, "total_cent": total,
+        **({"pix": {"estado": "gerando"}} if pagamento == "pix_online" else {}),
     }
 
 
-def _publico(p: PedidoOnline) -> dict:
+def _dados(p: PedidoOnline) -> dict:
     try:
         dados = json.loads(p.dados or "{}")
     except ValueError:
         dados = {}
+    return dados if isinstance(dados, dict) else {}
+
+
+def _desfazer_pix(p: PedidoOnline, dados: dict, motivo: str) -> None:
+    """O Pix não vai acontecer (não gerou, venceu, foi cancelado): o pedido sai da fila e o cliente vê o motivo."""
+    dados["pix"] = {**(dados.get("pix") or {}), "estado": "falhou"}
+    p.dados = json.dumps(dados, ensure_ascii=False)
+    p.situacao = "recusado"
+    p.motivo = motivo
+    p.atualizado_em = _agora().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def vencer_pix_sem_codigo(db: Session, p: PedidoOnline) -> None:
+    """Pedido esperando o caixa gerar o Pix há tempo demais: desfaz, para o cliente não ficar olhando a tela."""
+    dados = _dados(p)
+    pix = dados.get("pix") or {}
+    if p.situacao != "novo" or pix.get("estado") != "gerando":
+        return
+    limite = (_agora() - timedelta(minutes=PIX_SEM_CODIGO_MIN)).strftime("%Y-%m-%d %H:%M:%S")
+    if p.criado_em <= limite:
+        _desfazer_pix(p, dados, "Não foi possível gerar o Pix agora. Faça o pedido de novo ou pague no caixa.")
+        db.commit()
+
+
+def pix_publico(dados: dict) -> dict | None:
+    """O que o cliente vê do Pix: o estado e o copia e cola. Nada do Mercado Pago além disso."""
+    pix = dados.get("pix")
+    if not isinstance(pix, dict):
+        return None
+    return {"estado": pix.get("estado") or "gerando", "copia_cola": pix.get("copia_cola") or "",
+            "valor_cent": int(dados.get("total_cent") or 0)}
+
+
+def _publico(p: PedidoOnline) -> dict:
     return {"id": p.id, "numero": p.numero, "situacao": p.situacao, "criado_em": p.criado_em,
-            "motivo": p.motivo or "", **(dados if isinstance(dados, dict) else {})}
+            "motivo": p.motivo or "", **_dados(p)}
 
 
 def marcar_lojas_adega(db: Session) -> int:
@@ -411,7 +463,8 @@ def instalar(app: FastAPI, Loja, autenticar, loja_ativa, catalogo_da_loja) -> AP
         numero = pedido.numero
         texto = texto_whatsapp(nome_loja, numero, dados)
         return {"numero": numero, "total_cent": dados["total_cent"], "texto": texto, "aviso": dados.get("aviso") or "",
-                "whatsapp_url": f"https://wa.me/{cfg['whatsapp']}?text={quote(texto)}"}
+                "whatsapp_url": f"https://wa.me/{cfg['whatsapp']}?text={quote(texto)}",
+                **({"pix": pix_publico(dados)} if dados.get("pix") else {})}
 
     @router.get("/v1/cardapio/pedido")
     def situacao(loja: str = Query(..., max_length=64), numero: int = Query(..., ge=1),
@@ -422,7 +475,9 @@ def instalar(app: FastAPI, Loja, autenticar, loja_ativa, catalogo_da_loja) -> AP
                                            PedidoOnline.telefone == _so_digitos(telefone)).first())
         if p is None:
             raise HTTPException(status_code=404, detail="Pedido não encontrado.")
-        return {"numero": p.numero, "situacao": p.situacao, "motivo": p.motivo or ""}
+        vencer_pix_sem_codigo(db, p)
+        pix = pix_publico(_dados(p))
+        return {"numero": p.numero, "situacao": p.situacao, "motivo": p.motivo or "", **({"pix": pix} if pix else {})}
 
     def _do_caixa(acesso, db: Session) -> str:
         if acesso.admin:
@@ -438,6 +493,48 @@ def instalar(app: FastAPI, Loja, autenticar, loja_ativa, catalogo_da_loja) -> AP
         pedidos = (db.query(PedidoOnline).filter(PedidoOnline.chave_loja == chave, PedidoOnline.situacao == "novo")
                    .order_by(PedidoOnline.id).limit(50).all())
         return {"pedidos": [_publico(p) for p in pedidos]}
+
+    @router.post("/v1/pedidos-online/{pedido_id}/pix")
+    def informar_pix(pedido_id: int, corpo: dict = Body(default={}), acesso=Depends(autenticar),
+                     db: Session = Depends(get_db)):
+        """O caixa conta o que houve com o Pix do pedido. Só anda para a frente: gerando > aguardando > pago.
+        Repetir o mesmo aviso é inofensivo (dois caixas da loja, ou a rede caiu no meio)."""
+        chave = _do_caixa(acesso, db)
+        p = db.get(PedidoOnline, pedido_id)
+        if p is None or p.chave_loja != chave:
+            raise HTTPException(status_code=404, detail="Pedido não encontrado.")
+        dados = _dados(p)
+        pix = dados.get("pix")
+        if not isinstance(pix, dict):
+            raise HTTPException(status_code=409, detail="Este pedido não é pago por Pix no cardápio.")
+        novo_estado = str((corpo or {}).get("estado") or "")
+        if novo_estado not in ("aguardando", "pago", "falhou"):
+            raise HTTPException(status_code=422, detail="Estado do Pix inválido.")
+        atual = pix.get("estado") or "gerando"
+        if p.situacao != "novo" or atual in ("pago", "falhou"):
+            return {"estado": atual, "situacao": p.situacao}          # já decidido: nada muda
+        if novo_estado == "falhou":
+            _desfazer_pix(p, dados, _txt((corpo or {}).get("motivo"), 160) or "O Pix não foi pago a tempo.")
+            db.commit()
+            return {"estado": "falhou", "situacao": p.situacao}
+        provedor_id = _txt((corpo or {}).get("provedor_id"), 40)
+        if novo_estado == "aguardando":
+            if atual == "aguardando":
+                return {"estado": atual, "situacao": p.situacao}      # o primeiro código vale
+            copia = str((corpo or {}).get("copia_cola") or "").strip()
+            if not 20 <= len(copia) <= 600 or not provedor_id:
+                raise HTTPException(status_code=422, detail="Faltou o código do Pix.")
+            pix.update({"estado": "aguardando", "copia_cola": copia, "provedor_id": provedor_id})
+        else:
+            if provedor_id and pix.get("provedor_id") and provedor_id != pix["provedor_id"]:
+                raise HTTPException(status_code=409, detail="Este pagamento não é o Pix deste pedido.")
+            pix.update({"estado": "pago", "pago_cent": max(0, _int((corpo or {}).get("valor_cent"))),
+                        **({"provedor_id": provedor_id} if provedor_id else {})})
+        dados["pix"] = pix
+        p.dados = json.dumps(dados, ensure_ascii=False)
+        p.atualizado_em = _agora().strftime("%Y-%m-%d %H:%M:%S")
+        db.commit()
+        return {"estado": pix["estado"], "situacao": p.situacao}
 
     def _responder(pedido_id: int, acesso, db: Session, situacao_nova: str, motivo: str | None = None) -> dict:
         chave = _do_caixa(acesso, db)

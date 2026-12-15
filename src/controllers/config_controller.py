@@ -140,6 +140,8 @@ CAMPOS_CONFIG = [
      "Módulos"),
     ("pedido_online_minimo", "Pedido online: valor mínimo do pedido (R$; 0 = sem mínimo)", "texto", "Módulos"),
     ("pedido_online_retirada", "Pedido online: o cliente pode escolher retirar na loja", "sn", "Módulos"),
+    ("pedido_online_pix", "Pedido online da mesa: o cliente pode pagar no Pix pelo cardápio e o pedido chega pago "
+                          "(precisa do Pix integrado ligado em Integrações)", "sn", "Módulos"),
     ("integracao_ifood_estado", "iFood (preparação apenas; não recebe pedidos)", "escolha", "Integrações",
      [("desativado", "Desativado"), ("preparacao", "Em preparação (sem operação)")]),
     ("integracao_nfce_estado", "NFC-e SP (preparação apenas; não emite notas)", "escolha", "Integrações",

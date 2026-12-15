@@ -14,8 +14,11 @@ from PySide6.QtWidgets import QApplication, QPushButton
 
 from src.controllers.pedido_online_controller import detalhe, marca, resumo
 from src.sync import pedidos_online as rede
+from src.sync import pix_pedido
 
 INTERVALO_MS = 30_000
+INTERVALO_PIX_MS = 10_000          # loja que recebe Pix pelo cardápio: o cliente espera o código na tela dele
+INTERVALO_PIX_ESPERANDO_MS = 5_000  # há cliente com o código na mão: confere o pagamento mais depressa
 
 
 class VigiaPedidosOnline(QObject):
@@ -30,6 +33,7 @@ class VigiaPedidosOnline(QObject):
         self.vistos: set[int] = set()
         self.erro = ""
         self._buscando = False
+        self._intervalo_ms = intervalo_ms
         self.chegou.connect(self._receber)
         self.timer = QTimer(self)
         self.timer.setInterval(intervalo_ms)
@@ -53,7 +57,7 @@ class VigiaPedidosOnline(QObject):
         except Exception:  # noqa: BLE001 - o botão some, o caixa segue
             return False
 
-    def buscar(self, sincrono: bool = False, http=None) -> None:
+    def buscar(self, sincrono: bool = False, http=None, provedor=None) -> None:
         if not self.ligado():
             self.pedidos = []
             self._mostrar()
@@ -61,10 +65,21 @@ class VigiaPedidosOnline(QObject):
         if self._buscando:
             return
         origens = rede.fontes(self.ctx.banco)      # nuvem (QR e mesa) e Insta-BDelivery (entrega e retirada)
+        try:                                        # token e dados da loja são lidos aqui: a thread não toca no banco
+            self.dados_pix = pix_pedido.preparar(self.ctx.banco)
+        except Exception:  # noqa: BLE001 - sem Pix pelo cardápio nesta volta; os outros pedidos seguem
+            self.dados_pix = None
+        dados_pix = self.dados_pix
 
         def trabalhar():
             try:
-                self.chegou.emit(*rede.consultar_fontes(origens, http))
+                pedidos, erro = rede.consultar_fontes(origens, http)
+                if dados_pix and pedidos:
+                    try:                            # gera o código, confere o pagamento e avisa a nuvem (só rede)
+                        pix_pedido.processar(dados_pix, pedidos, provedor, http)
+                    except Exception:  # noqa: BLE001 - o Pix tenta de novo na próxima volta
+                        pass
+                self.chegou.emit(pedidos, erro)
             except Exception as e:  # noqa: BLE001 - sem rede: tenta de novo na próxima volta
                 self.chegou.emit([], str(e))
 
@@ -77,6 +92,14 @@ class VigiaPedidosOnline(QObject):
     def _receber(self, pedidos: list, erro: str) -> None:
         self._buscando = False
         self.erro = erro
+        # Pix pelo cardápio: enquanto o cliente espera o código ou paga, a busca roda mais depressa.
+        dados_pix = getattr(self, "dados_pix", None)
+        intervalo = (INTERVALO_PIX_ESPERANDO_MS if pix_pedido.esperando(pedidos)
+                     else min(self._intervalo_ms, INTERVALO_PIX_MS) if dados_pix else self._intervalo_ms)
+        if self.timer.interval() != intervalo:
+            self.timer.setInterval(intervalo)
+        # Pedido com Pix pelo cardápio só vai para o caixa depois de pago e conferido no Mercado Pago.
+        pedidos = [p for p in pedidos if pix_pedido.pronto_para_o_caixa(p)]
         if erro and not pedidos:                    # com um canal fora do ar, os pedidos do outro seguem na tela
             self._mostrar()
             return
@@ -138,6 +161,32 @@ class VigiaPedidosOnline(QObject):
         self._mostrar()
 
 
+def _devolver_pix(janela, vigia: VigiaPedidosOnline, pedido: dict) -> bool:
+    """Recusar um pedido já pago devolve o Pix. Sem a devolução confirmada, o pedido não é recusado: o dinheiro do
+    cliente não pode ficar sem dono."""
+    from src.core import formatacao as fmt
+    dialogos = janela.dialogos
+    valor = fmt.fmt_brl(int(pedido["pix"].get("pago_cent") or pedido.get("total_cent") or 0))
+    if not dialogos.confirmar("Pedido já pago", f"Este pedido foi pago no Pix ({valor}).\n"
+                              "Ao recusar, o valor é devolvido ao cliente pelo Mercado Pago.\n\nDevolver e recusar?"):
+        return False
+    dados = getattr(vigia, "dados_pix", None) or pix_pedido.preparar(janela.ctx.banco)
+    try:
+        resposta = pix_pedido.devolver(dados, pedido) if dados else None
+    except Exception:  # noqa: BLE001 - a tela explica; nada é recusado
+        resposta = None
+    if resposta is None or resposta.situacao != "devolvido":
+        dialogos.erro("Pedido já pago", "Não consegui devolver o Pix agora"
+                      + (f": {resposta.mensagem}" if resposta is not None and resposta.mensagem else ".")
+                      + "\nO pedido continua na lista. Tente de novo, ou devolva pelo aplicativo do Mercado Pago "
+                        "antes de recusar.")
+        return False
+    janela.ctx.banco.log("pedido_online_pix_devolvido",
+                         f"Pedido {pedido.get('numero')}: Pix {pedido['pix'].get('provedor_id')} devolvido ({valor})",
+                         getattr(janela.ctx, "operador_id", None))
+    return True
+
+
 def atender(janela, vigia: VigiaPedidosOnline) -> None:
     """Botão do caixa: escolhe o pedido e aceita (vira entrega) ou recusa (com o motivo)."""
     dialogos = janela.dialogos
@@ -192,6 +241,8 @@ def atender(janela, vigia: VigiaPedidosOnline) -> None:
     elif acao == "recusar":
         motivo = dialogos.pedir_texto("Recusar pedido", "Motivo (o cliente vê no cardápio):", padrao="Produto em falta")
         if not (motivo or "").strip():
+            return
+        if (pedido.get("pix") or {}).get("estado") == "pago" and not _devolver_pix(janela, vigia, pedido):
             return
         try:
             rede.recusar(janela.ctx.banco, pedido["id"], motivo.strip())

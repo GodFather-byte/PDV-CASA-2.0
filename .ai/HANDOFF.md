@@ -29,6 +29,17 @@ da adega junta os dois.
 - Guia: `docs/ADEGA_COM_COZINHA.md`. Testes: `tests/test_cozinha_adega.py`, `tests/test_qt_cozinha_adega.py`,
   `tests/test_setores_nuvem.py` (no portão do deploy) e dois casos novos em `tests/test_qt_pedido_online.py`.
 
+## 2026-12-15: Pix pelo cardápio no pedido da mesa (1.14.58)
+- Opção `pedido_online_pix` (desligada de fábrica; exige `pix_integrado` + token). O cardápio publica `pix_online`.
+- Nuvem (`backend/pedido_online.py`): `pagamento = "pix_online"` só com mesa; `pix.estado` gerando > aguardando > pago;
+  rota `POST /v1/pedidos-online/{id}/pix`; pedido sem código em 2 min é desfeito. Sem token na nuvem.
+- Caixa: `src/sync/pix_pedido.py` (só rede, roda na thread do vigia: gera, confere no Mercado Pago, avisa a nuvem;
+  idempotente por `referencia_pix`), `ui_qt/pedidos_online.py` (esconde o que não está pago e conferido; busca a cada
+  10 s com a opção ligada e 5 s com cliente esperando; recusar pago devolve o Pix), `_lancar_pix` lança o pagamento
+  na conta da mesa e grava em `pix_cobrancas`.
+- Página: `backend/cardapio_web` (opção "Pagar agora no Pix", código e copiar; cache `cardapio-v6`).
+- Não testado com Mercado Pago real nem celular real. Falta: Pix pelo cardápio em entrega/retirada.
+
 ## 2026-12-15: pedido pelo QR da mesa no Will Adega (1.14.57)
 - O pedido de mesa (já pronto no Will Restaurante) passou a valer no Will Adega com `usar_mesas` ligado:
   `backend/pedido_online.py` (`EDICOES_MESA`), `src/controllers/pedido_mesa_controller.py`, `src/sync/cardapio_envio.py`.

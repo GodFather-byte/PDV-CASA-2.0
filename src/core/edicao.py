@@ -45,7 +45,7 @@ CHAVES_HOTEL = frozenset({"usar_hotel", "hotel_checkin_hora", "hotel_checkout_ho
 
 # Pedido online pelo cardápio: só no Will Adega. Na boate o cardápio é só consulta e estas opções não aparecem.
 CHAVES_PEDIDO_ONLINE = frozenset({"pedido_online", "pedido_online_whatsapp", "pedido_online_minimo",
-                                  "pedido_online_retirada"})
+                                  "pedido_online_retirada", "pedido_online_pix"})
 
 
 @dataclass(frozen=True)

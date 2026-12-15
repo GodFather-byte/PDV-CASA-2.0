@@ -85,3 +85,11 @@ class MercadoPagoPix:
 
     def cancelar(self, provedor_id: str) -> Cobranca:
         return self._chamar("put", f"{BASE}/{provedor_id}", json={"status": "cancelled"})
+
+    def devolver(self, provedor_id: str, referencia: str) -> Cobranca:
+        """Devolve o Pix inteiro ao pagador (`POST /v1/payments/ID/refunds`). A resposta é a devolução, não o
+        pagamento: `situacao` "erro" ou None = não devolveu; qualquer outra = o Mercado Pago aceitou devolver."""
+        r = self._chamar("post", f"{BASE}/{provedor_id}/refunds", {"X-Idempotency-Key": f"devolucao-{referencia}"}, json={})
+        if r.situacao not in (None, "erro"):
+            r.situacao = "devolvido"
+        return r
