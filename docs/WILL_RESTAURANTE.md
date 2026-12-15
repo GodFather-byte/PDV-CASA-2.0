@@ -55,7 +55,8 @@ para retomar depois de falha de rede. O acerto continua no caixa; preços e serv
 O número da mesa no QR não é autenticação de presença física. O fluxo mantém a confirmação do operador.
 
 Schema 49: pedidos_mesa_importados. Testes: tests.test_pedido_mesa.
-A Adega continua aceitando entrega/retirada; não recebe pedidos de mesa.
+A partir da 1.14.57 o Will Adega com **Mesas e comandas** ligado recebe o pedido da mesa do mesmo jeito
+(adega que serve lanche e porção no local). Adega só de balcão continua com entrega e retirada.
 
 ## Etapa 5 — cozinha no tablet / TV
 

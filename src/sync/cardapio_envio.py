@@ -184,7 +184,7 @@ def config_pedido(banco) -> dict:
                for r in banco.todos("SELECT nome, taxa_cent FROM bairros ORDER BY nome LIMIT 300")]
     return {"ligado": True, "whatsapp": whatsapp, "minimo_cent": max(0, minimo), "taxa_padrao_cent": max(0, padrao),
             "retirada": banco.cfg_bool("pedido_online_retirada", True), "bairros": bairros,
-            "mesas": (min(999, max(0, banco.cfg_int("num_mesas", 0))) if edicao.atual().chave == "willrestaurante"
+            "mesas": (min(999, max(0, banco.cfg_int("num_mesas", 0))) if edicao.atual().chave in {"willrestaurante", "willadega"}
                       and banco.cfg_bool("usar_mesas") else 0)}
 
 

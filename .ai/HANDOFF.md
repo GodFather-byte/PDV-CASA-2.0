@@ -29,6 +29,11 @@ da adega junta os dois.
 - Guia: `docs/ADEGA_COM_COZINHA.md`. Testes: `tests/test_cozinha_adega.py`, `tests/test_qt_cozinha_adega.py`,
   `tests/test_setores_nuvem.py` (no portão do deploy) e dois casos novos em `tests/test_qt_pedido_online.py`.
 
+## 2026-12-15: pedido pelo QR da mesa no Will Adega (1.14.57)
+- O pedido de mesa (já pronto no Will Restaurante) passou a valer no Will Adega com `usar_mesas` ligado:
+  `backend/pedido_online.py` (`EDICOES_MESA`), `src/controllers/pedido_mesa_controller.py`, `src/sync/cardapio_envio.py`.
+  Adega só de balcão não publica mesas. Testes em `tests/test_pedido_mesa.py`. Guia: `docs/ADEGA_COM_COZINHA.md`.
+
 ## Pendências (ideias conversadas, nada combinado)
 
 - Observação por item no pedido online (hoje o cliente escreve uma observação geral, que vai no papel da cozinha).

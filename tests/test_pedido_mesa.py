@@ -49,8 +49,17 @@ class TestePedidoMesa(BaseCaixa):
     def test_mesa_fora_da_faixa_e_edicao_errada_recusam(self):
         with self.assertRaises(ErroNegocio):
             self.ctrl.importar(self.pedido(mesa=100000))
-        with patch.dict(os.environ, {"PDV_EDICAO": "willadega"}), self.assertRaises(ErroNegocio):
+        with patch.dict(os.environ, {"PDV_EDICAO": "willvariedades"}), self.assertRaises(ErroNegocio):
             self.ctrl.importar(self.pedido())
+
+    def test_adega_com_mesas_recebe_pedido_da_mesa_e_sem_mesas_recusa(self):
+        # A adega que serve lanche e porção no local: o pedido do QR cai na conta da mesa, como no restaurante.
+        with patch.dict(os.environ, {"PDV_EDICAO": "willadega"}):
+            resultado = self.ctrl.importar(self.pedido(201))
+            self.assertEqual(self.caixa.obter(resultado["venda_id"])["modalidade"], "mesa")
+            self.banco.cfg_set("usar_mesas", "N")       # adega só de balcão: continua sem pedido de mesa
+            with self.assertRaises(ErroNegocio):
+                self.ctrl.importar(self.pedido(202))
 
     def test_cancelamento_da_conta_marca_todos_os_pedidos(self):
         a = self.ctrl.importar(self.pedido())
@@ -111,6 +120,25 @@ class TestePedidoMesaNaNuvem(BasePedido):
         resultado = self.ctrl.importar(novos[0])
         self.assertEqual(self.caixa.obter(resultado["venda_id"])["modalidade"], "mesa")
         self.assertTrue(self.ctrl.importar(novos[0])["ja_existia"])
+
+    def test_adega_publica_mesas_e_a_nuvem_aceita_o_pedido_da_mesa(self):
+        from src.sync import cardapio_envio
+        with nuvem.SessionLocal() as db:
+            db.query(nuvem.Loja).filter_by(chave_loja="ADEGA-1").update({"edicao": "willadega"})
+            db.commit()
+        with patch.dict(os.environ, {"PDV_EDICAO": "willadega"}):
+            self.assertGreaterEqual(cardapio_envio.config_pedido(self.banco)["mesas"], 1)
+            self.banco.cfg_set("loja_nome", "Adega com mesas")       # muda o catálogo para reenviar
+            cardapio_envio.enviar(self.banco, _Http(self.http))
+            self.assertGreaterEqual(self.http.get("/v1/cardapio?loja=ADEGA-1&mesa=1").json()["pedido"]["mesas"], 1)
+            corpo = {"loja": "ADEGA-1", "mesa": 1, "nome": "Ana", "telefone": "11999990000",
+                     "itens": [{"codigo": self.cod_skol, "qtd": 1}]}
+            self.assertEqual(self.http.post("/v1/cardapio/pedido", json=corpo).status_code, 200)
+            novos = self.http.get("/v1/pedidos-online", headers=cabecalho()).json()["pedidos"]
+            self.assertEqual(novos[0]["mesa"], 1)
+            self.assertEqual(self.caixa.obter(self.ctrl.importar(novos[0])["venda_id"])["modalidade"], "mesa")
+            self.banco.cfg_set("usar_mesas", "N")                    # sem mesas, a adega não publica nenhuma
+            self.assertEqual(cardapio_envio.config_pedido(self.banco)["mesas"], 0)
 
     def test_confirmacao_e_cancelamento_retomam_fila_da_mesa(self):
         corpo = {"loja": "ADEGA-1", "mesa": 1, "nome": "Ana", "telefone": "11999990000",

@@ -6,7 +6,7 @@ from src.core.erros import ErroNegocio
 def importar(ctrl, pedido):
     b = ctrl.banco
     mesa, pedido_id = pedido.get("mesa"), pedido.get("id")
-    if edicao.atual().chave != "willrestaurante" or not b.cfg_bool("usar_mesas"):
+    if edicao.atual().chave not in {"willrestaurante", "willadega"} or not b.cfg_bool("usar_mesas"):
         raise ErroNegocio("Pedido online de mesa não está disponível nesta edição.")
     if type(mesa) is not int or not 1 <= mesa <= b.cfg_int("num_mesas", 0):
         raise ErroNegocio("Mesa fora da configuração da loja.")
