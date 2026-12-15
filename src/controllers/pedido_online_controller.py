@@ -9,7 +9,8 @@ from __future__ import annotations
 from src.core import formatacao as fmt
 from src.core.erros import ErroNegocio
 
-PAGAMENTOS = {"dinheiro": "Dinheiro", "pix": "Pix na entrega", "cartao": "Cartão na entrega"}
+PAGAMENTOS = {"dinheiro": "Dinheiro", "pix": "Pix na entrega", "cartao": "Cartão na entrega",
+              "pix_online": "PAGO NO PIX pelo cardápio"}
 
 
 def marca(numero, canal: str = "") -> str:
@@ -55,8 +56,9 @@ def resumo(pedido: dict) -> str:
     itens = sum(_qtd(i) for i in pedido.get("itens") or [])
     texto_itens = _texto_qtd(itens)
     origem = "Insta " if pedido.get("canal") == "insta" else ""
+    pago = " · PAGO NO PIX" if (pedido.get("pix") or {}).get("estado") == "pago" else ""
     return (f"{origem}#{pedido.get('numero')} · {pedido.get('nome', '')} · {onde} · {texto_itens} "
-            f"ite{'ns' if itens != 1 else 'm'} · {fmt.fmt_brl(int(pedido.get('total_cent') or 0))}")
+            f"ite{'ns' if itens != 1 else 'm'} · {fmt.fmt_brl(int(pedido.get('total_cent') or 0))}{pago}")
 
 
 def detalhe(pedido: dict) -> str:

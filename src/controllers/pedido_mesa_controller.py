@@ -3,6 +3,35 @@ from src.core import edicao, formatacao as fmt
 from src.core.erros import ErroNegocio
 
 
+def referencia_pix(pedido_id) -> str:
+    """A mesma no Mercado Pago (chave de idempotência e referência externa) e em `pix_cobrancas`: um Pix por pedido."""
+    return f"willpdv-pedido-online-{int(pedido_id)}"
+
+
+def _lancar_pix(ctrl, pedido, venda_id) -> None:
+    """O pedido chegou pago pelo cardápio: o Pix entra como pagamento na conta da mesa, na mesma transação dos itens.
+    Só vale o que o caixa conferiu no Mercado Pago (`pix.conferido`, posto por `src/sync/pix_pedido.py`)."""
+    pix = pedido.get("pix")
+    if not isinstance(pix, dict):
+        return
+    b = ctrl.banco
+    valor = pix.get("pago_cent")
+    if pix.get("estado") != "pago" or not pix.get("conferido") or type(valor) is not int or valor <= 0:
+        raise ErroNegocio("O Pix deste pedido ainda não foi confirmado pelo Mercado Pago. Espere a confirmação.")
+    from src.fiscal import nfce
+    forma = next((f["id"] for f in b.todos("SELECT id, tipo, forma_fiscal FROM tipos_pagamento WHERE ativo = 1 AND caixa = 1 "
+                                           "ORDER BY id") if nfce.forma_fiscal(f["tipo"], f["forma_fiscal"]) == "17"), None)
+    if forma is None:
+        raise ErroNegocio("Não há forma de pagamento Pix ativa no caixa para lançar o Pix deste pedido "
+                          "(Cadastros > Formas de pagamento).")
+    pagamento_id = ctrl.caixa.adicionar_pagamento(venda_id, forma, valor)
+    b.inserir("pix_cobrancas", {
+        "venda_id": venda_id, "valor_cent": valor, "referencia": referencia_pix(pedido["id"]),
+        "provedor_id": str(pix.get("provedor_id") or "") or None, "situacao": "aprovado",
+        "mensagem": f"Pago pelo cardápio (pedido online {pedido.get('numero')})"[:300], "pagamento_id": pagamento_id,
+        "operador_id": ctrl.operador_id, "criada_em": fmt.agora(), "aprovada_em": fmt.agora()})
+
+
 def importar(ctrl, pedido):
     b = ctrl.banco
     mesa, pedido_id = pedido.get("mesa"), pedido.get("id")
@@ -37,5 +66,6 @@ def importar(ctrl, pedido):
                                      opcoes_ids=opcoes_ids))
         b.executar("INSERT INTO pedidos_mesa_importados(pedido_id, venda_id, criado_em) VALUES (?,?,?)",
                    (pedido_id, venda_id, fmt.agora()))
+        _lancar_pix(ctrl, pedido, venda_id)
         b.log("pedido_mesa_aceito", f"Pedido {pedido_id}: mesa {mesa}, venda {venda_id}", ctrl.operador_id)
         return {"venda_id": venda_id, "faltando": [], "ja_existia": False, "item_ids": item_ids}

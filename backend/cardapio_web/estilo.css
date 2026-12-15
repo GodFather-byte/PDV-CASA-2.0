@@ -163,3 +163,9 @@ input[type=checkbox] { accent-color: #11694f; }
 @media (min-width: 600px) {
   .carrinho, .opcoes { margin: auto; border-radius: 16px; }
 }
+
+/* Pix pelo cardápio: o código copia e cola e o botão de copiar. */
+.pix-caixa { display: grid; gap: 10px; margin: 12px 0; }
+.pix-caixa textarea { width: 100%; box-sizing: border-box; padding: 10px; border: 1px solid currentColor; border-radius: 10px;
+  background: transparent; color: inherit; font: 13px/1.35 ui-monospace, Menlo, Consolas, monospace; word-break: break-all; resize: none; opacity: .85; }
+.pix-caixa button.enviar { width: 100%; border: 0; cursor: pointer; font: inherit; font-weight: 700; }

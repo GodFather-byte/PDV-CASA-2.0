@@ -150,7 +150,7 @@ CONFIG_PADRAO = {
     "cozinha_web_ativo": "N", "cozinha_web_porta": "8766",
     "cozinha_web_pin_hash": "", "cozinha_web_operador_id": "",
     "cardapio_digital": "N", "pedido_online": "N", "pedido_online_whatsapp": "", "pedido_online_minimo": "0",
-    "pedido_online_retirada": "S",
+    "pedido_online_retirada": "S", "pedido_online_pix": "N",
     # Central do fornecedor (src/sync/ponte.py): desligada até o fornecedor provisionar este caixa. O ID do caixa nasce
     # sozinho (UUID) e o token é do caixa, emitido pelo fornecedor (não é o api_token da loja).
     "central_ponte_ativa": "N", "central_caixa_id": "", "central_caixa_token": "",

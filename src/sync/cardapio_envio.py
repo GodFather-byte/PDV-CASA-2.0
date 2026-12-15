@@ -185,7 +185,15 @@ def config_pedido(banco) -> dict:
     return {"ligado": True, "whatsapp": whatsapp, "minimo_cent": max(0, minimo), "taxa_padrao_cent": max(0, padrao),
             "retirada": banco.cfg_bool("pedido_online_retirada", True), "bairros": bairros,
             "mesas": (min(999, max(0, banco.cfg_int("num_mesas", 0))) if edicao.atual().chave in {"willrestaurante", "willadega"}
-                      and banco.cfg_bool("usar_mesas") else 0)}
+                      and banco.cfg_bool("usar_mesas") else 0),
+            "pix_online": pix_pelo_cardapio(banco)}
+
+
+def pix_pelo_cardapio(banco) -> bool:
+    """O cliente pode pagar o pedido da mesa no Pix pelo cardápio: a opção ligada e o Pix integrado pronto (com token).
+    O token não sai do caixa: é ele que gera a cobrança e confere o pagamento (`src/sync/pix_pedido.py`)."""
+    return (banco.cfg_bool("pedido_online_pix", False) and banco.cfg_bool("pix_integrado", False)
+            and bool((banco.cfg("pix_mp_token") or "").strip()))
 
 
 def _hash(corpo: dict) -> str:

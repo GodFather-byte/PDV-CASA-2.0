@@ -152,3 +152,82 @@ class TestePedidoOnlineNoCaixa(BaseCaixaQt):
             venda = self.ctx.caixa.obter(self.j.venda_id)
             self.assertEqual((venda["modalidade"], venda["posicao"], venda["comanda"]), ("mesa", 2, 0))
             self.assertEqual(self.respostas, [("aceitar", 31)])
+
+    def test_pix_pelo_cardapio_so_aparece_pago_entra_na_mesa_e_recusar_devolve(self):
+        """Pedido da mesa pago no Pix pelo cardápio: escondido até o Mercado Pago confirmar; aceitar lança os itens e o
+        pagamento na conta; recusar devolve o Pix antes de avisar a nuvem."""
+        from src.pagamentos.mercadopago_pix import Cobranca
+        from src.sync import pix_pedido
+        from src.controllers.pedido_mesa_controller import referencia_pix
+        from src.ui_qt import pedidos_online as tela
+        for chave, valor in (("usar_mesas", "S"), ("num_mesas", "5"), ("pix_integrado", "S"), ("pix_mp_token", "APP_USR-x"),
+                             ("pix_email_pagador", "caixa@adega.test"), ("pedido_online_pix", "S")):
+            self.banco.cfg_set(chave, valor)
+        self.na_nuvem[0].update({"mesa": 2, "retirada": True, "pagamento": "pix_online", "total_cent": 900,
+                                 "itens": [{"codigo": "101", "nome": "SKOL", "qtd": 2}], "pix": {"estado": "gerando"}})
+        estado = {"status": "pending"}
+
+        class MP:
+            devolvidos = []
+
+            def _r(self):
+                return Cobranca({"pending": "pendente", "approved": "aprovado"}[estado["status"]], "", "9001", "00020126" + "7" * 40,
+                                "", {"transaction_amount": 9.0, "external_reference": referencia_pix(31)})
+
+            def criar(self, *a, **k):
+                return self._r()
+
+            def consultar(self, pid):
+                return self._r()
+
+            def devolver(self, pid, ref):
+                self.devolvidos.append((pid, ref))
+                return Cobranca("devolvido")
+
+        mp = MP()
+        avisos = []
+
+        def nuvem_pix(base, token, metodo, caminho, http=None, corpo=None):
+            avisos.append(corpo["estado"])
+            self.na_nuvem[0]["pix"] = {**self.na_nuvem[0]["pix"], **corpo}
+            return {"estado": corpo["estado"]}
+
+        v = self.j.vigia_pedidos
+        with mock.patch("src.sync.pix_pedido.rede._pedir", side_effect=nuvem_pix):
+            v.buscar(sincrono=True, provedor=mp)                             # gera o código: nada no botão, sem apito
+            self.assertEqual((avisos, v.pedidos, self.bip.call_count), (["aguardando"], [], 0))
+            self.assertEqual(v.timer.interval(), tela.INTERVALO_PIX_ESPERANDO_MS)
+            estado["status"] = "approved"
+            v.buscar(sincrono=True, provedor=mp)                             # pagou: agora o caixa vê e apita
+            self.assertEqual(avisos, ["aguardando", "pago"])
+            self.assertEqual(self.j.btn_pedidos_online.text(), "🛵 1 pedido online")
+            self.assertEqual(self.bip.call_count, 1)
+            self.assertIn("PAGO NO PIX", self.j.lbl_status.text())
+            self.assertEqual(v.timer.interval(), tela.INTERVALO_PIX_MS)
+
+            self.j.dialogos.escolhas = [31, "recusar"]                       # recusar um pedido pago: devolve antes
+            self.j.dialogos.textos = ["Produto em falta"]
+            self.j.dialogos.confirmacoes = [False]
+            self.j.btn_pedidos_online.click()
+            self.assertEqual((mp.devolvidos, self.respostas), ([], []))      # desistiu de devolver: nada é recusado
+            with mock.patch.object(pix_pedido, "MercadoPagoPix", return_value=mp):
+                self.j.dialogos.escolhas = [31, "recusar"]
+                self.j.dialogos.textos = ["Produto em falta"]
+                self.j.dialogos.confirmacoes = [True]
+                self.j.btn_pedidos_online.click()
+            self.assertEqual(mp.devolvidos, [("9001", referencia_pix(31))])
+            self.assertEqual(self.respostas, [("recusar", 31, "Produto em falta")])
+
+            self.respostas.clear()                                           # outro pedido pago: aceitar
+            self.na_nuvem[0].update({"id": 32, "numero": 6, "pix": {"estado": "aguardando", "provedor_id": "9001"}})
+            with mock.patch("src.sync.pix_pedido.referencia_pix", side_effect=lambda pid: referencia_pix(31)):
+                v.buscar(sincrono=True, provedor=mp)
+            self.j.dialogos.escolhas = [32, "aceitar"]
+            with mock.patch.object(self.j, "_enviar_remoto"):
+                self.j.btn_pedidos_online.click()
+        venda = self.ctx.caixa.obter(self.j.venda_id)
+        self.assertEqual((venda["modalidade"], venda["posicao"]), ("mesa", 2))
+        pagos = [p["valor_cent"] for p in self.banco.todos("SELECT valor_cent FROM pagamentos_venda WHERE venda_id = ?",
+                                                           (venda["id"],))]
+        self.assertEqual(pagos, [900])
+        self.assertEqual(self.respostas, [("aceitar", 32)])

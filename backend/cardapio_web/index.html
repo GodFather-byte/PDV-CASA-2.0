@@ -52,7 +52,7 @@
           <input id="f-endereco" maxlength="160" autocomplete="street-address"></label>
         <label>Bairro <select id="f-bairro"></select></label>
       </div>
-      <label>Pagamento na entrega <select id="f-pagamento"></select></label>
+      <label><span id="rotulo-pagamento">Pagamento na entrega</span> <select id="f-pagamento"></select></label>
       <label id="linha-troco">Troco para quanto? (opcional) <input id="f-troco" inputmode="decimal" maxlength="10"
         placeholder="Ex.: 100,00"></label>
       <label>Observação (opcional) <input id="f-obs" maxlength="200" placeholder="Ex.: bem gelada"></label>
@@ -62,6 +62,11 @@
     </form>
     <div id="resultado" class="resultado" hidden>
       <p id="resultado-texto"></p>
+      <div id="pix-caixa" class="pix-caixa" hidden>
+        <p id="pix-texto" role="status"></p>
+        <textarea id="pix-codigo" readonly rows="4" aria-label="Código Pix copia e cola" hidden></textarea>
+        <button id="pix-copiar" class="enviar" type="button" hidden>Copiar código Pix</button>
+      </div>
       <a id="abrir-whatsapp" class="enviar" target="_blank" rel="noopener">Enviar também pelo WhatsApp</a>
     </div>
   </dialog>

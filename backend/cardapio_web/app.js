@@ -310,8 +310,20 @@
     $("linha-retirada").hidden = !!mesaPedido || !cfg.retirada;
     if (mesaPedido) {
       $("aviso-topo").textContent = "Pedido para a mesa " + mesaPedido + ". A equipe confirma antes de lançar na conta.";
+      $("rotulo-pagamento").textContent = "Pagamento";
       $("f-pagamento").replaceChildren(el("option", { value: "na_mesa", text: "Acertar a conta no caixa" }));
+      // A loja recebe Pix pelo cardápio: o cliente paga daqui e o pedido chega pago. Cartão e dinheiro, no caixa.
+      if (cfg.pix_online) $("f-pagamento").prepend(el("option", { value: "pix_online", text: "Pagar agora no Pix" }));
+      $("f-pagamento").selectedIndex = 0;
     }
+    $("pix-copiar").addEventListener("click", copiarPix);
+    $("situacao-pedido").addEventListener("click", () => {
+      if (!$("pix-caixa").hidden && !$("carrinho").open) {       // voltou do banco: o código continua a um toque
+        $("form-pedido").hidden = true;
+        $("resultado").hidden = false;
+        $("carrinho").showModal();
+      }
+    });
     const salvo = guardado("cliente") || {};
     for (const campo of ["nome", "telefone", "endereco"]) if (salvo[campo]) $("f-" + campo).value = salvo[campo];
     $("barra-carrinho").addEventListener("click", abrirCarrinho);
@@ -417,14 +429,49 @@
       $("form-pedido").hidden = true;
       $("resultado").hidden = false;
       $("resultado-texto").textContent = "Pedido #" + resposta.numero + " enviado! Total " + reais(resposta.total_cent) +
-        ". A loja vai confirmar.";
+        (resposta.pix ? ". Falta pagar o Pix." : ". A loja vai confirmar.");
       $("abrir-whatsapp").href = resposta.whatsapp_url;
+      mostrarPix(resposta.pix, "novo");
       acompanhar();
     } catch (_) {
       $("erro-pedido").textContent = "Sem conexão. Tente de novo.";
     } finally {
       botao.disabled = false;
     }
+  }
+
+  // Pix pelo cardápio: a loja gera o código (leva alguns segundos), o cliente copia, paga no banco e volta.
+  function mostrarPix(pix, situacao) {
+    const caixa = $("pix-caixa");
+    const esperando = !!pix && situacao === "novo" && (pix.estado === "gerando" || pix.estado === "aguardando");
+    caixa.hidden = !pix || (situacao !== "novo" && pix.estado !== "pago");
+    $("abrir-whatsapp").hidden = esperando;                       // o recado para a loja só depois de pago
+    if (!pix) return false;
+    const temCodigo = pix.estado === "aguardando" && !!pix.copia_cola;
+    $("pix-codigo").hidden = $("pix-copiar").hidden = !temCodigo;
+    if (temCodigo && $("pix-codigo").value !== pix.copia_cola) $("pix-codigo").value = pix.copia_cola;
+    $("pix-texto").textContent =
+      pix.estado === "gerando" ? "Gerando o seu Pix de " + reais(pix.valor_cent) + "… leva alguns segundos." :
+      temCodigo ? "Pix de " + reais(pix.valor_cent) + ": copie o código, pague no aplicativo do banco e volte aqui. " +
+        "O pedido vai para a loja assim que o pagamento cair." :
+      pix.estado === "pago" ? "Pix recebido! O pedido já está com a loja." : "";
+    return esperando;
+  }
+
+  async function copiarPix() {
+    const campo = $("pix-codigo");
+    let copiou = false;
+    try {
+      await navigator.clipboard.writeText(campo.value);
+      copiou = true;
+    } catch (_) {
+      campo.focus();
+      campo.select();
+      campo.setSelectionRange(0, campo.value.length);
+      try { copiou = document.execCommand("copy"); } catch (_e) { copiou = false; }
+    }
+    $("pix-copiar").textContent = copiou ? "Código copiado ✓" : "Toque no código e copie";
+    setTimeout(() => { $("pix-copiar").textContent = "Copiar código Pix"; }, 4000);
   }
 
   let timerSituacao = null;
@@ -441,12 +488,16 @@
         novo: "aguardando a loja confirmar", aceito: "confirmado pela loja",
         saiu: "saiu para entrega", entregue: "entregue", recusado: "recusado", cancelado: "cancelado pela loja",
       };
+      const esperandoPix = mostrarPix(s.pix, s.situacao);
       faixa.hidden = false;
-      faixa.textContent = "Seu pedido #" + s.numero + ": " + (textos[s.situacao] || s.situacao) +
-        (s.motivo ? " (" + s.motivo + ")" : "");
+      faixa.textContent = "Seu pedido #" + s.numero + ": " +
+        (esperandoPix ? "falta pagar o Pix. Toque aqui para ver o código"
+          : (s.pix && s.pix.estado === "pago" && s.situacao === "novo") ? "pago no Pix, aguardando a loja confirmar"
+          : (textos[s.situacao] || s.situacao)) + (s.motivo ? " (" + s.motivo + ")" : "");
+      if (s.pix && s.situacao === "recusado") $("resultado-texto").textContent = "Pedido #" + s.numero + " não seguiu: " + (s.motivo || "recusado");
       clearTimeout(timerSituacao);
       if (s.situacao === "novo" || s.situacao === "aceito" || s.situacao === "saiu") {
-        timerSituacao = setTimeout(acompanhar, 20000);
+        timerSituacao = setTimeout(acompanhar, esperandoPix ? 3000 : 20000);
       }
     } catch (_) { /* sem rede: tenta na próxima abertura */ }
   }
