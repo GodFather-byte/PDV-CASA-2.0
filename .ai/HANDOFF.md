@@ -1,3 +1,19 @@
+# Handoff de 16/12/2026 (madrugada): fechamento da cozinha por e-mail (só nuvem) e o plano da tela da cozinha
+
+Decisão do dono (EA-SUPERACOES2, adega com hamburgueria de outro dono, caixa único): quer, nesta ordem,
+1. **Feito agora (só nuvem)**: e-mail do fechamento só com a parte da cozinha para quem toca o restaurante.
+   `backend/fechamentos.py`: tabela `fechamentos_cozinha` (`FechamentoCozinha`), `destinatarios_cozinha`,
+   `montar_cozinha` (produtos, total, forma de pagamento das vendas só da cozinha; venda mista sem forma) e a fila
+   `_enviar_fila` manda as duas cartas. Campo no painel (aba Relatórios). Sai mesmo com o aviso do dono desligado.
+   Testes em `tests/test_fechamentos_nuvem.py`.
+2. **A fazer**: tela da cozinha na nuvem (página instalável, PC e celular, com som), no lugar da impressora. O caixa
+   precisa avisar a nuvem na hora (mesmo ponto do `enviar_remoto`); hoje a venda sobe em lote. O dono do restaurante
+   usa a mesma tela. Manter a impressora como reserva. Som garantido só com a tela aberta.
+3. **A fazer**: QR único (sem mesa; cliente informa nome e, se quiser, a mesa) e pedido pago indo direto para a cozinha,
+   sem clique no caixa.
+4. Combos: esperando preço, batata e refrigerantes. Insta-BDelivery: fica para entrega e retirada; cartão pelo Mercado
+   Pago no cardápio da nuvem é a alternativa combinada (mesmo esquema do Pix, o caixa gera e confere).
+
 # Handoff de 15/12/2026 (23h30): Pix integrado só no cardápio (1.14.61)
 
 - Opção nova `pix_no_caixa` (de fábrica S). Com N, `PixController.usar_no_recebimento` devolve False: o balcão recebe

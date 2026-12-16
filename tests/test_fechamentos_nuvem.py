@@ -60,6 +60,7 @@ class BaseFechamentos(BaseNuvem):
         with nuvem.SessionLocal() as db:
             db.query(fechamentos.PainelFechamento).delete()
             db.query(fechamentos.FechamentoAviso).delete()
+            db.query(fechamentos.FechamentoCozinha).delete()
             db.commit()
 
     def relogio_da_nuvem(self, quando: datetime):
@@ -136,6 +137,60 @@ class TesteAvisoPorEmail(BaseFechamentos):
     def _cliente(self):
         from tests.test_painel_dono import _ClienteSemTimeout
         return _ClienteSemTimeout(self.http)
+
+    def turno_com_cozinha(self):
+        from tests.test_setores_nuvem import criar_cozinha
+        burger = criar_cozinha(self)
+        self.venda_fechada((burger, 2), forma="Pix")                         # só cozinha: R$ 50,00 no Pix
+        self.venda_fechada((burger, 1), (self.skol, 2))                      # mista: R$ 25,00 da cozinha + R$ 16,00
+        self.venda_fechada((self.agua, 2))                                   # só adega: não entra
+        cancelada = self.venda_fechada((burger, 1))
+        self.caixa.cancelar_venda(cancelada["id"], "cliente desistiu")
+        self.turnos.fechar(self.turno, self.adm, self.turnos.resumo(self.turno)["esperado"])
+
+    def test_quem_toca_a_cozinha_recebe_so_a_parte_dela(self):
+        self.sessao = self.entrar()
+        r = self.http.post("/v1/painel/fechamentos/aviso", headers=self.sessao, json={
+            "ativo": True, "emails": "dono@exemplo.com", "emails_cozinha": "restaurante@exemplo.com"})
+        self.assertEqual(r.json()["emails_cozinha"], ["restaurante@exemplo.com"])
+        self.turno_com_cozinha()
+        self.subir()
+        cartas = {e[0]: e for e in self.emails}
+        self.assertEqual(set(cartas), {"dono@exemplo.com", "restaurante@exemplo.com"})
+        _, assunto, texto, corpo_html, anexos = cartas["restaurante@exemplo.com"]
+        self.assertIn("cozinha no turno 1", assunto)
+        self.assertIn("R$ 75,00", assunto)
+        for trecho in ("FECHAMENTO DA COZINHA", "TOTAL DA COZINHA: R$ 75,00 em 2 venda(s).", "3 x X-BURGER",
+                       "1 venda(s) só da cozinha:", "- Pix: R$ 50,00",
+                       "1 venda(s) com itens da cozinha e do outro setor juntos: R$ 25,00 da cozinha."):
+            self.assertIn(trecho, texto)
+        for fora in ("SKOL", "AGUA", "ESPERADO NA GAVETA", "Dinheiro", "SANGRIAS"):     # nada da adega nem da gaveta
+            self.assertNotIn(fora, texto)
+        self.assertEqual(anexos[0][0], "cozinha-2026-10-03-turno-1.pdf")
+        self.assertTrue(anexos[0][1].startswith(b"%PDF"))
+        self.assertIn("SKOL", cartas["dono@exemplo.com"][2])                  # o dono continua com o fechamento inteiro
+        self.subir()
+        self.assertEqual(len(self.emails), 2)                                 # não repete
+
+    def test_cozinha_recebe_mesmo_com_o_aviso_do_dono_desligado_e_a_tela_antiga_nao_apaga_o_email(self):
+        self.sessao = self.entrar()
+        self.http.post("/v1/painel/fechamentos/aviso", headers=self.sessao,
+                       json={"ativo": False, "emails": "", "emails_cozinha": "restaurante@exemplo.com"})
+        r = self.http.post("/v1/painel/fechamentos/aviso", headers=self.sessao, json={"ativo": False, "emails": ""})
+        self.assertEqual(r.json()["emails_cozinha"], ["restaurante@exemplo.com"])
+        self.turno_com_cozinha()
+        self.subir()
+        self.assertEqual([e[0] for e in self.emails], ["restaurante@exemplo.com"])
+        self.assertEqual(self.linhas()[0][1], "enviado")
+
+    def test_loja_sem_cozinha_nao_manda_nada_para_o_email_da_cozinha(self):
+        self.sessao = self.entrar()
+        self.http.post("/v1/painel/fechamentos/aviso", headers=self.sessao,
+                       json={"ativo": False, "emails": "", "emails_cozinha": "restaurante@exemplo.com"})
+        self.turno_com_movimento()
+        self.subir()
+        self.assertEqual(self.emails, [])
+        self.assertEqual(self.linhas()[0][1], "")
 
     def test_sem_aviso_ligado_guarda_e_nao_manda_nem_depois_de_ligar(self):
         self.turno_com_movimento()

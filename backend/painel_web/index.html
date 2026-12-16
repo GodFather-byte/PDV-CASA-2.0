@@ -1023,6 +1023,11 @@
             <input id="fechamentos-emails" type="text" inputmode="email" autocomplete="email" maxlength="300"
                    placeholder="dono@exemplo.com">
             <label class="linha-check"><input id="fechamentos-ativo" type="checkbox"> Mandar cada fechamento na hora</label>
+            <label for="fechamentos-cozinha">E-mails de quem toca a cozinha (até 3; recebem só a parte da cozinha)</label>
+            <input id="fechamentos-cozinha" type="text" inputmode="email" autocomplete="off" maxlength="300"
+                   placeholder="restaurante@exemplo.com">
+            <p class="legenda">Para a loja que vende lanche e bebida no mesmo caixa: a cada fechamento, este e-mail
+              recebe os lanches e as porções vendidos e o total deles, sem os números da adega. Em branco, não manda.</p>
             <div class="acoes-relatorio">
               <button type="submit" class="botao-principal" id="fechamentos-salvar">Salvar</button>
             </div>

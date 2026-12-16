@@ -159,6 +159,19 @@ def _duracao(aberto_em, fechado_em) -> tuple[str, float]:
 
 
 # ---------------------------------------------------------------- configuração da loja
+class FechamentoCozinha(Base):
+    """E-mails de quem toca a cozinha (o restaurante dentro da adega): recebem, a cada fechamento, só a parte dela."""
+    __tablename__ = "fechamentos_cozinha"
+    chave_loja = Column(String, primary_key=True)
+    emails = Column(String(300), nullable=False, default="")
+    atualizado_em = Column(String(19), nullable=False, default="")
+
+
+def destinatarios_cozinha(db: Session, chave_loja: str) -> list[str]:
+    linha = db.get(FechamentoCozinha, chave_loja)
+    return linha.emails.split(",") if linha is not None and linha.emails else []
+
+
 def destinatarios(db: Session, chave_loja: str) -> list[str]:
     """Para onde vai o fechamento desta loja: os e-mails do aviso ou, sem eles, os do relatório diário. Desligado = []."""
     from backend.relatorio_diario import RelatorioDiario
@@ -179,12 +192,20 @@ def config(db: Session, chave_loja: str) -> dict:
     return {"ativo": bool(aviso.ativo) if aviso else False,
             "emails": aviso.emails.split(",") if aviso and aviso.emails else [],
             "emails_do_relatorio": diario.emails.split(",") if diario is not None and diario.emails else [],
+            "emails_cozinha": destinatarios_cozinha(db, chave_loja),
             "email_configurado": brevo_configurado() or smtp_configurado()}
 
 
-def salvar(db: Session, chave_loja: str, ativo: bool, emails_texto: str = "") -> dict:
+def salvar(db: Session, chave_loja: str, ativo: bool, emails_texto: str = "", cozinha_texto: str | None = None) -> dict:
     from backend.relatorio_diario import RelatorioDiario, limpar_emails
     emails = limpar_emails(emails_texto)
+    if cozinha_texto is not None:                    # None: a tela antiga não manda o campo e não apaga o que está salvo
+        cozinha = db.get(FechamentoCozinha, chave_loja)
+        if cozinha is None:
+            cozinha = FechamentoCozinha(chave_loja=chave_loja)
+            db.add(cozinha)
+        cozinha.emails = ",".join(limpar_emails(cozinha_texto))
+        cozinha.atualizado_em = _agora().strftime(FORMATO)
     diario = db.get(RelatorioDiario, chave_loja)
     if ativo and not emails and not (diario is not None and diario.emails):
         raise ValueError("Informe pelo menos um e-mail para receber os fechamentos.")
@@ -274,7 +295,7 @@ def registrar(db: Session, chave_loja: str, retrato, folhas=None, vendas_no_envi
                 brutos = {_chave(b.get("turno_numero"), b.get("aberto_em"), b.get("fechado_em")): b
                           for b in retrato.get("fechamentos") or [] if isinstance(b, dict)}
                 sangrias = painel._sangrias_publicas(retrato) or []
-                avisar = bool(destinatarios(db, chave_loja))
+                avisar = bool(destinatarios(db, chave_loja) or destinatarios_cozinha(db, chave_loja))
             bruto = brutos.get(chave, {})
             # O caixa novo diz de qual terminal é o turno. O antigo não diz: vale o terminal de quem mandou, que num
             # banco compartilhado pode ser outro caixa (por isso `terminal_certo`).
@@ -617,6 +638,76 @@ def montar(db: Session, linha: PainelFechamento, com_pdf: bool = True) -> dict:
             "nome_pdf": nome_pdf}
 
 
+def montar_cozinha(db: Session, linha: PainelFechamento) -> dict | None:
+    """O e-mail de quem toca a cozinha: só o que foi vendido dela no turno. None quando o caixa da loja não separa a
+    cozinha (nenhum item do turno diz o setor) e não há o que mandar."""
+    from backend.main import Loja
+    from backend.setores import por_setor
+    try:
+        f = json.loads(linha.dados)
+    except ValueError:
+        f = {}
+    vendas = [v for v in _vendas_do_turno(db, linha, f if isinstance(f, dict) else {}) if v["status"] == "fechada"]
+    if not por_setor(vendas):
+        return None
+    loja = db.query(Loja).filter(Loja.chave_loja == linha.chave_loja).first()
+    nome = (loja.nome if loja is not None else "") or linha.chave_loja
+    produtos: dict[str, list] = {}
+    formas: dict[str, int] = {}
+    total = so_cozinha = mistas = valor_misto = 0
+    for v in vendas:
+        itens = [i for i in v["itens"] if not _int(i.get("cancelado"))]
+        dela = [i for i in itens if i.get("cozinha") is True]
+        if not dela:
+            continue
+        valor = sum(_int(i.get("total_cent")) for i in dela)
+        total += valor
+        for i in dela:
+            p = produtos.setdefault(str(i.get("nome") or "Sem nome")[:50], [0.0, 0])
+            p[0] += _num(i.get("quantidade"))
+            p[1] += _int(i.get("total_cent"))
+        if len(dela) == len(itens):                  # venda só da cozinha: a forma de pagamento é toda dela
+            so_cozinha += 1
+            for pg in v["pagamentos"]:
+                tipo = str(pg.get("tipo") or "Sem forma")[:40]
+                formas[tipo] = formas.get(tipo, 0) + _int(pg.get("valor_cent")) - _int(pg.get("troco_cent"))
+        else:
+            mistas += 1
+            valor_misto += valor
+    linhas = [f"FECHAMENTO DA COZINHA — {nome}",
+              f"Turno {linha.turno_numero}" + (f", operador {linha.operador}" if linha.operador else "")
+              + f". Aberto em {_data_hora(linha.aberto_em)}, fechado em {_data_hora(linha.fechado_em)}.", ""]
+    add = linhas.append
+    if not produtos:
+        add("Nenhum item da cozinha foi vendido neste turno.")
+    else:
+        add(f"TOTAL DA COZINHA: {_dinheiro(total)} em {so_cozinha + mistas} venda(s).")
+        add("")
+        add("PRODUTOS VENDIDOS")
+        for produto, (qtd, valor) in sorted(produtos.items(), key=lambda kv: -kv[1][1]):
+            add(_lr(f"{_qtd(qtd)} x {produto}", _valor(valor)))
+        add(_lr("Total", _valor(total)))
+        add("")
+        add("COMO FOI PAGO")
+        if so_cozinha:
+            add(f"{so_cozinha} venda(s) só da cozinha:")
+            for tipo, valor in sorted(formas.items(), key=lambda kv: -kv[1]):
+                add(f"- {tipo}: {_dinheiro(valor)}")
+        if mistas:
+            add(f"{mistas} venda(s) com itens da cozinha e do outro setor juntos: {_dinheiro(valor_misto)} da cozinha. "
+                "O pagamento dessas vendas é um só, então a forma (Pix, cartão, dinheiro) não dá para separar.")
+        add("")
+        add("O valor é o dos produtos, antes de desconto na venda, taxa de serviço e taxa de entrega.")
+    add("")
+    add("Aviso automático do WillPDV · WB Sistemas. Quem cadastra este e-mail é o dono da loja, no painel (aba Relatórios).")
+    texto = "\n".join(linhas)
+    assunto = f"{nome}: cozinha no turno {linha.turno_numero} — {_dinheiro(total)}"[:150]
+    corpo_html = ('<pre style="font-family:Consolas,\'Courier New\',monospace;font-size:13px;line-height:1.35">'
+                  f"{html_lib.escape(texto)}</pre>")
+    return {"assunto": assunto, "texto": texto, "html": corpo_html, "pdf": _pdf(texto),
+            "nome_pdf": f"cozinha-{linha.dia or linha.fechado_em[:10]}-turno-{linha.turno_numero}.pdf"}
+
+
 def _pdf(texto: str) -> bytes:
     """O texto do e-mail em PDF A4: linha comprida demais para a folha continua na de baixo."""
     from src.core.relatorio import pdf_do_texto
@@ -712,21 +803,32 @@ def _enviar_fila(db: Session, enviar=None) -> dict:
         texto = None
         try:
             destinos = destinatarios(db, linha.chave_loja)
+            da_cozinha = destinatarios_cozinha(db, linha.chave_loja)
+            email_cozinha = montar_cozinha(db, linha) if da_cozinha else None
+            remessas = []                                  # (destino, e-mail): o dono recebe o inteiro; a cozinha, o dela
             if destinos:
                 email = montar(db, linha)
+                remessas += [(destino, email) for destino in destinos]
+            if email_cozinha:
+                remessas += [(destino, email_cozinha) for destino in da_cozinha]
+            if remessas:
                 recusados = []
-                for destino in destinos:
+                for destino, carta in remessas:
                     try:
-                        (enviar or _enviar)(destino, email["assunto"], email["texto"], email["html"],
-                                            [(email["nome_pdf"], email["pdf"])])
+                        (enviar or _enviar)(destino, carta["assunto"], carta["texto"], carta["html"],
+                                            [(carta["nome_pdf"], carta["pdf"])])
                     except Exception as erro:              # noqa: BLE001 - um endereço ruim não repete o e-mail dos outros
                         recusados.append(erro)
-                if len(recusados) == len(destinos):
+                if len(recusados) == len(remessas):
                     raise recusados[0]
-                situacao, texto = "enviado", email["texto"]
-                status = (f"Enviado em {agora.strftime('%d/%m %H:%M')} para {len(destinos) - len(recusados)} e-mail(s)."
+                situacao = "enviado"
+                if destinos:
+                    texto = email["texto"]
+                status = (f"Enviado em {agora.strftime('%d/%m %H:%M')} para {len(remessas) - len(recusados)} e-mail(s)."
                           + (f" {len(recusados)} endereço(s) não aceitou(aram)." if recusados else ""))
                 enviados += 1
+            elif da_cozinha:
+                situacao, status = "", "Sem venda separada por setor neste turno: nada foi mandado à cozinha."
             else:
                 situacao, status = "", "O aviso foi desligado antes do envio."
         except Exception as erro:                          # noqa: BLE001 - um fechamento com problema não para os outros

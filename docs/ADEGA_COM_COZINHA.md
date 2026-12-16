@@ -141,3 +141,14 @@ O pedido pago pelo cardápio chega ao caixa **só para conferir**. Em **🛵 Ped
 Se a mesa já tinha conta aberta com outros itens, o pedido entra nessa conta e o Pix fica abatido: a conta continua
 aberta só com o que falta. O mesmo acontece se o caixa não puder fechar (sem turno aberto, garçom obrigatório): a
 tela diz o motivo. Recusar um pedido pago continua devolvendo o Pix.
+
+## Fechamento só da cozinha no e-mail de quem toca o restaurante
+
+No painel do dono, aba **Relatórios** > *Fechamento de caixa por e-mail*, preencha **E-mails de quem toca a cozinha**
+(até 3). A cada fechamento de turno esse e-mail recebe só a parte da cozinha: os lanches e as porções vendidos, com a
+quantidade e o valor, o total, e como foi pago. Não vão os números da adega nem a conferência da gaveta.
+
+- Venda só com itens da cozinha: a forma de pagamento aparece certa (Pix, cartão, dinheiro).
+- Venda com lanche e bebida juntos: o valor da cozinha aparece, mas a forma não dá para separar (o pagamento é um só).
+- Funciona mesmo com o aviso do dono desligado. Vale pela nuvem: não precisa atualizar o caixa.
+- O valor é o dos produtos, antes de desconto na venda, serviço e taxa de entrega.
