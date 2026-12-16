@@ -109,6 +109,18 @@ class AcessoController:
 
     # ------------------------------------------------------------ permissões
     def nivel_modulo(self, modulo: str) -> int:
+        vivo = getattr(self.banco, "espelho_acessos_vivo", None)
+        if callable(vivo):
+            mapa = vivo()
+            if mapa is None and not self.banco.conexao.in_transaction:
+                carregar = getattr(self.banco, "carregar_espelho_acessos", None)
+                if callable(carregar):
+                    carregar()
+                    mapa = vivo()
+            if mapa is not None:
+                if modulo not in mapa:
+                    raise KeyError(f"módulo desconhecido: {modulo}")
+                return mapa[modulo]
         n = self.banco.valor("SELECT nivel FROM acessos WHERE modulo = ?", (modulo,))
         if n is None:
             raise KeyError(f"módulo desconhecido: {modulo}")

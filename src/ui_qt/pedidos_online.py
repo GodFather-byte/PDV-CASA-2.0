@@ -13,8 +13,11 @@ from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtWidgets import QApplication, QPushButton
 
 from src.controllers.pedido_online_controller import detalhe, marca, resumo
+from src.database import rede as ligacao
 from src.sync import pedidos_online as rede
 from src.sync import pix_pedido
+
+_SEM_CAIXA_PRINCIPAL = "Sem ligação com o caixa principal. Os pedidos online tentam de novo em instantes."
 
 INTERVALO_MS = 30_000
 INTERVALO_PIX_MS = 10_000          # loja que recebe Pix pelo cardápio: o cliente espera o código na tela dele
@@ -33,15 +36,17 @@ class VigiaPedidosOnline(QObject):
         self.vistos: set[int] = set()
         self.erro = ""
         self._buscando = False
+        self._sem_principal = False
         self._intervalo_ms = intervalo_ms
         self.chegou.connect(self._receber)
         self.timer = QTimer(self)
         self.timer.setInterval(intervalo_ms)
         self.timer.timeout.connect(self.buscar)
         self._mostrar()
-        if self.ligado():
+        if self._sem_principal or self.ligado():
             self.timer.start()
-            QTimer.singleShot(1500, self.buscar)
+            if not self._sem_principal:
+                QTimer.singleShot(1500, self.buscar)
 
     def registrar(self, botao: QPushButton, janela=None) -> None:
         """O menu principal e a janela do caixa dividem o mesmo vigia, para o apito não sair duas vezes."""
@@ -52,24 +57,41 @@ class VigiaPedidosOnline(QObject):
         self._mostrar()
 
     def ligado(self) -> bool:
+        self._sem_principal = False
         try:
-            return rede.ligado(self.ctx.banco)
+            with ligacao.consulta_de_tela():
+                return rede.ligado(self.ctx.banco)
+        except ligacao.ErroLigacao as falha:
+            self._sem_principal = True
+            self.erro = _SEM_CAIXA_PRINCIPAL
+            ligacao.registrar_queda("pedidos online", falha)
+            return False
         except Exception:  # noqa: BLE001 - o botão some, o caixa segue
             return False
 
     def buscar(self, sincrono: bool = False, http=None, provedor=None) -> None:
-        if not self.ligado():
-            self.pedidos = []
+        try:
+            with ligacao.consulta_de_tela():
+                if not self.ligado():
+                    self.pedidos = []
+                    self._mostrar()
+                    return
+                if self._buscando:
+                    return
+                origens = rede.fontes(self.ctx.banco)      # nuvem (QR e mesa) e Insta-BDelivery (entrega e retirada)
+                try:                                        # token e dados da loja são lidos aqui: a thread não toca no banco
+                    self.dados_pix = pix_pedido.preparar(self.ctx.banco)
+                except ligacao.ErroLigacao:
+                    raise
+                except Exception:  # noqa: BLE001 - sem Pix pelo cardápio nesta volta; os outros pedidos seguem
+                    self.dados_pix = None
+                dados_pix = self.dados_pix
+        except ligacao.ErroLigacao as falha:
+            self._buscando = False
+            self.erro = _SEM_CAIXA_PRINCIPAL
             self._mostrar()
+            ligacao.registrar_queda("pedidos online", falha)
             return
-        if self._buscando:
-            return
-        origens = rede.fontes(self.ctx.banco)      # nuvem (QR e mesa) e Insta-BDelivery (entrega e retirada)
-        try:                                        # token e dados da loja são lidos aqui: a thread não toca no banco
-            self.dados_pix = pix_pedido.preparar(self.ctx.banco)
-        except Exception:  # noqa: BLE001 - sem Pix pelo cardápio nesta volta; os outros pedidos seguem
-            self.dados_pix = None
-        dados_pix = self.dados_pix
 
         def trabalhar():
             try:
@@ -90,6 +112,16 @@ class VigiaPedidosOnline(QObject):
             threading.Thread(target=trabalhar, name="pedidos-online", daemon=True).start()
 
     def _receber(self, pedidos: list, erro: str) -> None:
+        try:
+            with ligacao.consulta_de_tela():
+                self._receber_pedidos(pedidos, erro)
+        except ligacao.ErroLigacao as falha:
+            self._buscando = False
+            self.erro = _SEM_CAIXA_PRINCIPAL
+            self._mostrar()
+            ligacao.registrar_queda("pedidos online", falha)
+
+    def _receber_pedidos(self, pedidos: list, erro: str) -> None:
         self._buscando = False
         self.erro = erro
         # Pix pelo cardápio: enquanto o cliente espera o código ou paga, a busca roda mais depressa.
@@ -117,6 +149,8 @@ class VigiaPedidosOnline(QObject):
         self.pedidos = pendentes
         try:
             rede.empurrar_avisos(self.ctx.banco)
+        except ligacao.ErroLigacao:
+            raise
         except Exception:  # noqa: BLE001 - o aviso ao cliente espera a próxima busca
             pass
         self._mostrar()

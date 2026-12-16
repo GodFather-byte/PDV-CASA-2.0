@@ -380,6 +380,10 @@ class JanelaPrincipal(QMainWindow):
         self.recado_nuvem.setObjectName("recado_nuvem")
         self.recado_nuvem.setVisible(False)
         conteudo.addWidget(self.recado_nuvem)
+        self.aviso_rede = tema.texto("", "aviso")        # caixa adicional sem resposta do principal: a tela segue aberta
+        self.aviso_rede.setObjectName("aviso_rede")
+        self.aviso_rede.setVisible(False)
+        conteudo.addWidget(self.aviso_rede)
         capa = tema.CapaBalcao()
         capa.setMinimumHeight(138)
         faixa = QHBoxLayout(capa)
@@ -604,9 +608,28 @@ class JanelaPrincipal(QMainWindow):
             self.recado_nuvem.setText(("IMPORTANTE · " if recado["nivel"] == "alerta" else "") + "Recado do suporte: "
                                       + recado["texto"])
 
+    def _avisar_ligacao(self, ligada: bool) -> None:
+        if not getattr(self.ctx.banco, "remoto", False):
+            return
+        self.aviso_rede.setVisible(not ligada)
+        self.aviso_rede.setText("" if ligada else rede.MSG_TELA)
+
     def atualizar(self):
         if self.ctx.operador is None:
             return
+        try:
+            with rede.consulta_de_tela():
+                self._atualizar_agora()
+        except rede.ErroLigacao as erro:
+            self._avisar_ligacao(False)
+            rede.registrar_queda("menu", erro)
+            return
+        self._avisar_ligacao(True)
+
+    def _atualizar_agora(self):
+        recarregar = getattr(self.ctx.banco, "recarregar_espelho", None)
+        if callable(recarregar):
+            recarregar()
         self.atualizar_marca()
         cadastro = self.ctx.cadastros.obter("operadores", self.ctx.operador_id)
         if cadastro is None or not cadastro["ativo"]:
