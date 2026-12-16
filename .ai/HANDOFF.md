@@ -1,3 +1,10 @@
+# Handoff de 15/12/2026 (23h30): Pix integrado só no cardápio (1.14.61)
+
+- Opção nova `pix_no_caixa` (de fábrica S). Com N, `PixController.usar_no_recebimento` devolve False: o balcão recebe
+  Pix sem o QR do Mercado Pago, e o Pix pelo cardápio (`pix_pelo_cardapio`) continua igual. Teste em `tests/test_pix.py`.
+- Pendente com o dono: combos (preço, batata, refrigerantes) e se o cardápio só do restaurante vai pelo Insta-BDelivery
+  ou por um filtro no cardápio da nuvem.
+
 # Handoff de 15/12/2026 (fim da noite): pedido pago só para conferir, ordem e descrição do cardápio (1.14.60)
 
 Primeiro uso real na adega com hamburgueria (loja EA-SUPERACOES2): o PDF foi lido pela IA (5 lanches, 2 batatas,

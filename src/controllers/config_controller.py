@@ -154,6 +154,8 @@ CAMPOS_CONFIG = [
      [("desligada", "Desligada (cupom não fiscal)"), ("homologacao", "Homologação (teste, sem valor fiscal)"),
       ("producao", "Produção (cupom fiscal de verdade)")]),
     ("pix_integrado", "Pix integrado: QR Code com o valor no caixa e baixa automática (Mercado Pago)", "sn", "Integrações"),
+    ("pix_no_caixa", "Pix integrado: mostrar o QR Code ao receber em Pix no caixa (Não = só no pedido pelo cardápio)",
+     "sn", "Integrações"),
     ("pix_mp_token", "Pix integrado: Access Token de produção do Mercado Pago da loja", "segredo", "Integrações"),
     ("pix_email_pagador", "Pix integrado: e-mail enviado como pagador (o Mercado Pago exige; vazio = e-mail da loja)",
      "texto", "Integrações"),

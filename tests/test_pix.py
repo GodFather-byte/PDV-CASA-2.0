@@ -57,6 +57,14 @@ class TesteCobranca(BasePix):
     def test_so_forma_pix_e_so_ligado(self):
         self.assertTrue(self.pix.usar_no_recebimento(self.tipo("Pix")))
         self.assertFalse(self.pix.usar_no_recebimento(self.tipo("Dinheiro")))
+        self.banco.cfg_set("pix_no_caixa", "N")             # só no cardápio: o balcão recebe Pix sem o QR na tela
+        self.assertFalse(self.pix.usar_no_recebimento(self.tipo("Pix")))
+        self.assertTrue(self.pix.ligado())
+        from src.sync.cardapio_envio import pix_pelo_cardapio
+        for chave, valor in (("pedido_online_pix", "S"), ("pix_mp_token", "APP_USR-x")):
+            self.banco.cfg_set(chave, valor)
+        self.assertTrue(pix_pelo_cardapio(self.banco))      # o Pix pelo cardápio não depende dessa opção
+        self.banco.cfg_set("pix_no_caixa", "S")
         self.banco.cfg_set("pix_integrado", "N")
         self.assertFalse(self.pix.usar_no_recebimento(self.tipo("Pix")))
 
