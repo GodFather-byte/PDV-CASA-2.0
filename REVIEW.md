@@ -32,6 +32,7 @@ Confira só os itens cujo gatilho aparece no diff. Cada um nasceu de um problema
 | `.github/workflows/` | Não usa artifacts para publicar (cota); publicação por rascunho; testes caros só onde precisa | Cota de artifacts estourada (#108–#110) |
 | Teste Windows que cria/apaga `.exe` ou pasta | Limpeza tolera arquivo preso (tenta de novo) | Falha intermitente da Publicação assinada (#106) |
 | Atualização automática / `atualizacao/` | Loja com turno aberto não instala no meio; versão antiga consegue chegar na nova | Casa Verde parada na 1.14.5 |
+| `src/database/rede.py` ou leitura de configuração/permissão na thread da tela | No caixa adicional, atualização automática usa `consulta_de_tela` (timeout curto e orçamento). Fora desse contexto a espera continua `TEMPO_RESPOSTA`, para a venda não falhar numa trava de escrita | EA-SUPERACOES2, tela parada em `rede._ler_exato` (12/2026) |
 
 ## Fora do escopo
 

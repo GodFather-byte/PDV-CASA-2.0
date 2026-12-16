@@ -2981,12 +2981,14 @@ class JanelaCaixa(QMainWindow):
     def atualizar_bandeira2(self) -> None:
         """Mostra o aviso BANDEIRA 2 no cabeçalho enquanto ela estiver ligada (pelo dono, no painel, ou no caixa)."""
         try:
-            bandeira = self.ctx.produtos.bandeira2()
+            with rede.consulta_de_tela():
+                bandeira = self.ctx.produtos.bandeira2()
+                descricao = self.ctx.produtos.descrever_bandeira2(bandeira) if bandeira is not None else ""
         except Exception:  # noqa: BLE001 - banco fechado no fim do expediente não derruba a janela
             return
         ligada = bandeira is not None
         if ligada:
-            texto = f"BANDEIRA 2  {self.ctx.produtos.descrever_bandeira2(bandeira)}".strip()
+            texto = f"BANDEIRA 2  {descricao}".strip()
             if self.lbl_bandeira2.text() != texto:
                 self.lbl_bandeira2.setText(texto)
         if self.lbl_bandeira2.isHidden() == ligada:
@@ -2996,7 +2998,8 @@ class JanelaCaixa(QMainWindow):
         """Fechamento por horário: do horário combinado até a troca do turno, o cabeçalho mostra o aviso (âmbar na
         tolerância, vermelho com a venda travada)."""
         try:
-            situacao = self.ctx.turnos.fechamento_do_horario() if self.ctx.operador is not None else None
+            with rede.consulta_de_tela():
+                situacao = self.ctx.turnos.fechamento_do_horario() if self.ctx.operador is not None else None
         except Exception:  # noqa: BLE001 - banco fechado no fim do expediente não derruba a janela
             return
         if situacao:

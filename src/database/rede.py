@@ -13,7 +13,8 @@ que vai cifrada e autenticada (ChaCha20-Poly1305); um código errado não passa 
 banco para uma pasta compartilhada: o SQLite corrompe o arquivo quando aberto por dois computadores.
 
 Limite assumido: se o principal desligar ou a rede cair, o caixa adicional para de vender até a ligação voltar. A
-operação que estava no meio é desfeita no principal; nada fica gravado pela metade.
+operação que estava no meio é desfeita no principal; nada fica gravado pela metade. A tela, porém, não espera essa
+volta: as atualizações automáticas desistem em poucos segundos e o caixa segue aberto, com o aviso de ligação ruim.
 """
 from __future__ import annotations
 
@@ -28,6 +29,7 @@ import sqlite3
 import struct
 import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from uuid import uuid4
 
@@ -48,6 +50,8 @@ MAX_LIGACOES = 48
 TEMPO_LIGAR = 4.0            # segundos para achar o principal
 TEMPO_RESPOSTA = 25.0        # maior que a espera de 15 s do SQLite por uma trava de escrita
 TEMPO_TRANSACAO = 60.0       # caixa adicional calado no meio de uma transação: o principal desfaz e solta a trava
+TEMPO_TELA = 1.5             # uma consulta da tela (menu, pedidos, relógio): acima disto a tela segue sem a resposta
+ORCAMENTO_TELA = 3.0         # soma das consultas de uma atualização da tela; o resto fica para a próxima rodada
 
 _ERROS_SQLITE = {c.__name__: c for c in (
     sqlite3.Error, sqlite3.DatabaseError, sqlite3.IntegrityError, sqlite3.OperationalError, sqlite3.ProgrammingError,
@@ -63,6 +67,59 @@ class ErroLigacao(sqlite3.OperationalError):
 PAUSA_QUEDA_S = 15.0         # depois de uma queda, as atualizações automáticas esperam isto antes de tentar de novo
 _pausa_automaticas_ate = 0.0
 _relogio = time.monotonic       # trocado nos testes
+_tela = threading.local()
+_LEITURA = re.compile(r"\s*(SELECT|PRAGMA|EXPLAIN|WITH)\b", re.IGNORECASE)
+_TABELA_ESPELHO = re.compile(r"\b(config|acessos)\b", re.IGNORECASE)
+
+MSG_TELA = ("O caixa principal não respondeu a tempo. Este caixa continua aberto; "
+            "a situação da loja volta a atualizar sozinha quando a ligação melhorar.")
+
+
+class _EstadoTela:
+    def __init__(self) -> None:
+        self.profundidade = 0
+        self.inicio = 0.0
+
+
+def _timeout_tela() -> float | None:
+    """None no caminho normal (venda, recebimento). 0 se o orçamento desta atualização da tela acabou.
+    Caso contrário, o máximo que esta consulta ainda pode segurar a tela."""
+    estado = getattr(_tela, "estado", None)
+    if estado is None or estado.profundidade <= 0:
+        return None
+    restante = ORCAMENTO_TELA - (_relogio() - estado.inicio)
+    if restante <= 0.05:
+        return 0.0
+    return min(TEMPO_TELA, restante)
+
+
+@contextmanager
+def consulta_de_tela():
+    """A tela está atualizando sozinha (menu, pedidos, relógio). Uma consulta que não responde, ou várias somadas,
+    desiste dentro de `ORCAMENTO_TELA` em vez de congelar o caixa. Venda e recebimento ficam de fora: continuam com
+    `TEMPO_RESPOSTA`, porque uma gravação pode esperar a trava de escrita do SQLite."""
+    estado = getattr(_tela, "estado", None)
+    if estado is None:
+        estado = _EstadoTela()
+        _tela.estado = estado
+    estado.profundidade += 1
+    if estado.profundidade == 1:
+        estado.inicio = _relogio()
+    try:
+        yield
+    finally:
+        estado.profundidade -= 1
+
+
+def registrar_queda(onde: str, erro: BaseException) -> None:
+    """Uma atualização automática não conseguiu falar com o principal: as outras esperam `PAUSA_QUEDA_S` antes de
+    tentar de novo. Repetir na mesma pausa não estende o prazo nem grava outro aviso."""
+    global _pausa_automaticas_ate
+    agora = _relogio()
+    if agora < _pausa_automaticas_ate:
+        return
+    _pausa_automaticas_ate = agora + PAUSA_QUEDA_S
+    logging.getLogger("pdv.rede").warning("Atualização automática pulada (%s): %s", onde or "tela", erro)
 
 
 def tolerar_queda(funcao, onde: str = ""):
@@ -70,21 +127,19 @@ def tolerar_queda(funcao, onde: str = ""):
     principal piscar, pula esta rodada em vez de virar erro. Versão diferente continua subindo, porque pede ação (o
     caixa adicional se atualiza).
 
-    Depois de uma queda, TODAS as atualizações automáticas ficam paradas por `PAUSA_QUEDA_S`: cada tentativa de religar
-    espera até 4 s por endereço do principal, e com vários relógios (5 s, 15 s...) batendo na porta a tela ficava
-    congelada quase o tempo todo enquanto o principal estava fora. O que o operador faz (lançar, receber) continua
-    tentando na hora."""
+    A rodada inteira corre em `consulta_de_tela`: servidor mudo ou lento demais não segura a tela além de
+    `ORCAMENTO_TELA`. Depois de uma queda, TODAS as atualizações automáticas ficam paradas por `PAUSA_QUEDA_S`.
+    O que o operador faz (lançar, receber) continua tentando na hora, com a espera longa de uma gravação."""
     def rodada(*args, **kwargs):
-        global _pausa_automaticas_ate
         if _relogio() < _pausa_automaticas_ate:
             return None
         try:
-            return funcao(*args, **kwargs)
+            with consulta_de_tela():
+                return funcao(*args, **kwargs)
         except ErroVersaoDiferente:
             raise
         except ErroLigacao as erro:
-            _pausa_automaticas_ate = _relogio() + PAUSA_QUEDA_S
-            logging.getLogger("pdv.rede").warning("Atualização automática pulada (%s): %s", onde or "tela", erro)
+            registrar_queda(onde, erro)
             return None
     return rodada
 
@@ -472,12 +527,16 @@ class ConexaoRemota:
             raise ErroLigacao("A ligação com o caixa principal foi encerrada.")
         ultimo = None
         for host in self.hosts:
+            limite = _timeout_tela()
+            if limite == 0.0:
+                break
             sock = None
             try:
-                sock = socket.create_connection((host, self.porta), timeout=TEMPO_LIGAR)
+                tempo_ligar = TEMPO_LIGAR if limite is None else min(TEMPO_LIGAR, limite)
+                sock = socket.create_connection((host, self.porta), timeout=tempo_ligar)
                 sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
                 sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
-                sock.settimeout(self.tempo_resposta)
+                sock.settimeout(self.tempo_resposta if limite is None else limite)
                 vez = secrets.token_bytes(16)
                 sock.sendall(_MAGICA + bytes([PROTOCOLO]) + vez)
                 vez_principal = _ler_exato(sock, 16)
@@ -531,15 +590,46 @@ class ConexaoRemota:
 
     def _chamar(self, mensagem: dict) -> dict:
         with self._trava:
+            limite = _timeout_tela()
+            if limite == 0.0:
+                erro = ErroLigacao("O caixa principal não respondeu a tempo.")
+                registrar_queda("tela", erro)
+                raise erro
             if self._canal is None:
-                self._ligar()
+                try:
+                    self._ligar()
+                except ErroVersaoDiferente:
+                    raise
+                except ErroLigacao as erro:
+                    if limite is not None:
+                        registrar_queda("tela", erro)
+                    raise
+            if limite is not None and self._canal is not None:
+                try:
+                    self._canal.sock.settimeout(limite)
+                except OSError:
+                    self._cair()
+                    erro = ErroLigacao("O caixa principal não respondeu a tempo.")
+                    registrar_queda("tela", erro)
+                    raise erro from None
             try:
-                self._canal.enviar(mensagem)
-                resposta = self._canal.receber()
-            except (OSError, ConnectionError):
-                self._cair()
-                raise ErroLigacao("A ligação com o caixa principal caiu durante a operação. Confira no caixa "
-                                  "principal se ela foi gravada antes de repetir.") from None
+                try:
+                    self._canal.enviar(mensagem)
+                    resposta = self._canal.receber()
+                except (OSError, ConnectionError):
+                    self._cair()
+                    if limite is not None:
+                        erro = ErroLigacao("O caixa principal não respondeu a tempo.")
+                        registrar_queda("tela", erro)
+                        raise erro from None
+                    raise ErroLigacao("A ligação com o caixa principal caiu durante a operação. Confira no caixa "
+                                      "principal se ela foi gravada antes de repetir.") from None
+            finally:
+                if limite is not None and self._canal is not None:
+                    try:
+                        self._canal.sock.settimeout(self.tempo_resposta)
+                    except OSError:
+                        pass
             self.in_transaction = bool(resposta.get("t"))
             if "e" in resposta:
                 tipo, texto = resposta["e"]
@@ -604,11 +694,91 @@ class BancoRemoto(BancoDados):
         self.conexao = ConexaoRemota(ligacao["hosts"], ligacao["porta"], ligacao["chave"], self.terminal,
                                      ligacao["instalacao"])
         self.conexao.ligar()
+        self._espelho_trava = threading.Lock()
+        self._espelho_cfg: dict[str, str] | None = None
+        self._espelho_acessos: dict[str, int] | None = None
 
     def cfg(self, chave: str, padrao: str = "") -> str:
         if chave == "terminal":
             return str(self.terminal)        # o número do caixa é deste computador, não da loja
-        return super().cfg(chave, padrao)
+        if self.conexao.in_transaction:
+            return super().cfg(chave, padrao)    # dentro da transação o espelho mentiria no desfazer
+        with self._espelho_trava:
+            espelho = self._espelho_cfg
+        if espelho is None:
+            self._carregar_cfg()
+            with self._espelho_trava:
+                espelho = self._espelho_cfg
+        if espelho is None:
+            return super().cfg(chave, padrao)
+        valor = espelho.get(chave)
+        return padrao if chave not in espelho or valor is None else valor
+
+    def _carregar_cfg(self) -> None:
+        if self.conexao.in_transaction:
+            return
+        linhas = self.todos("SELECT chave, valor FROM config")
+        espelho = {linha["chave"]: linha["valor"] for linha in linhas}
+        with self._espelho_trava:
+            self._espelho_cfg = espelho
+
+    def espelho_acessos_vivo(self) -> dict[str, int] | None:
+        """Níveis de módulo já lidos, ou None para consultar de novo (transação aberta ou espelho vazio)."""
+        if self.conexao.in_transaction:
+            return None
+        with self._espelho_trava:
+            return self._espelho_acessos
+
+    def carregar_espelho_acessos(self) -> None:
+        if self.conexao.in_transaction:
+            return
+        linhas = self.todos("SELECT modulo, nivel FROM acessos")
+        espelho = {linha["modulo"]: int(linha["nivel"]) for linha in linhas}
+        with self._espelho_trava:
+            self._espelho_acessos = espelho
+
+    def recarregar_espelho(self) -> None:
+        """Uma ida à rede para a configuração e outra para as permissões. A tela chama isto no lugar de dezenas de
+        consultas iguais. Se a rede falhar, o espelho anterior continua valendo."""
+        if self.conexao.in_transaction:
+            return
+        cfg = {linha["chave"]: linha["valor"] for linha in self.todos("SELECT chave, valor FROM config")}
+        acessos = {linha["modulo"]: int(linha["nivel"]) for linha in self.todos("SELECT modulo, nivel FROM acessos")}
+        with self._espelho_trava:
+            self._espelho_cfg = cfg
+            self._espelho_acessos = acessos
+
+    def _esquecer_espelho_tabela(self, tabela: str) -> None:
+        with self._espelho_trava:
+            if tabela == "config":
+                self._espelho_cfg = None
+            elif tabela == "acessos":
+                self._espelho_acessos = None
+
+    def _esquecer_espelho_sql(self, sql: str) -> None:
+        if _LEITURA.match(sql or ""):
+            return
+        if not _TABELA_ESPELHO.search(sql or ""):
+            return
+        with self._espelho_trava:
+            if re.search(r"\bconfig\b", sql, re.IGNORECASE):
+                self._espelho_cfg = None
+            if re.search(r"\bacessos\b", sql, re.IGNORECASE):
+                self._espelho_acessos = None
+
+    def executar(self, sql: str, params=()):
+        cursor = super().executar(sql, params)
+        self._esquecer_espelho_sql(sql)
+        return cursor
+
+    def inserir(self, tabela: str, dados: dict) -> int:
+        novo = super().inserir(tabela, dados)
+        self._esquecer_espelho_tabela(tabela)
+        return novo
+
+    def atualizar(self, tabela: str, id_: int, dados: dict) -> None:
+        super().atualizar(tabela, id_, dados)
+        self._esquecer_espelho_tabela(tabela)
 
     def cfg_set(self, chave: str, valor) -> None:
         if chave == "terminal":

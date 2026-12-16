@@ -20,7 +20,12 @@ class EstadoNuvem(QLabel):
 
     def atualizar(self):
         try:
-            r = situacao(self.banco)
+            with rede.consulta_de_tela():
+                r = situacao(self.banco)
+        except rede.ErroLigacao:
+            self.setText("Sem ligação com o caixa principal. Tenta de novo em instantes.")
+            self._indicar("falha")
+            return
         except sqlite3.Error:
             self.timer.stop()
             self.setText("Estado da nuvem indisponível")
