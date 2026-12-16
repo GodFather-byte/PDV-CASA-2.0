@@ -1464,11 +1464,15 @@
       if (!avisoMexido) {
         $("fechamentos-emails").value = (aviso.emails || []).join(", ");
         $("fechamentos-ativo").checked = !!aviso.ativo;
+        $("fechamentos-cozinha").value = (aviso.emails_cozinha || []).join(", ");
       }
       const destino = ((aviso.emails || []).length ? aviso.emails : aviso.emails_do_relatorio || []).join(", ");
       if (!aviso.email_configurado) status.textContent = "O envio de e-mail ainda não está configurado no servidor: fale com o suporte.";
       else if (aviso.ativo) status.textContent = destino ? "Ligado. Os fechamentos vão para " + destino + "." : "Ligado, mas sem e-mail salvo.";
       else status.textContent = "Desligado. Os fechamentos ficam só guardados aqui.";
+      if (aviso.email_configurado && (aviso.emails_cozinha || []).length) {
+        status.textContent += " A parte da cozinha vai para " + aviso.emails_cozinha.join(", ") + ".";
+      }
       const lista = $("fechamentos-lista");
       limpar(lista);
       const itens = r.fechamentos || [];
@@ -1495,7 +1499,8 @@
     botao.disabled = true;
     try {
       await chamarApi("/fechamentos/aviso", { metodo: "POST", corpo: {
-        emails: $("fechamentos-emails").value, ativo: $("fechamentos-ativo").checked } });
+        emails: $("fechamentos-emails").value, ativo: $("fechamentos-ativo").checked,
+        emails_cozinha: $("fechamentos-cozinha").value } });
       avisoMexido = false;
       await carregarFechamentos();
     } catch (e) {
@@ -3714,6 +3719,7 @@
     $("form-fechamentos").addEventListener("submit", salvarAvisoDeFechamento);
     $("fechamentos-emails").addEventListener("input", () => { avisoMexido = true; });
     $("fechamentos-ativo").addEventListener("change", () => { avisoMexido = true; });
+    $("fechamentos-cozinha").addEventListener("input", () => { avisoMexido = true; });
     $("fechamento-reenviar").addEventListener("click", reenviarFechamento);
     $("fechamento-pdf").addEventListener("click", baixarPdfDoFechamento);
     $("fechamento-fechar").addEventListener("click", () => { $("fechamento-aberto").hidden = true; fechamentoAberto = null; });

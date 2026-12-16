@@ -1479,8 +1479,10 @@ def instalar(app: FastAPI, Loja, autenticar) -> APIRouter:
         from backend import fechamentos
         _loja(db, sessao.chave_loja)
         try:
+            cozinha = (dados or {}).get("emails_cozinha")
             return fechamentos.salvar(db, sessao.chave_loja, bool((dados or {}).get("ativo")),
-                                      str((dados or {}).get("emails") or "")[:400])
+                                      str((dados or {}).get("emails") or "")[:400],
+                                      None if cozinha is None else str(cozinha)[:400])
         except ValueError as erro:
             raise HTTPException(status_code=422, detail=str(erro)) from None
 
