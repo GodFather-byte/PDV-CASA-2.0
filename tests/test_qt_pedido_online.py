@@ -223,9 +223,21 @@ class TestePedidoOnlineNoCaixa(BaseCaixaQt):
             with mock.patch("src.sync.pix_pedido.referencia_pix", side_effect=lambda pid: referencia_pix(31)):
                 v.buscar(sincrono=True, provedor=mp)
             self.j.dialogos.escolhas = [32, "aceitar"]
-            with mock.patch.object(self.j, "_enviar_remoto"):
+            with mock.patch.object(self.j, "_enviar_remoto") as cozinha:
                 self.j.btn_pedidos_online.click()
-        venda = self.ctx.caixa.obter(self.j.venda_id)
+        self.assertEqual(tela._rotulo_aceitar(self.na_nuvem[0] | {"pix": {"estado": "pago"}}),
+                         "Conferir: já pago no Pix (mesa 2), mandar para a cozinha")
+        self.assertEqual(tela._rotulo_aceitar({"mesa": 2}), "Aceitar: lançar na mesa 2")
+        # Pago e conferido: a venda fecha sozinha, sem serviço, a cozinha recebe e o caixa não fica com a mesa aberta.
+        self.assertIsNone(self.j.venda_id)
+        venda = dict(self.banco.um("SELECT v.* FROM vendas v JOIN pedidos_mesa_importados i ON i.venda_id = v.id "
+                                   "WHERE i.pedido_id = 32"))
+        self.assertEqual((venda["status"], venda["total_cent"], venda["pago_cent"], venda["servico_cent"]),
+                         ("fechada", 900, 900, 0))
+        self.assertTrue(venda["cupom"])
+        self.assertEqual(cozinha.call_args[0][1], venda["id"])
+        self.assertIn("nada a receber", self.j.lbl_status.text())
+        self.assertEqual(self.ctx.caixa.mesas(), [])
         self.assertEqual((venda["modalidade"], venda["posicao"]), ("mesa", 2))
         pagos = [p["valor_cent"] for p in self.banco.todos("SELECT valor_cent FROM pagamentos_venda WHERE venda_id = ?",
                                                            (venda["id"],))]

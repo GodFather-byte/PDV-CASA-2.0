@@ -135,8 +135,10 @@ class TestePixPeloCardapio(BasePedido):
         self.assertFalse(pix_pedido.esperando(pedidos))
 
         r = self.ctrl.importar(pedidos[0])                         # o caixa aceita: itens e Pix na conta da mesa
-        venda = self.caixa.obter(r["venda_id"])
+        venda = dict(self.banco.um("SELECT * FROM vendas WHERE id = ?", (r["venda_id"],)))
         self.assertEqual(venda["modalidade"], "mesa")
+        self.assertTrue(r["pago"])
+        self.assertEqual((r["fechada"], venda["status"]), (True, "fechada"))     # pago: fecha na hora
         pagos = self.banco.todos("SELECT valor_cent, tipo_pagamento_id FROM pagamentos_venda WHERE venda_id = ?", (r["venda_id"],))
         self.assertEqual([p["valor_cent"] for p in pagos], [total])
         cobranca = self.banco.um("SELECT * FROM pix_cobrancas WHERE venda_id = ?", (r["venda_id"],))
@@ -145,6 +147,30 @@ class TestePixPeloCardapio(BasePedido):
         self.assertIsNotNone(cobranca["pagamento_id"])
         self.assertTrue(self.ctrl.importar(pedidos[0])["ja_existia"])     # aceitar de novo não lança outro pagamento
         self.assertEqual(self.banco.valor("SELECT COUNT(*) FROM pagamentos_venda"), 1)
+
+    def test_pago_em_mesa_vazia_fecha_a_venda_e_em_mesa_com_conta_so_abate(self):
+        self.banco.cfg_set("cobra_servico_mesa", "S")
+        self.pedir()
+        primeiro = self.volta()[0]["id"]
+        self.mp.pagar(primeiro)
+        r = self.ctrl.importar(next(p for p in self.volta() if p["id"] == primeiro))
+        venda = dict(self.banco.um("SELECT * FROM vendas WHERE id = ?", (r["venda_id"],)))
+        self.assertEqual((r["fechada"], r["motivo_aberta"]), (True, ""))
+        self.assertEqual((venda["status"], venda["servico_cent"]), ("fechada", 0))      # o cliente pagou o do cardápio
+        self.assertEqual(venda["total_cent"], venda["pago_cent"])
+        self.assertTrue(venda["cupom"])
+        self.assertEqual(self.caixa.mesas(), [])
+
+        aberta, _ = self.caixa.abrir_mesa(2)                             # agora a mesa tem consumo a pagar
+        self.caixa.adicionar_item(aberta, self.skol, 1)
+        self.pedir()
+        segundo = next(p["id"] for p in self.volta() if p["id"] != primeiro)
+        self.mp.pagar(segundo)
+        r = self.ctrl.importar(next(p for p in self.volta() if p["id"] == segundo))
+        self.assertEqual((r["venda_id"], r["pago"], r["fechada"]), (aberta, True, False))
+        self.assertIn("já tinha conta aberta", r["motivo_aberta"])
+        self.assertEqual(self.banco.valor("SELECT status FROM vendas WHERE id = ?", (aberta,)), "aberta")
+        self.assertEqual(self.banco.valor("SELECT COUNT(*) FROM pagamentos_venda WHERE venda_id = ?", (aberta,)), 1)
 
     def test_o_caixa_so_confia_no_mercado_pago(self):
         self.pedir()

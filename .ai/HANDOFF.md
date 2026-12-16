@@ -1,3 +1,22 @@
+# Handoff de 15/12/2026 (fim da noite): pedido pago só para conferir, ordem e descrição do cardápio (1.14.60)
+
+Primeiro uso real na adega com hamburgueria (loja EA-SUPERACOES2): o PDF foi lido pela IA (5 lanches, 2 batatas,
+adicionais) e um pedido da mesa 2 foi pago no Pix de verdade e aceito. O dono pediu ajustes:
+
+- **Pedido da mesa pago no Pix** (`pedido_mesa_controller.importar`, `_fechar_pago`): em mesa sem conta a venda fecha
+  na hora (serviço manual zero, `caixa.fechar`); o retorno ganha `pago`, `fechada`, `motivo_aberta`. Mesa que já tinha
+  conta: itens e Pix entram nela e ela continua aberta. Tela (`ui_qt/pedidos_online.py`): rótulo
+  "Conferir: já pago no Pix (mesa N), mandar para a cozinha"; depois de fechar, manda o papel e solta a venda da tela.
+  Não emite NFC-e nem imprime cupom ao fechar assim.
+- **Ordem do cardápio** (`backend/cardapio.py`, `cozinha_primeiro` + `_posto`): lanche, combo, batata/porção, sobremesa,
+  bebida, pelo nome do grupo (antes vinha em ordem alfabética e a batata saía na frente).
+- **Descrição por extenso** (`por_extenso`): ao servir o cardápio e ao limpar a leitura da IA; "2 carnes" vira "duas
+  carnes"; medida, fração e código ficam como estão. O cadastro do caixa não muda.
+- **Combos (lanche + batata + refri) com adicionais**: NÃO feito. Falta o dono dizer preço, batata e refrigerantes.
+  Ideia: ferramenta no caixa que gera "COMBO <lanche>" (grupo COMBOS, cozinha) com o grupo de opções "Bebida"
+  (1 obrigatória, ligada ao estoque) e os Adicionais do lanche copiados (`opcoes_produto.clonar`). Não usar
+  `ProdutoController.criar_combo` para isso: ele liga o controle de estoque do lanche e da batata.
+
 # Handoff de 15/12/2026 (noite): cardápio em PDF lido pela IA e lanches primeiro (versão 1.14.59)
 
 Pedido do dono: mandar o PDF do cardápio do restaurante e a IA cadastrar lanches, adicionais e bebidas no Will Adega;

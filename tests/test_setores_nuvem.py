@@ -175,6 +175,26 @@ class TesteAbasDoCardapio(BaseCaixa):
         self.assertEqual([g["nome"] for g in novo], ["B", "A", "C"])        # quem não é da cozinha mantém a ordem
         self.assertEqual([s["nome"] for s in novo[0]["subgrupos"]], ["Lanche", "Suco"])
 
+    def test_lanche_vem_antes_de_combo_batata_e_sobremesa_e_a_descricao_sai_por_extenso(self):
+        from backend import cardapio as modulo
+
+        def grupo(nome, cozinha=True):
+            return {"nome": nome, "subgrupos": [{"nome": nome, "produtos": [{"nome": "x", "cozinha": cozinha}]}]}
+        grupos = [grupo("BATATAS"), grupo("BEBIDAS", False), grupo("COMBOS"), grupo("LANCHES"), grupo("PORÇÕES"),
+                  grupo("SOBREMESAS"), grupo("HAMBÚRGUERES")]
+        self.assertEqual([g["nome"] for g in modulo.cozinha_primeiro(grupos)],
+                         ["LANCHES", "HAMBÚRGUERES", "COMBOS", "BATATAS", "PORÇÕES", "SOBREMESAS", "BEBIDAS"])
+        self.assertEqual(modulo.por_extenso("Pão de sal, maionese, 2 carnes, bacon nas duas carnes"),
+                         "Pão de sal, maionese, duas carnes, bacon nas duas carnes")
+        self.assertEqual(modulo.por_extenso("2 hambúrgueres de 150g, 3 carnes e 1 ovo"),
+                         "Dois hambúrgueres de 150g, três carnes e um ovo")
+        for igual in ("Coca 2 litros", "Lata 350 ml", "7 Up", "2 em 1", "1/2 porção", "12 unidades", "2,5 kg",
+                      "Combo nº 2 da casa", "2x mais queijo", ""):
+            self.assertEqual(modulo.por_extenso(igual), igual)
+        criar_cozinha(self)
+        self.banco.executar("UPDATE produtos SET texto_sugestao = 'Pão, 2 carnes e cheddar' WHERE nome = 'X-BURGER'")
+        self.assertEqual(self.produtos(self.publicar())["X-BURGER"]["descricao"], "Pão, duas carnes e cheddar")
+
     def test_sem_lanche_so_com_lanche_ou_em_outro_programa_o_cardapio_nao_tem_abas(self):
         self.assertEqual(self.publicar()["areas"], [])                       # adega sem cozinha
         criar_cozinha(self)

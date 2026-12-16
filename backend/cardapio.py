@@ -151,14 +151,53 @@ def areas(grupos: list[dict], edicao: str) -> list[dict]:
     return [{"chave": "cozinha", "nome": "Lanches e porções"}, {"chave": "principal", "nome": "Adega"}]
 
 
+_SEM_ACENTO = str.maketrans("áàâãäéèêëíìîïóòôõöúùûüç", "aaaaaeeeeiiiiooooouuuuc")
+# Depois do prato principal: combos, depois o que acompanha, e a sobremesa por último. O que não casa é prato principal.
+_ORDEM_COZINHA = ((1, ("combo",)),
+                  (2, ("porc", "batata", "frita", "petisco", "acompanh", "entrada", "adicion")),
+                  (3, ("sobremesa", "doce", "acai", "sorvete")))
+
+
+def _posto(nome: str) -> int:
+    chave = (nome or "").lower().translate(_SEM_ACENTO)
+    return next((posto for posto, trechos in _ORDEM_COZINHA if any(t in chave for t in trechos)), 0)
+
+
 def cozinha_primeiro(grupos: list[dict]) -> list[dict]:
-    """A comida antes da bebida: grupos (e, dentro deles, subgrupos) que têm item da cozinha sobem, sem mexer na
-    ordem entre os iguais. Usado só quando o cardápio tem as duas áreas."""
+    """A comida antes da bebida, e dentro da comida o lanche antes do combo, da porção e da sobremesa. Vale para os
+    grupos e, dentro deles, para os subgrupos; entre os iguais a ordem do caixa não muda. Usado só quando o cardápio
+    tem as duas áreas."""
     def tem(sub: dict) -> bool:
         return any(p.get("cozinha") for p in sub["produtos"])
+
+    def chave(nome: str, da_cozinha: bool) -> tuple:
+        return (0, _posto(nome)) if da_cozinha else (1, 0)
     for g in grupos:
-        g["subgrupos"].sort(key=lambda s: not tem(s))
-    return sorted(grupos, key=lambda g: not any(tem(s) for s in g["subgrupos"]))
+        g["subgrupos"].sort(key=lambda s: chave(s["nome"], tem(s)))
+    return sorted(grupos, key=lambda g: chave(g["nome"], any(tem(s) for s in g["subgrupos"])))
+
+
+_NUMEROS = {1: ("um", "uma"), 2: ("dois", "duas"), 3: ("três", "três"), 4: ("quatro", "quatro"),
+            5: ("cinco", "cinco"), 6: ("seis", "seis"), 7: ("sete", "sete"), 8: ("oito", "oito"),
+            9: ("nove", "nove"), 10: ("dez", "dez")}
+_UNIDADES = {"gramas", "grama", "litro", "litros", "kilo", "quilo", "quilos", "unid", "und"}
+_FEMININAS = ("carne", "fatia", "salsicha", "linguica", "porcao", "porcoes", "bola", "colher", "unidade", "pessoa",
+              "camada", "rodela", "tira", "torrada", "folha", "azeitona", "batata", "coxinha", "esfiha", "pizza",
+              "lata", "garrafa", "dose", "bebida", "cerveja", "pecas", "peca", "asa", "coxa", "almondega", "panqueca",
+              "tapioca", "empada", "bolinha", "metade", "opcoes", "opcao", "escolha", "calabresa", "mussarela")
+_NUMERO_SOLTO = re.compile(r"(?<![\w.,/#º°-])(?<![º°] )(\d{1,2})(?= ([A-Za-zÀ-ÿ]{3,}))")
+
+
+def por_extenso(texto: str) -> str:
+    """Descrição do cardápio com a quantidade escrita: "2 carnes" vira "duas carnes". Só número de 1 a 10, sozinho e
+    seguido de palavra; medida (150g, 2 litros, 350 ml), código e fração ficam como estão."""
+    def trocar(achado: re.Match) -> str:
+        numero, palavra = int(achado.group(1)), achado.group(2).lower().translate(_SEM_ACENTO)
+        if numero not in _NUMEROS or palavra in _UNIDADES:
+            return achado.group(0)
+        escrito = _NUMEROS[numero][1 if palavra.startswith(_FEMININAS) else 0]
+        return escrito.capitalize() if achado.start() == 0 else escrito
+    return _NUMERO_SOLTO.sub(trocar, texto or "")
 
 
 def _ler_produtos(bruto: str) -> list[dict]:
@@ -191,7 +230,7 @@ def agrupar(produtos: list[dict], quando: datetime | None = None) -> list[dict]:
         if item.get("grupos_opcoes"):
             publico["grupos_opcoes"] = item["grupos_opcoes"]
         if item.get("descricao"):
-            publico["descricao"] = item["descricao"]
+            publico["descricao"] = por_extenso(item["descricao"])
         if item.get("foto"):
             publico["foto"] = item["foto"]
         if item.get("codigo"):
