@@ -33,7 +33,9 @@ class PixController:
         return forma is not None and nfce.forma_fiscal(forma["tipo"], forma["forma_fiscal"]) == "17"
 
     def usar_no_recebimento(self, tipo_pagamento_id: int) -> bool:
-        return self.ligado() and self.forma_e_pix(tipo_pagamento_id)
+        # `pix_no_caixa` = N: o Pix do balcão volta a ser conferido à mão (sem QR Code na tela), e o Pix integrado
+        # continua valendo para o pedido pago pelo cardápio.
+        return self.ligado() and self.banco.cfg_bool("pix_no_caixa", True) and self.forma_e_pix(tipo_pagamento_id)
 
     def provedor(self) -> MercadoPagoPix:
         if self._provedor is None:

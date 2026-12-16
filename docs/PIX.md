@@ -32,3 +32,9 @@ Depois é só Enter para fechar, como sempre.
 `src/pagamentos/mercadopago_pix.py` (API), `src/controllers/pix_controller.py` (regras e banco),
 `src/ui_qt/pix.py` (janela do QR) e `receber` em `src/ui_qt/caixa.py`. Tabela `pix_cobrancas` (esquema 53).
 Testes: `tests/test_pix.py`.
+
+## Pix só no cardápio, sem QR no caixa (1.14.61+)
+
+Configurações > Integrações > **Pix integrado: mostrar o QR Code ao receber em Pix no caixa** = Não. O balcão volta a
+receber Pix como antes (o operador confere no aplicativo do banco e lança), e o Pix integrado continua valendo para o
+pedido da mesa pago pelo cardápio. De fábrica vem Sim.
