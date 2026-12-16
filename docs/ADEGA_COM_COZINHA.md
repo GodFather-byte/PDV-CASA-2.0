@@ -64,8 +64,10 @@ Quando o cardápio da adega tem lanche **e** bebida, a página ganha as abas **T
 fica como era. As abas dependem do caixa 1.14.56 ou mais novo publicar o cardápio de novo (acontece sozinho na
 rodada seguinte da sincronização).
 
-A partir da 1.14.59, quando há as duas abas, a página mostra **primeiro os lanches e as porções e depois as bebidas**
-(vale assim que a nuvem atualiza; não depende da versão do caixa). Para cadastrar o cardápio do restaurante de uma vez,
+A partir da 1.14.59, quando há as duas abas, a página mostra **primeiro a comida e depois as bebidas**; dentro da
+comida, os lanches, depois os combos, depois batatas e porções, e a sobremesa por último (pelo nome do grupo). A
+descrição sai com a quantidade por extenso ("2 carnes" aparece como "duas carnes"). Vale assim que a nuvem atualiza;
+não depende da versão do caixa. Para cadastrar o cardápio do restaurante de uma vez,
 a partir de um PDF, veja "Cardápio em PDF lido pela IA" em `docs/IMPORTAR_PRODUTOS.md`.
 
 ## Pedido pelo QR da mesa (1.14.57+)
@@ -126,3 +128,16 @@ aceitar, os itens e o pagamento entram na conta da mesa; no fechamento só falta
   `copiloto_caixa.py`, `painel.py` (`indicadores_bar`), `cardapio.py` (`areas`) e `backend/cardapio_web/`.
 - Testes: `tests/test_cozinha_adega.py`, `tests/test_qt_cozinha_adega.py`, `tests/test_setores_nuvem.py`,
   `tests/test_qt_pedido_online.py`.
+
+## Pedido da mesa já pago no Pix (1.14.60+)
+
+O pedido pago pelo cardápio chega ao caixa **só para conferir**. Em **🛵 Pedidos online** a opção passa a ser
+*Conferir: já pago no Pix (mesa N), mandar para a cozinha*. Ao confirmar:
+
+- a venda **fecha na hora**, com o Pix como pagamento e sem taxa de serviço (o cliente pagou o total do cardápio);
+- o papel sobe para a cozinha com a mesa;
+- a mesa **não fica aberta** no caixa e não há nada a receber.
+
+Se a mesa já tinha conta aberta com outros itens, o pedido entra nessa conta e o Pix fica abatido: a conta continua
+aberta só com o que falta. O mesmo acontece se o caixa não puder fechar (sem turno aberto, garçom obrigatório): a
+tela diz o motivo. Recusar um pedido pago continua devolvendo o Pix.

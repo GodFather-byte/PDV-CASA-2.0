@@ -32,6 +32,20 @@ def _lancar_pix(ctrl, pedido, venda_id) -> None:
         "operador_id": ctrl.operador_id, "criada_em": fmt.agora(), "aprovada_em": fmt.agora()})
 
 
+def _fechar_pago(ctrl, venda_id) -> str:
+    """Pedido pago pelo cardápio numa mesa sem conta: a venda fecha na hora (o cliente já pagou e o caixa só confere).
+    Não cobra serviço: o cliente pagou o total que o cardápio mostrou. Devolve "" quando fechou, ou o motivo de a
+    conta ter ficado aberta (sem turno, garçom obrigatório...), para a tela avisar."""
+    b = ctrl.banco
+    try:
+        with b.transacao():
+            b.executar("UPDATE vendas SET servico_manual = 1, servico_cent = 0 WHERE id = ?", (venda_id,))
+            ctrl.caixa.fechar(venda_id)
+    except ErroNegocio as e:
+        return str(e)
+    return ""
+
+
 def importar(ctrl, pedido):
     b = ctrl.banco
     mesa, pedido_id = pedido.get("mesa"), pedido.get("id")
@@ -48,7 +62,7 @@ def importar(ctrl, pedido):
         itens = pedido.get("itens")
         if not isinstance(itens, list) or not itens:
             raise ErroNegocio("Pedido de mesa sem itens.")
-        venda_id, _ = ctrl.caixa.abrir_mesa(mesa, comanda=False)
+        venda_id, conta_nova = ctrl.caixa.abrir_mesa(mesa, comanda=False)
         item_ids = []
         for i in itens:
             p = ctrl.produtos.buscar_codigo(str(i.get("codigo") or ""))
@@ -68,4 +82,9 @@ def importar(ctrl, pedido):
                    (pedido_id, venda_id, fmt.agora()))
         _lancar_pix(ctrl, pedido, venda_id)
         b.log("pedido_mesa_aceito", f"Pedido {pedido_id}: mesa {mesa}, venda {venda_id}", ctrl.operador_id)
-        return {"venda_id": venda_id, "faltando": [], "ja_existia": False, "item_ids": item_ids}
+    resultado = {"venda_id": venda_id, "faltando": [], "ja_existia": False, "item_ids": item_ids}
+    if isinstance(pedido.get("pix"), dict):
+        # Já pago: não fica nada para receber. Mesa que já tinha conta continua aberta, com o Pix abatido.
+        motivo = _fechar_pago(ctrl, venda_id) if conta_nova else "a mesa já tinha conta aberta; o Pix entrou como pagamento nela."
+        resultado.update(pago=True, fechada=not motivo, motivo_aberta=motivo)
+    return resultado

@@ -244,7 +244,7 @@ SISTEMA_CARDAPIO = (
     "50 letras; preço em centavos inteiros (R$ 28,90 = 2890; sem preço, 0); a categoria como está no cardápio, em "
     "poucas palavras (Hambúrgueres, Porções, Bebidas...); 'cozinha' verdadeiro para o que é preparado na cozinha "
     "(lanche, porção, prato, pizza, sobremesa montada) e falso para bebida e produto pronto; e a descrição com os "
-    "ingredientes, em até 120 letras. Item com tamanhos (P, M, G; meia e inteira; 300 ml e 500 ml) vira um produto "
+    "ingredientes, em até 120 letras, com as quantidades por extenso ('duas carnes', não '2 carnes'). Item com tamanhos (P, M, G; meia e inteira; 300 ml e 500 ml) vira um produto "
     "por tamanho, com o tamanho no nome. Adicionais (bacon, cheddar, ovo, molho extra, borda recheada) não são "
     "produtos: vão na lista 'adicionais', com o preço cobrado a mais e as categorias de produto em que valem.")
 
@@ -271,6 +271,7 @@ FERRAMENTA_CARDAPIO = {
 
 def limpar_cardapio(dados: dict) -> dict:
     """O que a IA leu, já no formato do caixa: produtos com grupo, cozinha e descrição; adicionais com os grupos."""
+    from backend.cardapio import por_extenso
     produtos, grupos = [], set()
     for p in (dados.get("produtos") or [])[:300]:
         if not isinstance(p, dict) or not _texto(p.get("nome")):
@@ -279,7 +280,7 @@ def limpar_cardapio(dados: dict) -> dict:
         grupos.add(grupo.casefold())
         produtos.append({"nome": _texto(p.get("nome"), 50), "preco_cent": _inteiro(p.get("preco_cent")),
                          "grupo": grupo, "cozinha": p.get("cozinha") is True,
-                         "descricao": _texto(p.get("descricao"), 120)})
+                         "descricao": por_extenso(_texto(p.get("descricao"), 120))[:120]})
     adicionais, vistos = [], set()
     for a in (dados.get("adicionais") or [])[:60]:
         nome = _texto(a.get("nome") if isinstance(a, dict) else "", 60)

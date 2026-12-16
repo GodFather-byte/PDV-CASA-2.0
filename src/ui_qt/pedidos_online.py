@@ -187,6 +187,14 @@ def _devolver_pix(janela, vigia: VigiaPedidosOnline, pedido: dict) -> bool:
     return True
 
 
+def _rotulo_aceitar(pedido: dict) -> str:
+    if not pedido.get("mesa"):
+        return "Aceitar: vira entrega no caixa"
+    if (pedido.get("pix") or {}).get("estado") == "pago":
+        return f"Conferir: já pago no Pix (mesa {pedido['mesa']}), mandar para a cozinha"
+    return f"Aceitar: lançar na mesa {pedido['mesa']}"
+
+
 def atender(janela, vigia: VigiaPedidosOnline) -> None:
     """Botão do caixa: escolhe o pedido e aceita (vira entrega) ou recusa (com o motivo)."""
     dialogos = janela.dialogos
@@ -200,7 +208,7 @@ def atender(janela, vigia: VigiaPedidosOnline) -> None:
     if pedido is None:
         return
     acao = dialogos.escolher(f"Pedido online #{pedido['numero']}", detalhe(pedido) + "\n\nO que fazer?", [
-        ("aceitar", f"Aceitar: lançar na mesa {pedido['mesa']}" if pedido.get("mesa") else "Aceitar: vira entrega no caixa"), ("recusar", "Recusar e avisar o cliente")])
+        ("aceitar", _rotulo_aceitar(pedido)), ("recusar", "Recusar e avisar o cliente")])
     if acao == "aceitar":
         atual = janela.ctx.caixa.obter(janela.venda_id) if janela.venda_id else None
         if (not pedido.get("mesa") or (atual and atual["modalidade"] == "balcao")) and not janela._exigir_venda_vazia():
@@ -219,12 +227,27 @@ def atender(janela, vigia: VigiaPedidosOnline) -> None:
         except RuntimeError as e:
             dialogos.aviso("Pedido online", f"{e}\nO pedido já está no caixa; o cliente fica sabendo na próxima busca.")
         vigia.retirar(pedido["id"])
+        nome = marca(pedido["numero"], pedido.get("canal") or "")
+        if pedido.get("mesa") and r.get("fechada"):
+            # Pago no Pix e conferido: a venda já fechou. A cozinha recebe o papel e o caixa volta ao que estava.
+            if r.get("item_ids"):
+                janela._enviar_remoto(r["item_ids"], r["venda_id"])
+            if janela.venda_id == r["venda_id"]:
+                janela.venda_id = None
+                janela._limpar_entrada()
+            janela.recarregar()
+            janela.avisar(f"{nome} da mesa {pedido['mesa']}: pago no Pix e conferido. Venda fechada, nada a receber.")
+            return
         janela.venda_id = r["venda_id"]
         janela.recarregar()
         if pedido.get("mesa"):
             if r.get("item_ids"):
                 janela._enviar_remoto(r["item_ids"])
-            janela.avisar(f"{marca(pedido['numero'], pedido.get('canal') or '')} lançado na mesa {pedido['mesa']}.")
+            if r.get("pago"):
+                janela.avisar(f"{nome} já pago no Pix, lançado na mesa {pedido['mesa']}. A conta ficou aberta: "
+                              f"{r.get('motivo_aberta')}")
+            else:
+                janela.avisar(f"{nome} lançado na mesa {pedido['mesa']}.")
             return
         if not r.get("ja_existia"):
             janela._enviar_remoto(None, r["venda_id"])      # lanche ou porção do pedido: a cozinha recebe o papel dela
