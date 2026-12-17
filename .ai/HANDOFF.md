@@ -19,6 +19,9 @@ Inativar produto que já existe vai também em `cadastro.salvar`, para um caixa 
 não reativar sem querer. Produto novo com Ativo = Não só nasce inativo no programa do caixa desta branch.
 
 Testes: `tests/test_importacao_painel.py`, `tests/test_retaguarda_filtros.py`, `tests/test_gestao_painel.py`.
+O CI no Windows 3.10 caiu em `test_venda_continua_com_a_espera_longa` (teste da 1.14.62, não da planilha):
+o socket mudo ficava com timeout de 2 s da conexão e disputava com o `join(2)`. O socket agora espera o
+prazo da venda, e o corte da ligação usa `shutdown`.
 
 Publicar: não publicar daqui. Sem variável nova e sem migração. Depois do merge, a nuvem no Render precisa
 desta revisão; o pacote do caixa sai no merge na `main`, como já é.

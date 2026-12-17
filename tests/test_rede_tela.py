@@ -47,6 +47,10 @@ def _mudo():
     threading.Thread(target=drenar, name="rede-mudo", daemon=True).start()
     cliente = socket.create_connection(("127.0.0.1", porta), timeout=2)
     cliente.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    # O timeout=2 vale só para ligar. create_connection deixa esse prazo no socket; no Windows
+    # ele vence junto com o join(2) do teste da venda e a thread parece ter acabado. A ligação
+    # de verdade, depois de pronta, espera TEMPO_RESPOSTA (a venda), não o prazo de conectar.
+    cliente.settimeout(rede.TEMPO_RESPOSTA)
     return escuta, cliente
 
 
@@ -189,8 +193,14 @@ class TesteTelaNaoTrava(BaseRede):
         self.assertTrue(entrou.wait(2))
         thread.join(2.0)
         self.assertTrue(thread.is_alive())
+        # Fechar o socket de outra thread nem sempre acorda o recv (no Linux ele espera o timeout).
+        # shutdown corta a ligação na hora, que é o que o teste quer observar.
+        try:
+            cliente.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
         cliente.close()
-        thread.join(2)
+        thread.join(5)
         self.assertFalse(thread.is_alive())
         self.assertTrue(resultado)
         self.assertIn("caiu durante a operação", resultado[0])
