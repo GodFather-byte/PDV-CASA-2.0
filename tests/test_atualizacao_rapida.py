@@ -309,7 +309,32 @@ class TesteLiberacaoNaNuvem(unittest.TestCase):
         self.assertEqual(self.consultar("CASA-VERDE")["pacote"]["versao"], "2.1.0")
         self.assertIn("zip_url", self.consultar("CASA-VERDE")["pacote"])
         self.assertEqual(self.consultar("OUTRA")["pacote"]["versao"], "2.0.0")
+
+    def test_a_11463_sai_do_piloto_e_passa_a_valer_para_todas(self):
         with nuvem.SessionLocal() as db:
+            self.ar.definir_piloto(db, "CASA-VERDE")
+            self.ar.publicar(db, pacote(versao="1.14.61"))
+            self.ar.definir_situacao(db, "willpdv", "1.14.61", "liberada")
+            self.ar.publicar(db, pacote(versao="1.14.63"))
+            self.ar.publicar(db, pacote(edicao="willadega", versao="1.14.63",
+                                        url="https://arquivos.exemplo/adega.exe"))
+        self.assertEqual(self.consultar("CASA-VERDE", "1.14.62")["pacote"]["versao"], "1.14.63")
+        self.assertEqual(self.consultar("", "1.14.62")["pacote"]["versao"], "1.14.61")
+        with nuvem.SessionLocal() as db:
+            self.assertTrue(self.ar.liberar_entrega_11463(db))
+            self.assertFalse(self.ar.liberar_entrega_11463(db))
+        self.assertTrue(self.consultar("", "1.14.62")["disponivel"])
+        self.assertEqual(self.consultar("", "1.14.62")["pacote"]["versao"], "1.14.63")
+        adega = self.http.get("/v1/atualizacao/ultima",
+                              params={"edicao": "willadega", "versao": "1.14.62"}).json()
+        self.assertTrue(adega["disponivel"])
+        self.assertEqual(adega["pacote"]["versao"], "1.14.63")
+
+    def test_liberar_e_recolher_a_versao_piloto(self):
+        with nuvem.SessionLocal() as db:
+            self.ar.publicar(db, pacote(versao="2.0.0"))
+            self.ar.definir_piloto(db, "casa-verde")
+            self.ar.publicar(db, pacote(versao="2.1.0"))
             self.ar.definir_situacao(db, "willpdv", "2.1.0", "liberada")
         self.assertEqual(self.consultar("OUTRA")["pacote"]["versao"], "2.1.0")
         with nuvem.SessionLocal() as db:

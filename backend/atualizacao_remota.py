@@ -64,6 +64,11 @@ class ConfigAtualizacao(Base):
 
 
 SITUACOES = ("piloto", "liberada", "recolhida")
+# A 1.14.63 saiu com loja piloto cadastrada (só a Casa Verde). O instalador já está publicado;
+# esta marca libera essa versão para todas as lojas uma vez. Se o dono recolher depois, não liga de novo.
+CHAVE_ENTREGA_11463 = "entrega_1_14_63_liberada"
+EDICOES_ENTREGA_11463 = ("willpdv", "willadega")
+VERSAO_ENTREGA_11463 = "1.14.63"
 
 
 def _agora() -> str:
@@ -130,6 +135,34 @@ def publicar(db: Session, pacote: dict) -> PacoteAtualizacao:
     db.commit()
     limpar_cache()
     return linha
+
+
+def liberar_entrega_11463(db: Session) -> bool:
+    """Libera a 1.14.63 (WillPDV e Will Adega) para todas as lojas, se o pacote já estiver gravado.
+
+    A publicação automática marca a versão como piloto quando existe loja piloto. A Casa Verde
+    passou a ver a 1.14.63 e as adegas E&A continuaram na 1.14.61. Devolve True se alterou."""
+    if db.get(ConfigAtualizacao, CHAVE_ENTREGA_11463) is not None:
+        return False
+    achou = False
+    for edicao in EDICOES_ENTREGA_11463:
+        if db.query(PacoteAtualizacao).filter_by(
+                edicao=edicao, canal="estavel", versao=VERSAO_ENTREGA_11463).first() is None:
+            continue
+        achou = True
+        linha = db.query(LiberacaoAtualizacao).filter_by(edicao=edicao, versao=VERSAO_ENTREGA_11463).first()
+        if linha is None:
+            db.add(LiberacaoAtualizacao(edicao=edicao, versao=VERSAO_ENTREGA_11463, situacao="liberada",
+                                        atualizado_em=_agora()))
+        elif linha.situacao != "liberada":
+            linha.situacao = "liberada"
+            linha.atualizado_em = _agora()
+    if not achou:
+        return False
+    db.add(ConfigAtualizacao(chave=CHAVE_ENTREGA_11463, valor="S"))
+    db.commit()
+    limpar_cache()
+    return True
 
 
 def lojas_piloto(db: Session) -> list[str]:
@@ -263,6 +296,9 @@ def pausada_para(loja: str) -> bool:
 
 def instalar_no_app(app: FastAPI, autenticar) -> None:
     Base.metadata.create_all(bind=engine)
+    from backend.database import SessionLocal
+    with SessionLocal() as db:
+        liberar_entrega_11463(db)
 
     @app.get("/v1/atualizacao/ultima")
     def ler_ultima(edicao: str = Query(..., max_length=40), canal: str = Query("estavel", max_length=20),
