@@ -36,6 +36,49 @@ def _horarios(texto: str) -> list[tuple[int, int]]:
 ANTECEDENCIA_FECHAMENTO_MIN = 120
 TOLERANCIA_FECHAMENTO_MAX_MIN = 720
 
+# Fechamento automático (contagem cega): o caixa encerra sozinho nestes horários, no fuso da loja
+# (America/Sao_Paulo — o relógio do Windows do caixa). Liga por configuração; de fábrica só nas duas adegas E&A.
+FUSO_LOJA = "America/Sao_Paulo"
+HORARIOS_FECHAMENTO_PADRAO = "08:00, 20:00"
+LOJAS_FECHAMENTO_AUTOMATICO = ("EA-SUPERACOES", "EA-SUPERACOES2")
+CHAVE_FECHAMENTO_AUTOMATICO_APLICADO = "fechamento_automatico_aplicado"
+
+
+def agora_da_loja() -> datetime:
+    """Hora de parede da loja, em America/Sao_Paulo.
+
+    O relógio dos testes (`fmt.definir_relogio`) vale como está. No caixa, a hora do corte é a de Brasília,
+    mesmo que o Windows tenha ficado em outro fuso. A venda continua gravada no relógio do Windows (`fmt.agora`):
+    o computador da loja tem de estar em Brasília para as duas horas serem a mesma."""
+    if not fmt.usando_relogio_do_sistema():
+        return fmt.agora_dt()
+    try:
+        from zoneinfo import ZoneInfo
+        return datetime.now(ZoneInfo(FUSO_LOJA)).replace(tzinfo=None, microsecond=0)
+    except Exception:
+        return fmt.agora_dt()
+
+
+def loja_com_fechamento_automatico(chave: str) -> bool:
+    return any(licenca.mesma_loja(chave, loja) for loja in LOJAS_FECHAMENTO_AUTOMATICO)
+
+
+def aplicar_fechamento_automatico(banco) -> None:
+    """Liga o fechamento automático uma vez por chave de loja. Loja que não é das duas adegas não muda.
+    Quem desligar depois permanece desligado: a marca guarda a chave para a qual a decisão já foi tomada.
+    O turno que já está aberto só é cobrado no próximo horário (`fechamento_desde`), para não misturar
+    o movimento de antes da regra existir."""
+    chave = (banco.cfg("chave_loja") or "").strip()
+    if not chave or banco.cfg(CHAVE_FECHAMENTO_AUTOMATICO_APLICADO) == chave:
+        return
+    banco.cfg_set(CHAVE_FECHAMENTO_AUTOMATICO_APLICADO, chave)
+    if not loja_com_fechamento_automatico(chave):
+        return
+    banco.cfg_set("fechamento_automatico", "S")
+    if not (banco.cfg("fechamento_horarios") or "").strip():
+        banco.cfg_set("fechamento_horarios", HORARIOS_FECHAMENTO_PADRAO)
+    banco.cfg_set("fechamento_desde", fmt.agora())
+
 
 def horarios_de_fechamento(texto: str) -> list[tuple[int, int]]:
     """"08:00, 20h" -> [(8, 0), (20, 0)], em ordem e sem repetir. Aceita "8", "8h", "8h30", "08:00", separados por
@@ -231,9 +274,17 @@ class TurnoController:
         aberto tem de ser trocado no primeiro horário combinado depois da abertura. Devolve None sem horários, sem turno
         aberto ou com o turno ainda dentro do período dele. Passado o horário, devolve a situação: `horario` ("20:00"),
         `devido` (quando venceu), `limite` (fim da tolerância), `travado` (passou da tolerância e a trava está ligada: o
-        caixa não lança venda nova até a troca) e a `mensagem` para o operador."""
+        caixa não lança venda nova até a troca) e a `mensagem` para o operador.
+
+        Com `fechamento_automatico` ligado, a tolerância é zero: na hora o caixa trava a venda nova e `quando` é o
+        instante que fica gravado no fechamento (o corte, ou o fim da venda que já estava no caixa). A hora é a de
+        Brasília (`agora_da_loja`). Horários em branco, nesse modo, valem 08:00 e 20:00."""
+        automatico = self.banco.cfg_bool("fechamento_automatico", False)
         try:
-            horarios = horarios_de_fechamento(self.banco.cfg("fechamento_horarios"))
+            texto = self.banco.cfg("fechamento_horarios")
+            if automatico and not (texto or "").strip():
+                texto = HORARIOS_FECHAMENTO_PADRAO
+            horarios = horarios_de_fechamento(texto)
         except ErroNegocio:
             return None                                   # texto antigo ou mexido à mão: não trava o caixa por engano
         if not horarios:
@@ -241,7 +292,7 @@ class TurnoController:
         t = self.atual()
         if t is None:
             return None
-        agora = agora or datetime.fromisoformat(fmt.agora())
+        agora = agora or agora_da_loja()
         abertura = datetime.fromisoformat(t["aberto_em"])
         try:
             # Os horários valem de quando foram ligados para a frente (ConfigController grava `fechamento_desde`).
@@ -251,11 +302,15 @@ class TurnoController:
         devido = primeiro_fechamento(desde, horarios)
         if agora < devido:
             return None
-        tolerancia = min(max(self.banco.cfg_int("fechamento_tolerancia_min", 30), 0), TOLERANCIA_FECHAMENTO_MAX_MIN)
+        tolerancia = 0 if automatico else min(
+            max(self.banco.cfg_int("fechamento_tolerancia_min", 30), 0), TOLERANCIA_FECHAMENTO_MAX_MIN)
         limite = devido + timedelta(minutes=tolerancia)
-        travado = self.banco.cfg_bool("fechamento_travar", True) and agora >= limite
+        travado = (automatico or self.banco.cfg_bool("fechamento_travar", True)) and agora >= limite
         quando = f"{devido:%H:%M}" + ("" if devido.date() == agora.date() else f" de {devido:%d/%m}")
-        if travado:
+        if automatico and travado:
+            mensagem = (f"O turno encerrou às {quando}. Conte o dinheiro da gaveta para fechar. "
+                        "Venda nova só no próximo turno.")
+        elif travado:
             mensagem = (f"Passou das {quando} e o turno aberto em {abertura:%d/%m} às {abertura:%H:%M} não foi trocado. "
                         "O caixa só volta a vender depois da troca de turno: conte a gaveta, feche e abra o turno seguinte.")
         elif self.banco.cfg_bool("fechamento_travar", True):
@@ -263,8 +318,40 @@ class TurnoController:
                         "até a troca.")
         else:
             mensagem = f"Passou das {quando}: hora de trocar o turno."
+        instante = devido
+        if automatico and travado:
+            ultimo = self._ultimo_movimento(t["id"])
+            if ultimo is not None and ultimo > devido:
+                # A venda que já estava no caixa terminou depois do corte: o turno a inclui.
+                instante = min(ultimo, agora)
         return {"turno_id": t["id"], "horario": f"{devido:%H:%M}", "devido": devido, "limite": limite,
-                "travado": travado, "aberto_em": abertura, "mensagem": mensagem}
+                "travado": travado, "aberto_em": abertura, "mensagem": mensagem,
+                "automatico": automatico, "quando": instante if automatico else None}
+
+    def venda_em_andamento(self) -> bool:
+        """Balcão ou caderneta deste caixa com item ainda aberto. Mesa e comanda não seguram o fechamento."""
+        return bool(self.banco.valor(
+            "SELECT COUNT(*) FROM vendas WHERE modalidade IN ('balcao','caderneta') AND status = 'aberta' "
+            "AND terminal = ? "
+            "AND EXISTS (SELECT 1 FROM itens_venda i WHERE i.venda_id = vendas.id AND i.cancelado = 0)",
+            (self.terminal,), 0))
+
+    def _ultimo_movimento(self, turno_id: int) -> datetime | None:
+        """O instante mais tarde de venda fechada, pagamento ou sangria deste turno. Vazio se não houve movimento."""
+        marcas = []
+        for texto in (
+                self.banco.valor("SELECT MAX(fechada_em) FROM vendas WHERE turno_id = ? AND status = 'fechada'", (turno_id,)),
+                self.banco.valor(
+                    f"SELECT MAX(p.criado_em) FROM pagamentos_venda p JOIN vendas v ON v.id = p.venda_id "
+                    f"WHERE {RECEBIDO_NO_TURNO}", (turno_id,)),
+                self.banco.valor("SELECT MAX(criado_em) FROM movimentos_caixa WHERE turno_id = ?", (turno_id,))):
+            if not texto:
+                continue
+            try:
+                marcas.append(datetime.fromisoformat(str(texto)[:19]))
+            except ValueError:
+                continue
+        return max(marcas) if marcas else None
 
     def repique(self, turno_id: int, operador_id: int, posicao: int, valor_cent: int, comanda: bool = False) -> int:
         """Caixinha deixada pelo cliente após pagar (não é o serviço). `posicao` é a mesa ou, com comanda=True, a comanda."""
@@ -409,18 +496,39 @@ class TurnoController:
         return conferencia_turno.comparar_fechamento(
             self.resumo(turno_id), formas, valor_final_cent, informados_por_forma)
 
+    def _quando_gravado(self, abertura: datetime, quando: datetime | None) -> str:
+        """Hora do fechamento. Sem `quando`, é o relógio do caixa (como sempre). Com `quando` (o corte do automático),
+        não pode ficar no futuro nem antes da abertura. A comparação usa a hora da loja, a mesma que escolheu o corte."""
+        agora = fmt.agora_dt() if quando is None else agora_da_loja()
+        momento = agora if quando is None else quando
+        if not isinstance(momento, datetime) or momento.tzinfo is not None:
+            raise ErroNegocio("Horário de fechamento inválido.")
+        momento = momento.replace(microsecond=0)
+        if momento > agora:
+            raise ErroNegocio("O fechamento não pode ficar no futuro.")
+        if momento < abertura.replace(microsecond=0):
+            raise ErroNegocio("O fechamento não pode ficar antes da abertura do turno.")
+        return momento.strftime("%Y-%m-%d %H:%M:%S")
+
+    def fechar_no_horario(self, operador_id: int, valor_final_cent: int, *,
+                          informados_por_forma: dict[int, int] | None = None, justificativa: str = "") -> dict:
+        """Fechamento automático: grava o corte (`quando`), não a hora em que o operador contou a gaveta.
+        O próximo turno não abre sozinho: o operador seguinte informa o fundo de troco."""
+        situacao = self.fechamento_do_horario()
+        if not situacao or not situacao.get("automatico") or not situacao["travado"]:
+            raise ErroNegocio("Não há fechamento automático pendente neste caixa.")
+        return self.fechar(situacao["turno_id"], operador_id, valor_final_cent,
+                           informados_por_forma=informados_por_forma, justificativa=justificativa,
+                           quando=situacao["quando"], automatico=True)
+
     def fechar(self, turno_id: int, operador_id: int, valor_final_cent: int, *,
-               informados_por_forma: dict[int, int] | None = None, justificativa: str = "") -> dict:
+               informados_por_forma: dict[int, int] | None = None, justificativa: str = "",
+               quando: datetime | None = None, automatico: bool = False) -> dict:
         """Troca de turno. O operador declara o que entrega ANTES de ver o esperado
-        (o sistema não permite 'acertar' o caixa depois)."""
+        (o sistema não permite 'acertar' o caixa depois). `quando` grava o corte do fechamento automático."""
         with self.banco.transacao():
             formas = self.formas_conferencia(turno_id, operador_id)
-            em_andamento = self.banco.valor(
-                "SELECT COUNT(*) FROM vendas WHERE modalidade IN ('balcao','caderneta') AND status = 'aberta' "
-                "AND terminal = ? "
-                "AND EXISTS (SELECT 1 FROM itens_venda i WHERE i.venda_id = vendas.id AND i.cancelado = 0)",
-                (self.terminal,), 0)
-            if em_andamento:
+            if self.venda_em_andamento():
                 raise ErroNegocio("Há uma venda em andamento no caixa. Conclua ou cancele antes de trocar o turno.")
             res = self.resumo(turno_id)
             conferencia = conferencia_turno.comparar_fechamento(res, formas, valor_final_cent, informados_por_forma)
@@ -433,11 +541,15 @@ class TurnoController:
             res["conferencia_fechamento"] = conferencia
             resultado = valor_final_cent - res["esperado"]
             res.update(valor_final=valor_final_cent, resultado=resultado)
+            fechado_em = self._quando_gravado(datetime.fromisoformat(res["turno"]["aberto_em"]), quando)
             self.banco.atualizar("turnos", turno_id, {
-                "fechado_em": fmt.agora(), "valor_final_cent": valor_final_cent,
+                "fechado_em": fechado_em, "valor_final_cent": valor_final_cent,
                 "cupom_final": res["cupom_final"], "esperado_cent": res["esperado"],
                 "resultado_cent": resultado, "fechado_por": operador_id, "status": "fechado"})
-            self.banco.log("turno_fechado", f"turno {res['turno']['numero']} resultado {fmt.fmt_brl(resultado)}", operador_id)
+            detalhe = f"turno {res['turno']['numero']} resultado {fmt.fmt_brl(resultado)}"
+            if automatico:
+                detalhe += f" (fechamento automático {fechado_em[11:16]})"
+            self.banco.log("turno_fechado", detalhe, operador_id)
             self.banco.registrar_auditoria("turnos", str(turno_id), "fechamento_conferido",
                                           depois={"resumo": res}, operador_id=operador_id)
             if licenca.exigida(self.banco):

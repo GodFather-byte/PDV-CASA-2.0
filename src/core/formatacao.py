@@ -21,6 +21,13 @@ def definir_relogio(funcao) -> None:
     _relogio = funcao or datetime.now
 
 
+def usando_relogio_do_sistema() -> bool:
+    """True quando ninguém trocou o relógio (os testes usam `definir_relogio`).
+
+    `datetime.now` não guarda identidade estável neste Python (`is` falha mesmo sendo a mesma função): vale `==`."""
+    return _relogio == datetime.now
+
+
 def agora_dt() -> datetime:
     return _relogio().replace(microsecond=0)
 

@@ -125,6 +125,7 @@ CAMPOS_CONFIG = [
     ("fechamento_horarios", "Horários de fechamento do caixa: nestes horários o turno tem de ser trocado, com a gaveta contada (ex.: 08:00, 20:00; vazio = sem horário)", "texto", "Caixa"),
     ("fechamento_tolerancia_min", "Tolerância do fechamento por horário, em minutos: depois dela, sem a troca de turno, o caixa não lança venda nova (0 = trava na hora)", "int", "Caixa"),
     ("fechamento_travar", "Travar a venda nova quando a tolerância do fechamento por horário passar (desligado: o caixa só avisa)", "sn", "Caixa"),
+    ("fechamento_automatico", "Fechar o caixa sozinho nos horários acima (fuso de Brasília): na hora trava a venda nova e só pede o dinheiro contado na gaveta, sem mostrar o valor esperado. Horários em branco valem 08:00 e 20:00. O próximo turno não abre sozinho", "sn", "Caixa"),
     ("imprimir_cupom", "Imprimir cupom ao fechar a venda", "sn", "Caixa"),
     ("usar_mesas", "Mesas e comandas no caixa (desligado: o caixa vende só no balcão, como numa adega ou loja)", "sn",
      "Módulos"),
@@ -468,6 +469,7 @@ class ConfigController:
         ponte_antes = {c: self.banco.cfg(c) for c in chaves_ponte}
         from src.core import edicao
         ed = edicao.atual()
+        ligou_automatico = False
         with self.banco.transacao():
             for chave, valor in valores.items():
                 if chave not in _TIPO_CONFIG:
@@ -548,6 +550,8 @@ class ConfigController:
                         # é cobrado no próximo horário, não nos que passaram antes de a regra existir (senão o caixa
                         # travaria no meio de uma venda, na hora em que a configuração chegasse).
                         self.banco.cfg_set("fechamento_desde", fmt.agora())
+                if chave == "fechamento_automatico" and v == "S" and self.banco.cfg("fechamento_automatico") != "S":
+                    ligou_automatico = True
                 if chave == "fechamento_tolerancia_min" and not 0 <= int(v) <= 720:
                     raise ErroValidacao("A tolerância do fechamento vai de 0 a 720 minutos.", {chave: "inválido"})
                 if chave == "hotel_tolerancia_min" and not 0 <= int(v) <= 180:
@@ -590,6 +594,13 @@ class ConfigController:
                 if chave == "limite_gaveta" and int(v) > 1_000_000:
                     raise ErroValidacao("O limite da gaveta deve ficar abaixo de R$ 1.000.000.", {chave: "inválido"})
                 self.banco.cfg_set(chave, v)
+            if self.banco.cfg_bool("fechamento_automatico", False) and not self.banco.cfg("fechamento_horarios").strip():
+                from src.controllers.turno_controller import HORARIOS_FECHAMENTO_PADRAO
+                self.banco.cfg_set("fechamento_horarios", HORARIOS_FECHAMENTO_PADRAO)
+                self.banco.cfg_set("fechamento_desde", fmt.agora())
+            elif ligou_automatico:
+                # Vale daqui para a frente: o turno aberto não fecha nos horários que já passaram.
+                self.banco.cfg_set("fechamento_desde", fmt.agora())
             if self.banco.cfg_bool("pedido_online", False) and valores.keys() & {
                     "pedido_online", "pedido_online_whatsapp", "usar_delivery", "cardapio_digital"}:
                 self._conferir_pedido_online()
