@@ -386,7 +386,7 @@
     montarCopiloto();
   }
 
-  /** Copiloto (IA) da loja aberta: botão no canto. As alterações só vão ao caixa depois do "Confirmar". */
+  /** Copiloto (IA) da loja aberta: ícone no cabeçalho. As alterações só vão ao caixa depois do "Confirmar". */
   function montarCopiloto() {
     if (!window.CopilotoWill) return;
     window.CopilotoWill.montar({
@@ -2093,6 +2093,7 @@
     $("tela-app").hidden = true;
     $("tela-rede").hidden = false;
     $("nome-rede").textContent = (estado.grupo && estado.grupo.nome) || "Rede";
+    if (window.CopilotoWill) window.CopilotoWill.encaixar();
     if (estado.grupo) aplicarAppDaRede(estado.grupo.chave, estado.grupo.nome);
     gravarArmazenamento(REDE_ULTIMA, "resumo");
     montarSeletoresDaRede(RESUMO_DA_REDE);
