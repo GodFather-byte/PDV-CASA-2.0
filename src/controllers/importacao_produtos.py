@@ -44,31 +44,34 @@ ALIAS = {
     "custo": {"custo", "preco custo", "preco de custo", "valor custo", "custo unitario", "custo medio"},
     "comissao": {"comissao", "comissao r", "comissao reais", "comissao valor", "comissao garota"},
     "comissao_pct": {"comissao pct", "comissao percentual", "comissao porcentagem"},
-    "grupo": {"grupo", "categoria", "subgrupo", "sub grupo", "tipo"},
+    "grupo": {"grupo", "categoria", "subgrupo", "sub grupo", "sub grupo grupo", "subgrupo grupo", "tipo"},
     "unidade": {"unidade", "un", "und", "medida"},
-    "quantidade": {"quantidade", "qtd", "qt", "estoque", "estoque inicial", "qtde", "saldo"},
+    "quantidade": {"quantidade", "qtd", "qt", "qt atual", "qtd atual", "quantidade atual", "estoque",
+                   "estoque inicial", "estoque atual", "qtde", "saldo"},
     "estoque_minimo": {"estoque minimo", "minimo", "est minimo", "estoque min"},
     "codigo_barras": {"codigo barras", "codigo de barras", "barras", "cbarra", "ean", "gtin"},
+    "ativo": {"ativo", "situacao", "status"},
     "atalho": {"atalho", "apelido", "abreviacao"},
     "controla_estoque": {"controla estoque", "controle estoque", "controla"},
     # Adega: preço gelada e uma faixa de atacado (natural). Colunas opcionais; vazias não mexem no que já está cadastrado.
     "preco_gelada": {"preco gelada", "gelada", "valor gelada", "preco gelado", "gelado", "preco trincando"},
     "atacado_qtd": {"atacado a partir de", "atacado qtd", "qtd atacado", "atacado minimo", "minimo atacado", "a partir de",
                     "atacado quantidade", "quantidade atacado"},
-    "preco_atacado": {"preco atacado", "atacado", "valor atacado", "preco de atacado", "preco no atacado", "atacado r"},
+    "preco_atacado": {"preco atacado", "atacado", "valor atacado", "preco de atacado", "preco no atacado", "atacado r",
+                      "preco unitario atacado", "preco unitario atacado natural"},
 }
 GRUPO_PADRAO, UNIDADE_PADRAO = "DIVERSOS", "UN"
 LIMITE_LINHAS = 5000
 
 
 def aviso_ean(codigo: str) -> str | None:
-    """Aviso (não recusa) quando o código tem 8 ou 13 dígitos e o dígito verificador do EAN não fecha."""
+    """Dígito verificador errado em código de 8, 12, 13 ou 14 dígitos. A prévia da nuvem recusa a linha.
+    Código de outro tamanho (o interno do caixa, por exemplo) não é tratado como EAN."""
     digitos = re.sub(r"\D", "", str(codigo or ""))
-    if len(digitos) not in (8, 13) or not digitos.isdigit():
+    if len(digitos) not in (8, 12, 13, 14) or not digitos.isdigit():
         return None
     if digitos[-1] != _digito_ean(digitos[:-1]):
-        return (f"O código de barras {digitos} não confere o dígito do EAN-{len(digitos)}. "
-                "Confira; a linha ainda pode ser importada.")
+        return f"O código de barras {digitos} não confere o dígito do EAN-{len(digitos)}."
     return None
 
 
@@ -172,6 +175,12 @@ def _coluna_de(cabecalho: str) -> str | None:
     for coluna, nomes in ALIAS.items():
         if k in nomes:
             return coluna
+    # Título da exportação com nota: "Preço gelada (0 desliga...)". Só alias de duas ou mais
+    # palavras, senão "Preço (período)" e "Últ. preço (custo)" entrariam no preço ou no custo.
+    for coluna, nomes in ALIAS.items():
+        for nome in nomes:
+            if " " in nome and k.startswith(nome + " "):
+                return coluna
     return None
 
 
@@ -278,7 +287,7 @@ def promover_codigo_de_barras(tabela: list[dict]) -> list[dict]:
 @dataclass
 class LinhaPrevia:
     linha: int
-    acao: str                       # 'criar' | 'atualizar' | 'recusar'
+    acao: str                       # 'criar' | 'atualizar' | 'ignorar' | 'recusar'
     codigo: str = ""
     nome: str = ""
     preco_cent: int = 0
@@ -295,6 +304,7 @@ class LinhaPrevia:
     preco_atacado_cent: int | None = None
     descricao: str | None = None            # texto do cardápio (ingredientes); None não mexe no cadastro
     cozinha: bool = False                   # o grupo passa a imprimir na cozinha (cardápio lido pela IA)
+    ativo: int | None = None        # None: a coluna não veio (não mexe); 0 desativa; 1 ativa
     produto_id: int | None = None   # produto existente (atualizar)
     liberar_id: int | None = None   # produto guardado (inativo) que ocupa o código da linha e passa para um código de arquivo
     motivo: str = ""                # por que foi recusado, ou aviso
@@ -515,9 +525,10 @@ class ImportacaoProdutos:
         p.estoque_minimo = _numero(l.get("estoque_minimo"), "Estoque mínimo")
         if p.quantidade is None and str(l.get("controla_estoque") or "").strip().upper() in ("S", "SIM", "1", "X"):
             p.quantidade = 0.0                       # "controla estoque" sem quantidade: passa a controlar, começando em zero
-        p.codigo_barras = re.sub(r"\D", "", str(l.get("codigo_barras") or ""))
+        p.codigo_barras = _barras_texto(l.get("codigo_barras"))
         if p.codigo_barras and len(p.codigo_barras) > 14:
             raise ValueError("Código de barras com mais de 14 números.")
+        p.ativo = _ler_ativo(l.get("ativo"))
         p.atalho = str(l.get("atalho") or "").strip()[:10]
         p.descricao = " ".join(str(l.get("descricao_cardapio") or "").split())[:120] or None
         p.cozinha = str(l.get("cozinha") or "").strip().upper() in ("S", "SIM", "1", "X")
@@ -604,7 +615,8 @@ class ImportacaoProdutos:
                     valores["preco_atacado_cent"] = fmt.fmt_num(p.preco_atacado_cent or 0)
                 try:
                     if p.acao == "atualizar":
-                        valores["ativo"] = "S"                  # o produto que a planilha traz volta a valer (ver excluir_todos_produtos)
+                        # Sem a coluna Ativo, o produto da planilha volta a valer. Com Não, fica inativo.
+                        valores["ativo"] = "N" if p.ativo == 0 else "S"
                         valores["codigo"] = p.codigo            # e fica com o código da planilha (igual ao que já tinha, em geral)
                         self.cad.salvar("produtos", valores, p.produto_id)
                         pid = p.produto_id
@@ -612,6 +624,10 @@ class ImportacaoProdutos:
                     else:
                         valores["codigo"] = p.codigo
                         valores["controla_estoque"] = "N"
+                        if p.ativo == 0:
+                            valores["ativo"] = "N"
+                        elif p.ativo == 1:
+                            valores["ativo"] = "S"
                         pid = self.cad.salvar("produtos", valores)
                         criados += 1
                 except ErroValidacao as e:
@@ -721,6 +737,7 @@ def comando_de(p: LinhaPrevia) -> dict:
         "atacado_qtd": _qtd_txt(p.atacado_qtd),
         "preco_atacado": fmt.fmt_num(p.preco_atacado_cent) if p.preco_atacado_cent is not None else "",
         "ncm": "",
+        "ativo": "" if p.ativo is None else ("S" if p.ativo else "N"),
     }
 
 
@@ -732,6 +749,7 @@ def _anterior_de(prod: dict, p: LinhaPrevia) -> dict:
         "codigo_barras": re.sub(r"\D", "", str(prod.get("cbarra") or prod.get("codigo_barras") or "")),
         "grupo": str(prod.get("grupo") or ""),
         "unidade": str(prod.get("unidade") or UNIDADE_PADRAO),
+        "ativo": 1 if prod.get("ativo", True) else 0,
     }
     if p.custo_cent is not None:
         ant["custo_cent"] = int(prod.get("custo_medio_cent") or prod.get("custo_cent") or 0)
@@ -749,11 +767,172 @@ def _mesmo_produto(a: dict | None, b: dict | None) -> bool:
     return ia is not None and ia == ib
 
 
-def classificar_espelho(tabela: list[dict], produtos: list[dict], *, unidades: set[str], grupos: set[str]) -> list[dict]:
+def _barras_texto(valor) -> str:
+    """Dígitos do código de barras, sem perder zero à esquerda. '789.0' do Excel vira '789', não '7890'."""
+    texto = str(valor or "").strip()
+    if re.fullmatch(r"\d+\.0+", texto):
+        texto = texto.split(".", 1)[0]
+    return re.sub(r"\D", "", texto)
+
+
+def _notacao_cientifica(valor) -> bool:
+    return bool(re.search(r"\d[eE][+-]?\d", str(valor or "")))
+
+
+def _ler_ativo(valor) -> int | None:
+    if valor is None:
+        return None
+    t = _chave(valor)
+    if not t:
+        return None
+    if t in {"sim", "s", "1", "ativo", "true"}:
+        return 1
+    if t in {"nao", "n", "0", "inativo", "false"}:
+        return 0
+    raise ValueError(f"Ativo inválido: '{valor}'. Use Sim ou Não.")
+
+
+def _qtd_igual(a, b) -> bool:
+    if a is None or b is None:
+        return False
+    try:
+        return abs(Decimal(str(a)) - Decimal(str(b))) <= Decimal("0.00005")
+    except (InvalidOperation, ValueError):
+        return False
+
+
+def _candidato_previo(bruto: dict, por_barras: dict, por_codigo: dict):
+    """Produto já casado por código de barras ou código interno, para herdar célula vazia. Conflito não herda."""
+    barras = _barras_texto(bruto.get("codigo_barras"))
+    codigo = str(bruto.get("codigo") or "").strip()
+    dono_b = por_barras.get(barras) if barras else None
+    dono_c = por_codigo.get(_cod13(codigo)) if codigo.isdigit() and len(codigo) <= 13 else None
+    if dono_b is not None and dono_c is not None and not _mesmo_produto(dono_b, dono_c):
+        return None
+    return dono_b or dono_c
+
+
+def _herdar_vazios(bruto: dict, dono: dict) -> dict:
+    """Coluna vazia de produto que já existe fica com o valor atual. Não apaga preço, nome, categoria nem unidade."""
+    bruto = dict(bruto)
+
+    def vazio(chave: str) -> bool:
+        return not str(bruto.get(chave) or "").strip()
+
+    if vazio("nome") and dono.get("nome"):
+        bruto["nome"] = dono.get("nome")
+        bruto["_nome_vazio"] = "1"
+    if vazio("preco"):
+        bruto["preco"] = fmt.fmt_num(int(dono.get("preco_cent") or 0))
+        bruto["_preco_vazio"] = "1"
+    if vazio("grupo") and dono.get("grupo"):
+        bruto["grupo"] = dono.get("grupo")
+        bruto["_grupo_vazio"] = "1"
+    if vazio("unidade") and dono.get("unidade"):
+        bruto["unidade"] = dono.get("unidade")
+        bruto["_unidade_vazio"] = "1"
+    return bruto
+
+
+def mapa_categorias(subgrupos: list[dict], grupos: list[dict]) -> dict[str, str]:
+    """Rótulo da exportação ('Cerveja - Bebidas' ou só 'Cerveja') → nome do subgrupo, como o caixa grava."""
+    grupo_nome = {g.get("id"): str(g.get("nome") or "").strip() for g in grupos}
+    por_nome: dict[str, list[str]] = {}
+    mapa: dict[str, str] = {}
+    for sub in subgrupos:
+        nome = str(sub.get("nome") or "").strip()
+        if not nome:
+            continue
+        por_nome.setdefault(_chave(nome), []).append(nome)
+        grupo = grupo_nome.get(sub.get("grupo_id"), "")
+        if grupo:
+            mapa[_chave(f"{nome} - {grupo}")] = nome
+            mapa[_chave(f"{nome}-{grupo}")] = nome
+    for chave, nomes in por_nome.items():
+        if len(set(nomes)) == 1:
+            mapa.setdefault(chave, nomes[0])
+    return mapa
+
+
+def mapa_unidades(unidades: list[dict]) -> dict[str, str]:
+    """Nome ou abreviatura ('Unidade', 'UN') → abreviatura que a importação exige."""
+    mapa: dict[str, str] = {}
+    for unidade in unidades:
+        ab = str(unidade.get("abreviatura") or "").strip().upper()
+        nome = str(unidade.get("nome") or "").strip()
+        if ab:
+            mapa[_chave(ab)] = ab
+        if nome and ab:
+            mapa[_chave(nome)] = ab
+    return mapa
+
+
+def adequar_planilha(tabela: list[dict], *, categorias: dict[str, str], unidades: dict[str, str]) -> list[dict]:
+    """Ajusta a planilha exportada pela retaguarda antes da prévia. Célula que já está no formato do caixa não muda."""
+    saida = []
+    for linha in tabela:
+        nova = dict(linha)
+        grupo = str(nova.get("grupo") or "").strip()
+        if grupo:
+            achado = categorias.get(_chave(grupo))
+            if achado:
+                nova["grupo"] = achado
+        un = str(nova.get("unidade") or "").strip()
+        if un:
+            achado = unidades.get(_chave(un))
+            if achado:
+                nova["unidade"] = achado
+        saida.append(nova)
+    return saida
+
+
+def _mudancas(p: LinhaPrevia, prod: dict, bruto: dict, modo: str) -> list[dict]:
+    """O que realmente muda. Coluna vazia (herdada) não entra."""
+    saida = []
+
+    def add(campo, antes, depois):
+        if str(antes) != str(depois):
+            saida.append({"campo": campo, "antes": str(antes), "depois": str(depois)})
+
+    if not bruto.get("_nome_vazio") and p.nome.casefold() != str(prod.get("nome") or "").casefold():
+        add("Nome", prod.get("nome") or "", p.nome)
+    if not bruto.get("_preco_vazio") and int(p.preco_cent) != int(prod.get("preco_cent") or 0):
+        add("Preço", fmt.fmt_brl(int(prod.get("preco_cent") or 0)), fmt.fmt_brl(p.preco_cent))
+    if str(bruto.get("custo") or "").strip() and p.custo_cent is not None:
+        antes = int(prod.get("custo_medio_cent") or prod.get("custo_cent") or 0)
+        if p.custo_cent != antes:
+            add("Custo", fmt.fmt_brl(antes), fmt.fmt_brl(p.custo_cent))
+    if not bruto.get("_grupo_vazio") and _chave(p.grupo) != _chave(prod.get("grupo")):
+        add("Categoria", prod.get("grupo") or "", p.grupo)
+    if not bruto.get("_unidade_vazio") and p.unidade.upper() != str(prod.get("unidade") or "").upper():
+        add("Unidade", prod.get("unidade") or "", p.unidade)
+    if str(bruto.get("codigo_barras") or "").strip():
+        antes = re.sub(r"\D", "", str(prod.get("cbarra") or prod.get("codigo_barras") or ""))
+        if antes != p.codigo_barras:
+            add("Código de barras", antes or "—", p.codigo_barras or "—")
+    if p.quantidade is not None:
+        atual = prod.get("qt_atual")
+        if modo == "somar":
+            depois = Decimal(str(atual or 0)) + Decimal(str(p.quantidade))
+            add("Estoque", _qtd_txt(atual), f"{_qtd_txt(depois)} (soma {_qtd_txt(p.quantidade)})")
+        else:
+            add("Estoque", _qtd_txt(atual), _qtd_txt(p.quantidade))
+    if p.estoque_minimo is not None and not _qtd_igual(p.estoque_minimo, prod.get("estoque_minimo")):
+        add("Estoque mínimo", _qtd_txt(prod.get("estoque_minimo")), _qtd_txt(p.estoque_minimo))
+    if p.ativo is not None:
+        antes_ativo = 1 if prod.get("ativo", True) else 0
+        if p.ativo != antes_ativo:
+            add("Ativo", "Sim" if antes_ativo else "Não", "Sim" if p.ativo else "Não")
+    return saida
+
+
+def classificar_espelho(tabela: list[dict], produtos: list[dict], *, unidades: set[str], grupos: set[str],
+                        modo_quantidade: str = "substituir") -> list[dict]:
     """Prévia contra o cadastro que o caixa já enviou. Não grava nada.
 
     O mesmo código de barras atualiza o produto (não cria outro). Sem código de barras, vale o código ou o nome,
-    como na importação do caixa. Linha inválida volta como `recusar`, com o motivo.
+    como na importação do caixa. Linha inválida volta como `recusar`, com o motivo. Coluna vazia de quem já existe
+    não apaga o valor. Linha igual ao cadastro volta como `ignorar`.
     """
     val = object.__new__(ImportacaoProdutos)
     por_barras: dict[str, dict] = {}
@@ -776,13 +955,24 @@ def classificar_espelho(tabela: list[dict], produtos: list[dict], *, unidades: s
         if cod.isdigit():
             por_codigo[_cod13(cod)] = preferir(por_codigo.get(_cod13(cod)), prod)
 
+    por_id = {prod.get("id"): prod for prod in produtos}
     vistos_barras: dict[str, int] = {}
     vistos_nome: dict[str, int] = {}
     vistos_cod: dict[str, int] = {}
     vistos_id: dict[int, int] = {}
     saida: list[dict] = []
-    for bruto in tabela:
+    for original in tabela:
+        bruto = dict(original)
         p = LinhaPrevia(linha=int(bruto.get("_linha") or 0), acao="criar")
+        if _notacao_cientifica(bruto.get("codigo_barras")) or _notacao_cientifica(bruto.get("codigo")):
+            p.acao, p.motivo = "recusar", (
+                "O código veio em notação científica. No Excel, formate a coluna como texto "
+                "para não perder os zeros à esquerda.")
+            saida.append(_linha_classificada(p, None))
+            continue
+        candidato = _candidato_previo(bruto, por_barras, por_codigo)
+        if isinstance(candidato, dict):
+            bruto = _herdar_vazios(bruto, candidato)
         try:
             val._preencher(p, bruto, True, grupos, unidades)
         except ValueError as erro:
@@ -791,7 +981,9 @@ def classificar_espelho(tabela: list[dict], produtos: list[dict], *, unidades: s
             continue
         aviso = aviso_ean(p.codigo_barras)
         if aviso:
-            p.avisos.append(aviso)
+            p.acao, p.motivo = "recusar", aviso
+            saida.append(_linha_classificada(p, None))
+            continue
         codigo_planilha = str(bruto.get("codigo") or "").strip()
         dono_cod = None
         if codigo_planilha:
@@ -823,7 +1015,7 @@ def classificar_espelho(tabela: list[dict], produtos: list[dict], *, unidades: s
                 p.codigo = codigo_curto(dono_barras.get("codigo"))
                 if str(dono_barras.get("nome") or "").casefold() != p.nome.casefold():
                     p.avisos.append(f"O nome vai mudar de '{dono_barras.get('nome')}' para '{p.nome}'.")
-                if not dono_barras.get("ativo", True):
+                if not dono_barras.get("ativo", True) and p.ativo != 0:
                     p.avisos.append("Estava inativo e volta a ficar ativo.")
                 anterior = _anterior_de(dono_barras, p)
         elif dono_cod is not None:
@@ -847,7 +1039,7 @@ def classificar_espelho(tabela: list[dict], produtos: list[dict], *, unidades: s
                 p.acao = "atualizar"
                 p.produto_id = dono_nome.get("id")
                 p.codigo = codigo_curto(dono_nome.get("codigo"))
-                if not dono_nome.get("ativo", True):
+                if not dono_nome.get("ativo", True) and p.ativo != 0:
                     p.avisos.append("Estava inativo e volta a ficar ativo.")
                 anterior = _anterior_de(dono_nome, p)
         else:
@@ -880,7 +1072,28 @@ def classificar_espelho(tabela: list[dict], produtos: list[dict], *, unidades: s
                 anterior = None
             else:
                 vistos_id[p.produto_id] = p.linha
-        saida.append(_linha_classificada(p, anterior if p.acao == "atualizar" else None))
+        prod = por_id.get(p.produto_id) if p.acao == "atualizar" else None
+        if prod is not None and not str(bruto.get("quantidade") or "").strip():
+            p.quantidade = None          # "Controla estoque = Sim" sem quantidade não zera o saldo de quem já existe
+        if prod is not None and modo_quantidade == "substituir":
+            if p.quantidade is not None and _qtd_igual(p.quantidade, prod.get("qt_atual")):
+                p.quantidade = None
+            if p.estoque_minimo is not None and _qtd_igual(p.estoque_minimo, prod.get("estoque_minimo")):
+                p.estoque_minimo = None
+        elif prod is not None and not p.quantidade:
+            p.quantidade = None
+        mudancas = _mudancas(p, prod, bruto, modo_quantidade) if prod is not None else []
+        if p.acao == "atualizar" and not mudancas:
+            p.acao = "ignorar"
+            anterior = None
+        if p.acao == "criar" and p.ativo == 0:
+            p.avisos.append("Produto novo com Ativo = Não: o caixa só cria já inativo com o programa atualizado. "
+                            "Se entrar ativo, desative na lista.")
+        linha = _linha_classificada(p, anterior if p.acao == "atualizar" else None)
+        linha["mudancas"] = mudancas
+        linha["produto_id"] = p.produto_id if p.acao == "atualizar" else None
+        linha["ativo"] = p.ativo
+        saida.append(linha)
     return saida
 
 
@@ -901,7 +1114,7 @@ def _linha_classificada(p: LinhaPrevia, anterior: dict | None) -> dict:
         "motivo": p.motivo,
         "avisos": list(p.avisos),
         "anterior": anterior,
-        "comando": comando_de(p) if p.acao != "recusar" else None,
+        "comando": comando_de(p) if p.acao in ("criar", "atualizar") else None,
     }
     return linha
 

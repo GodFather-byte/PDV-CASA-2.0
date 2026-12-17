@@ -101,6 +101,34 @@ def preco_reajustado(preco_cent: int, percentual: Decimal) -> int:
     return int(novo)
 
 
+def preco_por_custo(custo_cent: int, percentual: Decimal, modo: str) -> int:
+    """Markup: preço = custo × (1 + %). Margem: preço = custo ÷ (1 − %). 30% de markup em R$ 10 vira R$ 13."""
+    if modo == "markup":
+        return int(fmt.arredondar(fmt._dec(custo_cent) * (Decimal(100) + percentual) / Decimal(100)))
+    if modo == "margem":
+        return int(fmt.arredondar(fmt._dec(custo_cent) * Decimal(100) / (Decimal(100) - percentual)))
+    raise ErroNegocio("Modo inválido: use markup ou margem.")
+
+
+def _percentual_custo(valor, modo: str) -> Decimal:
+    if isinstance(valor, bool) or not isinstance(valor, (int, float, str, Decimal)):
+        raise ErroNegocio("Percentual inválido. Use um número, por exemplo 30.")
+    texto = str(valor).strip().replace(",", ".")
+    try:
+        numero = Decimal(texto)
+    except InvalidOperation:
+        raise ErroNegocio("Percentual inválido. Use um número, por exemplo 30.") from None
+    if modo == "markup" and Decimal(0) <= numero <= Decimal(500):
+        return numero
+    if modo == "margem" and Decimal(0) <= numero < Decimal(100):
+        return numero
+    if modo == "markup":
+        raise ErroNegocio("O markup fica entre 0 e 500.")
+    if modo == "margem":
+        raise ErroNegocio("A margem fica entre 0 e 99.")
+    raise ErroNegocio("Modo inválido: use markup ou margem.")
+
+
 def _data(texto: str | None, nome: str) -> date:
     bruto = str(texto or "")[:10]
     try:
@@ -720,6 +748,71 @@ def previa_reajuste(catalogo: dict, categoria: str, percentual: Decimal) -> list
     return saida
 
 
+def previa_por_custo(catalogo: dict, *, modo: str, percentual: Decimal, ids=None, categoria: str = "") -> tuple[list[dict], int]:
+    """Preço novo a partir do custo. Devolve as alterações e quantos ficaram de fora por não terem custo."""
+    if not catalogo["tem_cadastro"]:
+        raise ErroNegocio("A loja ainda não enviou o cadastro. Ligue a retaguarda no caixa.")
+    if ids:
+        if not isinstance(ids, list) or not ids:
+            raise ErroNegocio("Marque ao menos um produto.")
+        if len(ids) > 1000:
+            raise ErroNegocio("No máximo 1000 produtos por pedido.")
+        produtos = []
+        for n, ident in enumerate(ids, start=1):
+            try:
+                produtos.append(_achar(catalogo["produtos"], {"id": ident}))
+            except ErroNegocio as erro:
+                raise ErroNegocio(f"Item {n}: {erro}") from None
+    elif str(categoria or "").strip():
+        produtos = _produtos_da_categoria(catalogo, categoria)
+    else:
+        raise ErroNegocio("Marque produtos ou escolha a categoria.")
+    saida = []
+    sem_custo = 0
+    for produto in produtos:
+        custo = int(produto.get("custo_medio_cent") or 0)
+        if custo <= 0:
+            sem_custo += 1
+            continue
+        novo = preco_por_custo(custo, percentual, modo)
+        antes = int(produto.get("preco_cent") or 0)
+        if novo == antes:
+            continue
+        saida.append({"id": produto.get("id"), "nome": str(produto.get("nome") or ""),
+                      "antes": {"preco_cent": antes}, "valores": {"preco_cent": novo}})
+    if not saida:
+        if sem_custo:
+            raise ErroNegocio("Nenhum desses produtos tem custo para calcular o preço.")
+        raise ErroNegocio("O preço calculado é o mesmo que já está no cadastro.")
+    return saida, sem_custo
+
+
+def previa_contagens(catalogo: dict, itens: list) -> list[dict]:
+    """Contagem: o número informado passa a ser o estoque. Não soma."""
+    if not catalogo["tem_cadastro"]:
+        raise ErroNegocio("A loja ainda não enviou o cadastro. Ligue a retaguarda no caixa.")
+    if not isinstance(itens, list) or not itens:
+        raise ErroNegocio("Informe ao menos um produto.")
+    if len(itens) > 1000:
+        raise ErroNegocio("No máximo 1000 produtos por pedido.")
+    saida = []
+    for n, item in enumerate(itens, start=1):
+        try:
+            produto = _achar(catalogo["produtos"], item)
+            quantidade = _quantidade(item.get("quantidade"), "Estoque")
+        except ErroNegocio as erro:
+            raise ErroNegocio(f"Item {n}: {erro}") from None
+        if not _controla(produto):
+            raise ErroNegocio(f"Item {n}: {produto.get('nome') or 'produto'} não controla estoque.")
+        if abs(_qtd(produto.get("qt_atual")) - quantidade) < 0.00005:
+            continue
+        saida.append({"id": produto.get("id"), "nome": str(produto.get("nome") or ""),
+                      "quantidade": quantidade, "qt_atual": _qtd(produto.get("qt_atual"))})
+    if not saida:
+        raise ErroNegocio("O estoque informado é o mesmo que o caixa já enviou.")
+    return saida
+
+
 def previa_estoque(catalogo: dict, corpo: dict) -> dict:
     if not catalogo["tem_cadastro"]:
         raise ErroNegocio("A loja ainda não enviou o cadastro. Ligue a retaguarda no caixa.")
@@ -781,7 +874,7 @@ def _resumo_preco(nome: str, antes: dict, valores: dict) -> str:
     if "ativo" in valores:
         partes.append("inativar" if valores["ativo"] == 0 else "reativar")
     if "custo_medio_cent" in valores:
-        partes.append("custo")
+        partes.append(f"custo {fmt.fmt_brl(antes.get('custo_medio_cent'))} → {fmt.fmt_brl(valores['custo_medio_cent'])}")
     return "Preço: " + ", ".join(partes)
 
 
@@ -805,6 +898,38 @@ def _resposta_lote(alteracoes: list[dict], inicio: int, aplicar: bool, db, chave
     for item in lote:
         comandos.append(("cadastro.salvar", {"entidade": "produtos", "id": item["id"], "valores": item["valores"]},
                          _resumo_preco(item["nome"], item["antes"], item["valores"])[:200]))
+    corpo["comandos"] = _enfileirar(db, chave, autor, comandos)
+    corpo["enviados"] = len(corpo["comandos"])
+    corpo["aviso"] = "Enviado ao caixa. Ele aplica na próxima sincronização."
+    if corpo["faltam"]:
+        corpo["aviso"] += f" Faltam {corpo['faltam']}. Envie de novo com inicio {proximo}."
+    return corpo
+
+
+def _resposta_contagens(alteracoes: list[dict], inicio: int, aplicar: bool, db, chave, autor) -> dict:
+    if not aplicar:
+        inicio = 0
+    lote, proximo = _fatiar(alteracoes, inicio)
+    if aplicar and not lote:
+        raise ErroNegocio("Não há mais produtos neste lote.")
+    visiveis = alteracoes if not aplicar else lote
+
+    def resumo(item: dict) -> str:
+        return f"Estoque: {item['nome']} {_qtd(item['qt_atual'])} → {_qtd(item['quantidade'])}"[:200]
+
+    corpo = {"dry_run": not aplicar, "total": len(alteracoes), "mostrando": len(visiveis), "inicio": inicio,
+             "proximo": proximo if aplicar else 0, "faltam": max(len(alteracoes) - proximo, 0) if aplicar else 0,
+             "alteracoes": [{**a, "resumo": resumo(a)} for a in visiveis]}
+    if not aplicar:
+        corpo["aviso"] = "Nada foi gravado. A contagem substitui o estoque quando você confirmar."
+        if len(corpo["alteracoes"]) > 80:
+            corpo["alteracoes"] = corpo["alteracoes"][:80]
+            corpo["mostrando"] = len(corpo["alteracoes"])
+        return corpo
+    comandos = [("estoque.movimento",
+                 {"produto_id": item["id"], "tipo": "contagem", "quantidade": item["quantidade"],
+                  "descricao": "Contagem pela grade da retaguarda"},
+                 resumo(item)) for item in lote]
     corpo["comandos"] = _enfileirar(db, chave, autor, comandos)
     corpo["enviados"] = len(corpo["comandos"])
     corpo["aviso"] = "Enviado ao caixa. Ele aplica na próxima sincronização."
@@ -974,6 +1099,40 @@ def instalar(router: APIRouter, Loja) -> None:
         resposta["loja"] = chave
         resposta["categoria"] = str(corpo.get("categoria") or "")
         resposta["percentual"] = str(corpo.get("percentual"))
+        return resposta
+
+    @router.post(PREFIXO + "/margem")
+    def margem(corpo: dict = Body(...), quem: AcessoImportacao = Depends(acesso), db: Session = Depends(get_db)):
+        """Preço a partir do custo: markup (custo × 1+%) ou margem (custo ÷ 1−%), nos marcados ou na categoria."""
+        chave = loja_de(db, quem, corpo.get("loja"))
+        modo = str(corpo.get("modo") or "")
+        try:
+            percentual = _percentual_custo(corpo.get("percentual"), modo)
+            alteracoes, sem_custo = previa_por_custo(
+                _catalogo(db, chave), modo=modo, percentual=percentual, ids=corpo.get("ids"),
+                categoria=str(corpo.get("categoria") or ""))
+            inicio = _inteiro(corpo.get("inicio") or 0, "Início") if corpo.get("inicio") not in (None, "") else 0
+            resposta = _resposta_lote(alteracoes, inicio, _aplicar_flag(corpo), db, chave, quem.autor)
+        except ErroNegocio as erro:
+            raise _erro_http(erro) from None
+        resposta["loja"] = chave
+        resposta["modo"] = modo
+        resposta["percentual"] = str(percentual)
+        resposta["sem_custo"] = sem_custo
+        if sem_custo:
+            resposta["aviso"] = (resposta.get("aviso") or "") + f" {sem_custo} produto(s) sem custo ficaram de fora."
+        return resposta
+
+    @router.post(PREFIXO + "/contagens")
+    def contagens(corpo: dict = Body(...), quem: AcessoImportacao = Depends(acesso), db: Session = Depends(get_db)):
+        chave = loja_de(db, quem, corpo.get("loja"))
+        try:
+            alteracoes = previa_contagens(_catalogo(db, chave), corpo.get("itens"))
+            inicio = _inteiro(corpo.get("inicio") or 0, "Início") if corpo.get("inicio") not in (None, "") else 0
+            resposta = _resposta_contagens(alteracoes, inicio, _aplicar_flag(corpo), db, chave, quem.autor)
+        except ErroNegocio as erro:
+            raise _erro_http(erro) from None
+        resposta["loja"] = chave
         return resposta
 
     @router.post(PREFIXO + "/estoque")

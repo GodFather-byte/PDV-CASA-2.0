@@ -50,7 +50,7 @@ TIPOS_ESTOQUE = ("entrada", "saida", "contagem", "quebra", "descarte")
 LIMITE_LOTE_PRODUTOS = 200
 CAMPOS_LOTE = ("codigo", "nome", "preco", "custo", "comissao", "comissao_pct", "grupo", "unidade", "quantidade",
                "estoque_minimo", "codigo_barras", "atalho", "controla_estoque", "preco_gelada", "atacado_qtd",
-               "preco_atacado", "ncm")
+               "preco_atacado", "ncm", "ativo")
 TIPOS_COMANDO = ("cadastro.salvar", "cadastro.excluir", "estoque.movimento", "config.salvar", "produtos.importar",
                  "produtos.desfazer", "conta.incluir", "conta.alterar", "conta.quitar", "conta.desfazer", "conta.excluir")
 
@@ -640,6 +640,8 @@ class RetaguardaController:
             linha["custo"] = _reais(int(ant["custo_cent"]))
         if ant.get("qt_atual") is not None:
             linha["quantidade"] = fmt.fmt_qtd(ant["qt_atual"], 4).rstrip("0").rstrip(",") or "0"
+        if "ativo" in ant:
+            linha["ativo"] = "S" if ant.get("ativo") in (1, "1", "S", True) else "N"
         return linha
 
     def _produto_da_importacao(self, item: dict):

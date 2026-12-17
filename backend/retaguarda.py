@@ -49,7 +49,7 @@ LIMITE_LOTE = 200                           # produtos por comando (o caixa apli
 LIMITE_CONTAGEM = 250                       # produtos por contagem enviada do celular
 CAMPOS_LOTE = ("codigo", "nome", "preco", "custo", "comissao", "comissao_pct", "grupo", "unidade", "quantidade",
                "estoque_minimo", "codigo_barras", "atalho", "controla_estoque", "preco_gelada", "atacado_qtd",
-               "preco_atacado", "ncm")
+               "preco_atacado", "ncm", "ativo")
 
 
 class RetaguardaEspelho(Base):
@@ -200,11 +200,97 @@ FILTROS_PRODUTO = {
     "sem_estoque": lambda l: bool(l.get("controla_estoque", 1)) and _num(l.get("qt_atual")) <= 0,
     "sem_preco": lambda l: _num(l.get("preco_cent")) <= 0,
     "abaixo_custo": lambda l: _num(l.get("custo_medio_cent")) > 0 and _num(l.get("preco_cent")) < _num(l.get("custo_medio_cent")),
+    "sem_custo": lambda l: _num(l.get("custo_medio_cent")) <= 0,
+    "margem_baixa": lambda l: _margem_baixa(l),
     "sem_ncm": lambda l: not str(l.get("ncm") or "").strip(),
     "sem_codigo_barras": lambda l: not str(l.get("cbarra") or "").strip(),
     "sem_foto": lambda l: "tem_foto" in l and not l.get("tem_foto"),
 }
 LIMITE_EXPORTACAO = 20000
+MARGEM_BAIXA_BP = 1500          # 15,00%: margem sobre o preço, em centésimos de ponto percentual
+
+
+def _margem_baixa(linha: dict) -> bool:
+    """Preço e custo positivos, vendendo acima do custo, com margem menor que 15%."""
+    venda = int(_num(linha.get("preco_cent")))
+    custo = int(_num(linha.get("custo_medio_cent")))
+    if venda <= 0 or custo <= 0 or venda <= custo:
+        return False
+    from src.core.custo_lucro import margem_bp
+    bp = margem_bp(venda, custo)
+    return bp is not None and bp < MARGEM_BAIXA_BP
+
+
+def _alertas_produtos(campos: list, linhas: list) -> dict:
+    chaves = ("sem_custo", "sem_preco", "abaixo_custo", "margem_baixa", "estoque_baixo")
+    contas = {k: 0 for k in chaves}
+    for linha in linhas:
+        item = dict(zip(campos, linha))
+        for chave in chaves:
+            if FILTROS_PRODUTO[chave](item):
+                contas[chave] += 1
+    return contas
+
+
+def _distancia_nome(a: str, b: str) -> int:
+    if a == b:
+        return 0
+    if abs(len(a) - len(b)) > 2:
+        return 3
+    anterior = list(range(len(b) + 1))
+    for i, ca in enumerate(a, start=1):
+        atual = [i]
+        for j, cb in enumerate(b, start=1):
+            atual.append(min(atual[-1] + 1, anterior[j] + 1, anterior[j - 1] + (ca != cb)))
+        anterior = atual
+    return anterior[-1]
+
+
+def achar_duplicados(produtos: list[dict]) -> list[dict]:
+    """Mesmo código de barras, mesmo nome ou nome quase igual. Não apaga nem junta nada."""
+    def resumo(p: dict) -> dict:
+        return {"id": p.get("id"), "codigo": str(p.get("codigo") or ""), "nome": p.get("nome") or "",
+                "barras": re.sub(r"\D", "", str(p.get("cbarra") or ""))}
+
+    grupos: list[dict] = []
+    por_barras: dict[str, list] = {}
+    for p in produtos:
+        barras = re.sub(r"\D", "", str(p.get("cbarra") or ""))
+        if len(barras) >= 8:
+            por_barras.setdefault(barras, []).append(p)
+    for barras, lista in por_barras.items():
+        if len({p.get("id") for p in lista}) > 1:
+            grupos.append({"tipo": "codigo_barras", "chave": barras, "produtos": [resumo(p) for p in lista]})
+    por_nome: dict[str, list] = {}
+    for p in produtos:
+        nome = _norm(p.get("nome"))
+        if nome:
+            por_nome.setdefault(nome, []).append(p)
+    exatos = set()
+    for nome, lista in por_nome.items():
+        if len({p.get("id") for p in lista}) > 1:
+            exatos.add(nome)
+            grupos.append({"tipo": "nome", "chave": lista[0].get("nome") or nome, "produtos": [resumo(p) for p in lista]})
+    baldes: dict[str, list] = {}
+    for p in produtos:
+        nome = _norm(p.get("nome"))
+        if len(nome) >= 8:
+            baldes.setdefault(nome[:4], []).append((nome, p))
+    vistos = set()
+    for lista in baldes.values():
+        for i, (na, pa) in enumerate(lista):
+            for nb, pb in lista[i + 1:]:
+                if na == nb or na in exatos or nb in exatos or _distancia_nome(na, nb) > 2:
+                    continue
+                chave = tuple(sorted((pa.get("id"), pb.get("id"))))
+                if chave in vistos:
+                    continue
+                vistos.add(chave)
+                grupos.append({"tipo": "parecido", "chave": f"{pa.get('nome')} / {pb.get('nome')}",
+                               "produtos": [resumo(pa), resumo(pb)]})
+                if len(grupos) >= 50:
+                    return grupos
+    return grupos
 
 
 def _ordenar(campos: list, linhas: list, ordem: str, desc: bool) -> list:
@@ -227,28 +313,30 @@ def cadastro(db: Session, chave_loja: str, entidade: str, busca: str = "", pagin
     if dados is None:
         raise HTTPException(status_code=404, detail="A loja ainda não enviou este cadastro.")
     campos, linhas = dados.get("campos") or [], dados.get("linhas") or []
-    termo = _norm(busca)
-    if termo:
-        linhas = [l for l in linhas if any(termo in _norm(v) for v in l if isinstance(v, str))]
     if not inativos and "ativo" in campos:
         posicao = campos.index("ativo")
         linhas = [l for l in linhas if l[posicao]]
+    base_alertas = linhas
+    termo = _norm(busca)
+    if termo:
+        linhas = [l for l in linhas if any(termo in _norm(v) for v in l if isinstance(v, str))]
     if filtro:
         if entidade != "produtos" or filtro not in FILTROS_PRODUTO:
             raise HTTPException(status_code=422, detail="Filtro inválido.")
         teste = FILTROS_PRODUTO[filtro]
         linhas = [l for l in linhas if teste(dict(zip(campos, l)))]
     linhas = _ordenar(campos, linhas, ordem, desc)
+    extra = {"alertas": _alertas_produtos(campos, base_alertas)} if entidade == "produtos" else {}
     if todas:                                            # exportar: a lista filtrada inteira, sem página
         return {"campos": campos, "linhas": linhas[:LIMITE_EXPORTACAO], "encontradas": len(linhas),
-                "total": dados.get("total", len(dados.get("linhas") or [])), "atualizado_em": quando}
+                "total": dados.get("total", len(dados.get("linhas") or [])), "atualizado_em": quando, **extra}
     pagina = max(int(pagina or 1), 1)
     fila = (db.query(RetaguardaComando).filter_by(chave_loja=chave_loja, situacao="pendente")
             .filter(RetaguardaComando.tipo.in_(("cadastro.salvar", "cadastro.excluir", "estoque.movimento")))
             .order_by(RetaguardaComando.id).all())
     return {"campos": campos, "linhas": linhas[(pagina - 1) * PAGINA: pagina * PAGINA], "encontradas": len(linhas),
             "total": dados.get("total", len(dados.get("linhas") or [])), "pagina": pagina, "por_pagina": PAGINA,
-            "atualizado_em": quando, "pendentes": [publico(c) for c in fila]}
+            "atualizado_em": quando, "pendentes": [publico(c) for c in fila], **extra}
 
 
 def fichas_da_loja(db: Session, chave_loja: str) -> dict:
@@ -500,6 +588,15 @@ def _rotas_de_leitura_e_escrita(router: APIRouter, prefixo: str, loja_da_sessao,
     @router.get(prefixo)
     def abrir(chave_loja: str = Depends(loja_da_sessao), db: Session = Depends(get_db)):
         return visao(db, chave_loja)
+
+    @router.get(prefixo + "/duplicados")
+    def duplicados(chave_loja: str = Depends(loja_da_sessao), db: Session = Depends(get_db)):
+        dados, quando = secao(db, chave_loja, "cadastro:produtos")
+        if dados is None:
+            raise HTTPException(status_code=404, detail="A loja ainda não enviou o cadastro de produtos.")
+        campos = dados.get("campos") or []
+        produtos = [dict(zip(campos, linha)) for linha in (dados.get("linhas") or []) if isinstance(linha, (list, tuple))]
+        return {"grupos": achar_duplicados(produtos), "atualizado_em": quando}
 
     @router.get(prefixo + "/cadastro/{entidade}")
     def listar(entidade: str, busca: str = "", pagina: int = 1, inativos: int = 1, filtro: str = "", ordem: str = "",
