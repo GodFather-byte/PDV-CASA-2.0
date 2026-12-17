@@ -21,8 +21,8 @@ O que entrou:
 Testes: `tests/test_fechamento_automatico.py`, `tests/test_qt_fechamento_automatico.py`.
 Guia: `docs/ADEGA.md`.
 
-Publicar: não publicar daqui. Sem migração de tabela. Depois do merge, o pacote do caixa sai na
-`main`, como já é. A nuvem não precisa de variável nova.
+Versão do programa: 1.14.63. O pacote do caixa sai pelo workflow Gerar instalador (Windows) na main,
+que publica WillPDV e Will Adega. Sem migração de tabela. A nuvem não precisa de variável nova.
 
 ## Continua pendente com o dono
 
