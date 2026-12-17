@@ -368,6 +368,29 @@ class TestePaginas(unittest.TestCase):
         self.assertNotIn("innerHTML", widget)                    # texto da IA nunca vira HTML
         self.assertNotIn(".style.", widget)                      # CSP sem estilo inline
 
+    def test_copiloto_fica_no_cabecalho_sem_cobrir_o_celular(self):
+        """No painel e na retaguarda o botão entra na barra, não flutua sobre card, preço ou navegação."""
+        widget = (RAIZ / "backend" / "copiloto_web" / "copiloto.js").read_text(encoding="utf-8")
+        css = (RAIZ / "backend" / "copiloto_web" / "copiloto.css").read_text(encoding="utf-8")
+        self.assertIn("data-copiloto-ancora", widget)
+        self.assertIn("copiloto-na-barra", widget)
+        self.assertIn("encaixar()", widget)
+        self.assertIn(".copiloto-na-barra", css)
+        self.assertIn("position: static", css)
+        self.assertIn("safe-area-inset-bottom", css)
+        self.assertIn("100dvh", css)
+        self.assertIn("font-size: 16px", css)
+        for pasta in ("retaguarda_web", "painel_web"):
+            html = (RAIZ / "backend" / pasta / "index.html").read_text(encoding="utf-8")
+            self.assertIn("data-copiloto-ancora", html, pasta)
+            self.assertIn("viewport-fit=cover", html, pasta)
+            self.assertIn("interactive-widget=resizes-content", html, pasta)
+        painel = (RAIZ / "backend" / "painel_web" / "app.js").read_text(encoding="utf-8")
+        self.assertIn("CopilotoWill.encaixar", painel)
+        # A central não tem âncora: o botão continua flutuante, como antes.
+        central = (RAIZ / "backend" / "central_web" / "index.html").read_text(encoding="utf-8")
+        self.assertNotIn("data-copiloto-ancora", central)
+
     def test_retaguarda_nao_troca_o_endereco_da_tela_enquanto_a_ia_responde(self):
         """A IA demora dezenas de segundos. Trocar `estado.base` nesse intervalo mandava os outros pedidos da tela
         (lista de produtos, salvar) para `/copiloto/...` e, com dois pedidos cruzados, deixava o endereço errado."""

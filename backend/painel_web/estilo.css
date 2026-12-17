@@ -61,6 +61,7 @@ body {
   color: var(--texto);
   background: var(--fundo);
   min-height: 100vh;
+  min-height: 100dvh;
 }
 
 [hidden] { display: none !important; }
@@ -1149,3 +1150,59 @@ a.botao-arquivo { text-decoration: none; }
 #bloco-ajuda summary { cursor: pointer; list-style: none; }
 #bloco-ajuda summary h2 { display: inline; }
 #form-ajuda { display: grid; gap: 8px; }
+
+/* ---------- Celular: safe area, toque, sem rolagem lateral ---------- */
+input, select, textarea { font-size: 16px; }
+.conteudo, .bloco, .aba, .cabecalho, .faixa-rede { min-width: 0; max-width: 100%; }
+.folha-fechamento { max-width: 100%; -webkit-overflow-scrolling: touch; }
+.cabecalho > div:first-child { min-width: 0; flex: 1; }
+.faixa-rede {
+  padding-top: env(safe-area-inset-top, 0px);
+  height: calc(48px + env(safe-area-inset-top, 0px));
+  max-width: 100%;
+}
+.faixa-rede-nome { min-width: 0; flex: 1 1 auto; }
+.faixa-rede:not([hidden]) + .cabecalho {
+  top: calc(48px + env(safe-area-inset-top, 0px));
+  padding-top: .55rem;
+}
+#tela-rede > .conteudo { padding-bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px)); }
+.tela-login {
+  min-height: 100dvh;
+  padding-left: max(1rem, env(safe-area-inset-left, 0px));
+  padding-right: max(1rem, env(safe-area-inset-right, 0px));
+  padding-bottom: max(1.5rem, env(safe-area-inset-bottom, 0px));
+}
+@media (max-width: 999px) {
+  .navegacao {
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    max-width: 100%;
+    overscroll-behavior-x: contain;
+  }
+  .aba-botao { min-height: 44px; }
+  .filtro, .botao-secundario, .botao-principal, .botao-arquivo, .rede-loja, .item-fechamento { min-height: 44px; }
+}
+@media (max-width: 430px) {
+  /* Cabeçalho baixo: ícones de 40px para o nome da loja não virar uma letra. */
+  .cabecalho { gap: .3rem; padding-left: .5rem; padding-right: .45rem; }
+  .cabecalho-acoes, .acoes-cabecalho { gap: .15rem; }
+  .botao-icone, .cabecalho .copiloto-na-barra, .acoes-cabecalho .copiloto-na-barra {
+    min-width: 40px; min-height: 40px; width: 40px; height: 40px; padding: 0;
+  }
+  .cabecalho-titulo { gap: .4rem; }
+  .cabecalho-titulo img { width: 24px; height: 24px; }
+}
+@media (max-width: 599px) {
+  .linha-dia:has(input), .linha-dia:has(select) {
+    display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .4rem .5rem; align-items: center;
+  }
+  .linha-dia:has(input) label, .linha-dia:has(select) label { grid-column: 1; }
+  .linha-dia:has(input) input, .linha-dia:has(input) select, .linha-dia:has(select) select {
+    grid-column: 2; width: 100%; min-width: 0; max-width: 100%;
+  }
+  .linha-dia:has(input) button, .linha-dia:has(select) button { grid-column: 1 / -1; }
+  .grade-cartoes { grid-template-columns: 1fr 1fr; }
+  .lista > li, .venda > summary { min-width: 0; }
+}

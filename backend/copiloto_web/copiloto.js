@@ -33,6 +33,25 @@
     "Vendas por hora de hoje",
   ];
 
+  /** Onde o botão cabe sem tapar a tela: a âncora visível do cabeçalho. Sem âncora (central), fica flutuante. */
+  function ancoraVisivel() {
+    for (const ancora of document.querySelectorAll("[data-copiloto-ancora]")) {
+      if (ancora.offsetParent !== null) return ancora;
+    }
+    return null;
+  }
+
+  function encaixar(botao) {
+    const ancora = ancoraVisivel();
+    if (ancora) {
+      ancora.append(botao);
+      botao.classList.add("copiloto-na-barra");
+    } else {
+      document.body.append(botao);
+      botao.classList.remove("copiloto-na-barra");
+    }
+  }
+
   function montar(opcoes) {
     if (atual) atual.desmontar();
     const chave = opcoes.chave || "geral";
@@ -113,7 +132,8 @@
     });
     form.append(arquivo, foto, campo, enviar);
     painel.append(topo, lista, anexos, form);
-    document.body.append(botao, painel);
+    encaixar(botao);
+    document.body.append(painel);
 
     function rolar() { lista.scrollTop = lista.scrollHeight; }
 
@@ -206,6 +226,7 @@
       }
       titulo.textContent = estado.nome;
       botao.querySelector(".copiloto-rotulo").textContent = estado.nome;
+      botao.setAttribute("aria-label", "Abrir o " + estado.nome);
       desenhar();
     }
 
@@ -238,6 +259,7 @@
       estado.aberto = sim;
       painel.hidden = !sim;
       botao.classList.toggle("copiloto-ativo", sim);
+      document.body.classList.toggle("copiloto-aberto", sim);
       if (sim) { desenhar(); campo.focus(); }
     }
 
@@ -259,7 +281,14 @@
     });
 
     atual = {
-      desmontar() { botao.remove(); painel.remove(); atual = null; },
+      desmontar() {
+        botao.remove();
+        painel.remove();
+        document.body.classList.remove("copiloto-aberto");
+        atual = null;
+      },
+      /** A página trocou de tela (loja ↔ resumo da rede): o botão vai para o cabeçalho que está na tela. */
+      encaixar() { encaixar(botao); },
       /** Abre o copiloto com o pedido já escrito (a contagem pelo celular manda o código de barras que não achou).
        *  Não envia sozinho: quem pediu completa o preço e confere antes. */
       escrever(texto) {
@@ -279,5 +308,6 @@
     montar: montar,
     desmontar() { if (atual) atual.desmontar(); },
     escrever(texto) { return atual ? atual.escrever(texto) : false; },
+    encaixar() { if (atual) atual.encaixar(); },
   };
 })();
