@@ -30,13 +30,31 @@ Desligar no caixa é também o jeito de cortar o acesso remoto.
 
 | Área | O quê |
 |---|---|
-| Produtos e estoque | Cadastrar, alterar (preço, custo, promoções, campos da adega, fiscal), desativar e excluir produtos; grupos, subgrupos, unidades, alíquotas, observações e setores de impressão. Na lista de produtos, **Reajuste %** por categoria e **Editar marcados** (preço, categoria, estoque mínimo, inativar), sempre com prévia. Na ficha do produto, **Movimentar estoque**: entrada, saída, contagem, quebra e descarte, com motivo. Filtros prontos (estoque no mínimo, sem estoque, sem preço, abaixo do custo, sem NCM, sem código de barras, sem foto), ordenação pela coluna, **Exportar planilha** (CSV) e **Duplicar**. **Foto e código de barras**: o botão busca o nome e a foto na base pública Open Food Facts (a nuvem consulta e mostra a miniatura; o caixa baixa a foto ao aplicar), ou o dono tira/escolhe a foto no celular (reduzida a até 480 px antes de enviar). Comando `produto.foto`. |
+| Produtos e estoque | Cadastrar, alterar (preço, custo, promoções, campos da adega, fiscal), desativar e excluir produtos; grupos, subgrupos, unidades, alíquotas, observações e setores de impressão. Na lista de produtos, **Reajuste %** por categoria, **Margem %** (markup ou margem sobre o custo, nos marcados ou na categoria), **Editar marcados** (preço, categoria, estoque mínimo, ativar ou inativar) e edição direto na grade (preço, custo e estoque, com **Salvar da grade**), sempre com prévia. **Importar planilha** lê o CSV do **Exportar planilha** (e também Excel): casa por código de barras ou código interno, coluna vazia não apaga, dá para mudar só o custo, o estoque substitui ou soma, e a prévia mostra antigo → novo, o que será criado, o que não muda e as linhas com erro. **Baixar modelo** traz um CSV de exemplo. **Desfazer última importação** manda o caixa voltar atrás. **Duplicados** aponta código de barras repetido ou nome parecido, sem apagar. **Histórico de preços** lista as alterações pedidas por aqui. Na ficha do produto, **Movimentar estoque**: entrada, saída, contagem, quebra e descarte, com motivo. Filtros prontos (estoque no mínimo, sem estoque, sem preço, sem custo, abaixo do custo, margem abaixo de 15%, sem NCM, sem código de barras, sem foto) com a contagem em cima da lista, ordenação pela coluna, **Exportar planilha** (CSV) e **Duplicar**. **Foto e código de barras**: o botão busca o nome e a foto na base pública Open Food Facts (a nuvem consulta e mostra a miniatura; o caixa baixa a foto ao aplicar), ou o dono tira/escolhe a foto no celular (reduzida a até 480 px antes de enviar). Comando `produto.foto`. |
 | Pessoas | Operadores (com nível e senha), cargos, clientes, fornecedores, garotas e bairros de entrega. |
 | Financeiro | Formas de pagamento, plano de contas e sub planos; **Contas a pagar** (lançar, quitar, desfazer a quitação e excluir); **Caderneta** (quem deve, só consulta). |
 | Loja | Configurações de aparência, caixa, estoque, impressão, mesas e módulos. |
 | Alterações enviadas | A fila e o histórico de 90 dias: quem pediu, quando, e a resposta do caixa. |
 
 Só aparece o que a casa usa: cadastro de módulo desligado (garotas num restaurante, por exemplo) não sobe.
+
+### Importar planilha de produtos
+
+Na lista de produtos, **Exportar planilha** baixa o CSV (separador `;`, com o marca de UTF-8 e o código de barras
+como texto). Edite no Excel e volte em **Importar planilha**. Dá para baixar um **modelo** com as mesmas colunas.
+
+A prévia, antes de confirmar, separa o que será criado, o que muda (preço, custo, estoque, categoria, ativo:
+valor antigo → novo), o que está igual e as linhas com erro (preço inválido, EAN com dígito errado, código
+repetido na planilha, código em notação científica). Coluna vazia não apaga o que já está no caixa: uma
+planilha só com custo, por exemplo, não mexe no preço. Estoque **substitui** o saldo (é o caso do CSV
+exportado, em que a coluna é o saldo) ou **soma** o número ao saldo.
+
+Confirmar manda a mesma fila que o restante da retaguarda (`produtos.importar`; inativar um produto que já
+existe também vai em `cadastro.salvar`, para um caixa ainda não atualizado não reativar sem querer).
+**Desfazer última importação** só fica disponível depois que o caixa aplicou. Produto novo que já foi vendido
+não é apagado: no máximo fica inativo.
+
+A mesma prévia vale para o **Importar planilha** do painel do dono. Lá, coluna vazia também não apaga mais.
 
 ### Contagem pelo celular
 
@@ -82,7 +100,7 @@ a baixa de cada opção, criar dose a partir da garrafa e copiar para outros pro
 | Rede do caixa (sobe o que mudou, busca e confirma) | `src/sync/retaguarda.py`; gancho em `sincronizador.py` e `painel_envio.py` |
 | Nuvem (espelho, fila, rotas do dono, do fornecedor e do caixa) | `backend/retaguarda.py` |
 | Página | `backend/retaguarda_web/` |
-| Testes | `tests/test_retaguarda.py` |
+| Testes | `tests/test_retaguarda.py`, `tests/test_importacao_painel.py`, `tests/test_retaguarda_filtros.py` |
 
 ## Rotas da API
 

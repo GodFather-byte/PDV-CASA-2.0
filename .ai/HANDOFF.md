@@ -1,28 +1,27 @@
-# Handoff de 16/12/2026: a tela do caixa adicional não congela mais na rede (1.14.62)
+# Handoff de 17/12/2026: importar planilha na lista de produtos da Retaguarda
 
-Pedido do dono: na EA-SUPERACOES2 a tela travava centenas de vezes ("parada por mais de 8 s"). O diagnóstico
-apontava a thread da tela parada em `database/rede.py` (`_ler_exato`), em consultas de configuração e permissão
-(abertura do menu, pedidos online e o relógio de 15 s).
+Pedido: na Retaguarda, atualizar custo e preço de muitos produtos sem abrir um por um. A alteração tem de ir
+na mesma fila que o caixa aplica ao sincronizar.
 
-Causa, conferida no código: no caixa adicional cada `cfg` e cada permissão é uma ida à rede, na thread da tela, com
-espera de até 25 s. O principal lento ou mudo segurava a tela inteira. A venda em si não era o que travava.
+O que entrou (reaproveita `backend/importacao_painel.py` e `classificar_espelho`, sem copiar outra importação):
 
-O que mudou (sem mexer em venda, pagamento, fechamento nem no banco da loja):
+- Lista de produtos: **Importar planilha** (CSV do Exportar, com `;` e zeros à esquerda, e também .xlsx),
+  **Baixar modelo**, prévia (criar, antigo → novo, sem mudança, erro) e confirmar. Coluna vazia não apaga.
+  Dá para mudar só o custo. Estoque substitui ou soma. EAN com dígito errado, código repetido e notação
+  científica ficam de fora. **Desfazer última importação** depois que o caixa aplicou.
+- A mesma prévia do painel do dono passou a respeitar coluna vazia (antes, preço vazio era erro e categoria
+  vazia virava DIVERSOS).
+- Também na lista: edição de preço, custo e estoque na grade; **Margem %** (markup ou margem sobre o custo);
+  ativar ou inativar nos marcados; filtros sem custo e margem abaixo de 15% com a contagem em cima;
+  **Duplicados** (só lista); **Histórico de preços** (fila de 90 dias).
 
-- A tela (menu, pedidos, relógios) desiste em no máximo 3 s (`consulta_de_tela` em `src/database/rede.py`). Venda e
-  recebimento continuam com a espera de 25 s.
-- Configuração e permissões do caixa adicional ficam num espelho: dezenas de consultas viram duas. Gravação desfeita
-  não fica no espelho.
-- Depois de uma falha, as atualizações automáticas esperam 15 s antes de tentar de novo (já existia; agora a primeira
-  tentativa também é curta).
-- Aviso na Visão geral: "O caixa principal não respondeu a tempo. Este caixa continua aberto...". No caixa, o
-  indicador da nuvem diz o mesmo. Os pedidos online tentam de novo sozinhos.
+Inativar produto que já existe vai também em `cadastro.salvar`, para um caixa que ainda ignora a coluna Ativo
+não reativar sem querer. Produto novo com Ativo = Não só nasce inativo no programa do caixa desta branch.
 
-Testes: `tests/test_rede_tela.py` (servidor mudo, servidor lento, orçamento, espelho, venda que ainda espera, aviso
-na tela).
+Testes: `tests/test_importacao_painel.py`, `tests/test_retaguarda_filtros.py`, `tests/test_gestao_painel.py`.
 
-Publicar: a versão no código é 1.14.62. O pacote assinado sai no merge na `main` (Actions + `publicar-pacote.yml`),
-com os segredos que já existem. Não publicar daqui.
+Publicar: não publicar daqui. Sem variável nova e sem migração. Depois do merge, a nuvem no Render precisa
+desta revisão; o pacote do caixa sai no merge na `main`, como já é.
 
 ## Continua pendente com o dono
 
@@ -30,3 +29,5 @@ com os segredos que já existem. Não publicar daqui.
 - QR único (sem mesa; cliente informa o nome) e pedido pago indo direto para a cozinha.
 - Combos: falta preço, batata e refrigerantes.
 - Jukebox: PR 18 em rascunho, esperando o teste dele na adega.
+- Desta leva, ficou para depois: juntar duplicados sozinho, planilha de foto e de campos fiscais, e um
+  histórico de preço além dos 90 dias da fila.

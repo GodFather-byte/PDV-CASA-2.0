@@ -3271,15 +3271,16 @@
     $("previa-importar").hidden = false;
     const criados = dados.criados || 0;
     const atualizados = dados.atualizados || 0;
+    const ignorados = dados.ignorados || 0;
     const erros = dados.erros || 0;
     $("resumo-importar").textContent = criados + " serão criados, " + atualizados +
-      " serão atualizados, " + erros + " com erro.";
+      " serão atualizados, " + ignorados + " sem mudança, " + erros + " com erro.";
     $("nota-quantidade").textContent = dados.quantidade_texto || "";
     const corpo = $("corpo-previa-importar");
     limpar(corpo);
     const linhas = Array.isArray(dados.linhas) ? dados.linhas : [];
     const mostrar = linhas.filter((l) => l.acao === "recusar").concat(linhas.filter((l) => l.acao !== "recusar")).slice(0, 80);
-    const rotulo = { criar: "Criar", atualizar: "Atualizar", recusar: "Erro" };
+    const rotulo = { criar: "Criar", atualizar: "Atualizar", ignorar: "Sem mudança", recusar: "Erro" };
     mostrar.forEach((l) => {
       const motivo = [l.motivo || ""].concat(l.avisos || []).filter(Boolean).join(" ");
       const detalhe = [l.preco ? "R$ " + l.preco : "", l.quantidade ? "qtd " + l.quantidade : "", motivo].filter(Boolean).join(" · ");

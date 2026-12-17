@@ -27,8 +27,8 @@ from backend.retaguarda import (
     LIMITE_LOTE, LIMITE_PENDENTES, LIMITE_PLANILHA_BYTES, criar, pendentes, secao,
 )
 from src.controllers.importacao_produtos import (
-    COLUNAS, LIMITE_LINHAS, TITULOS, ImportacaoProdutos, _coluna_de, classificar_espelho, codigo_curto,
-    escrever_xlsx, ler_tabela_dados,
+    COLUNAS, LIMITE_LINHAS, TITULOS, ImportacaoProdutos, _coluna_de, adequar_planilha, classificar_espelho,
+    codigo_curto, escrever_xlsx, ler_tabela_dados, mapa_categorias, mapa_unidades,
 )
 from src.core import formatacao as fmt
 from src.core.erros import ErroNegocio
@@ -239,12 +239,16 @@ def executar(db: Session, Loja, quem: AcessoImportacao, corpo: dict, *, aplicar:
         raise HTTPException(status_code=422, detail="Modo de quantidade inválido: use substituir ou somar.")
     tabela = ler_entrada(corpo)
     cat = catalogo(db, chave)
-    linhas = classificar_espelho(tabela, cat["produtos"], unidades=cat["unidades"], grupos=cat["grupos"])
+    tabela = adequar_planilha(tabela, categorias=cat["categorias"], unidades=cat["unidades_nome"])
+    linhas = classificar_espelho(tabela, cat["produtos"], unidades=cat["unidades"], grupos=cat["grupos"],
+                                 modo_quantidade=modo)
     resposta = montar_resposta(chave, modo, cat["quando"], linhas, aplicar=False)
     if not aplicar:
         return resposta
-    importaveis = [l for l in linhas if l["acao"] != "recusar"]
+    importaveis = [l for l in linhas if l["acao"] in ("criar", "atualizar")]
     if not importaveis:
+        if any(l["acao"] == "ignorar" for l in linhas) and not any(l["acao"] == "recusar" for l in linhas):
+            raise HTTPException(status_code=422, detail="Nada mudou em relação ao cadastro. Nenhuma alteração foi enviada.")
         raise HTTPException(status_code=422, detail="Nenhum produto para importar. Corrija as linhas com erro.")
     if importacao_pendente(db, chave):
         raise HTTPException(status_code=409, detail=(
@@ -377,11 +381,13 @@ def catalogo(db: Session, chave: str) -> dict:
             "preco_cent": int(p.get("preco_cent") or 0),
             "custo_medio_cent": int(p.get("custo_medio_cent") or 0),
             "qt_atual": 0 if p.get("qt_atual") is None else p.get("qt_atual"),
+            "estoque_minimo": p.get("estoque_minimo"),
             "controla_estoque": bool(p.get("controla_estoque")),
             "grupo": sub_por_id.get(p.get("subgrupo_id"), ""),
             "unidade": un_por_id.get(p.get("unidade_id"), "UN"),
         })
-    return {"produtos": lista, "unidades": abrev, "grupos": nomes, "quando": quando}
+    return {"produtos": lista, "unidades": abrev, "grupos": nomes, "quando": quando,
+            "categorias": mapa_categorias(subgrupos, grupos), "unidades_nome": mapa_unidades(unidades)}
 
 
 def _linhas(dados) -> list[dict]:
@@ -400,6 +406,7 @@ def montar_resposta(chave: str, modo: str, quando, linhas: list[dict], *, aplica
         "espelho_em": quando,
         "criados": sum(l["acao"] == "criar" for l in linhas),
         "atualizados": sum(l["acao"] == "atualizar" for l in linhas),
+        "ignorados": sum(l["acao"] == "ignorar" for l in linhas),
         "erros": sum(l["acao"] == "recusar" for l in linhas),
         "linhas": [linha_publica(l) for l in linhas],
     }
@@ -425,12 +432,46 @@ def separar_custo(linhas: list[dict]) -> tuple[list[dict], list[dict]]:
     return sem, com
 
 
+def comandos_de_inativacao(linhas: list[dict]) -> list[tuple[str, dict, str]]:
+    """Caixa antigo ignora a coluna Ativo e reativa o produto ao importar. Este comando deixa inativo depois."""
+    saida = []
+    for linha in linhas:
+        if linha.get("acao") != "atualizar" or linha.get("ativo") != 0:
+            continue
+        pid = linha.get("produto_id")
+        if type(pid) is not int:
+            continue
+        nome = str(linha.get("nome") or pid)
+        saida.append(("cadastro.salvar", {"entidade": "produtos", "id": pid, "valores": {"ativo": 0}},
+                      f"Importação: inativar {nome}"[:200]))
+    return saida
+
+
+def comandos_ativo_anterior(itens: list) -> list[tuple[str, dict, str]]:
+    """No desfazer, quem estava inativo volta a inativo mesmo se o caixa reativar ao restaurar a planilha."""
+    saida = []
+    for item in itens:
+        if not isinstance(item, dict) or item.get("acao") != "atualizar":
+            continue
+        anterior = item.get("anterior")
+        if not isinstance(anterior, dict) or anterior.get("ativo") not in (0, "0", "N", False):
+            continue
+        pid = item.get("produto_id")
+        if type(pid) is not int:
+            continue
+        nome = str(item.get("nome") or pid)
+        saida.append(("cadastro.salvar", {"entidade": "produtos", "id": pid, "valores": {"ativo": 0}},
+                      f"Desfazer: inativar {nome}"[:200]))
+    return saida
+
+
 def enfileirar(db: Session, chave: str, autor: str, modo: str, linhas: list[dict], erros: int = 0) -> list[int]:
     extra = {"casar_barras": True, "modo_quantidade": modo, "atualizar_existentes": True}
     sem_custo, so_custo = separar_custo([l["comando"] for l in linhas])
     lotes = fatiar("linhas", sem_custo, extra) if sem_custo else []
     lotes_custo = fatiar("linhas", so_custo, {**extra, "modo_quantidade": "substituir"}) if so_custo else []
-    if pendentes(db, chave) + len(lotes) + len(lotes_custo) > LIMITE_PENDENTES:
+    inativar = comandos_de_inativacao(linhas)
+    if pendentes(db, chave) + len(lotes) + len(lotes_custo) + len(inativar) > LIMITE_PENDENTES:
         raise HTTPException(status_code=409, detail=(
             "Há alterações demais esperando o caixa. Aguarde a loja aplicar as que já estão na fila."))
     criados = sum(l["acao"] == "criar" for l in linhas)
@@ -450,6 +491,10 @@ def enfileirar(db: Session, chave: str, autor: str, modo: str, linhas: list[dict
             comando = criar(db, chave, {"tipo": "produtos.importar", "dados": dados, "resumo": resumo[:200]},
                             autor, liberar_importacao=True)
             ids.append(comando.id)
+    for tipo, dados, resumo in inativar:
+        # O caixa antigo ignora a coluna Ativo e reativa quem a planilha atualiza. Este comando deixa inativo.
+        comando = criar(db, chave, {"tipo": tipo, "dados": dados, "resumo": resumo}, autor)
+        ids.append(comando.id)
     registro.comando_ids = ",".join(str(i) for i in ids)
     db.commit()
     return ids
@@ -472,6 +517,8 @@ def snapshot(linhas: list[dict]) -> list[dict]:
                 "codigo_barras": linha["codigo_barras"]}
         if linha["acao"] == "atualizar":
             item["anterior"] = linha.get("anterior") or {}
+            if isinstance(linha.get("produto_id"), int):
+                item["produto_id"] = linha["produto_id"]
         itens.append(item)
     return itens
 
@@ -536,7 +583,8 @@ def desfazer_ultima(db: Session, chave: str, autor: str) -> dict:
     if not isinstance(itens, list) or not itens:
         raise HTTPException(status_code=409, detail="Esta importação não tem o que desfazer.")
     lotes = fatiar("itens", itens, {})
-    if pendentes(db, chave) + len(lotes) > LIMITE_PENDENTES:
+    extras = comandos_ativo_anterior(itens)
+    if pendentes(db, chave) + len(lotes) + len(extras) > LIMITE_PENDENTES:
         raise HTTPException(status_code=409, detail=(
             "Há alterações demais esperando o caixa. Aguarde a loja aplicar as que já estão na fila."))
     ids = []
@@ -544,6 +592,9 @@ def desfazer_ultima(db: Session, chave: str, autor: str) -> dict:
     for i, dados in enumerate(lotes, start=1):
         resumo = f"Desfazer importação #{ultima.id} ({i}/{total})"
         comando = criar(db, chave, {"tipo": "produtos.desfazer", "dados": dados, "resumo": resumo}, autor)
+        ids.append(comando.id)
+    for tipo, dados, resumo in extras:
+        comando = criar(db, chave, {"tipo": tipo, "dados": dados, "resumo": resumo}, autor)
         ids.append(comando.id)
     ultima.desfeito_em = _agora()
     db.commit()

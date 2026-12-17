@@ -89,6 +89,18 @@ class TesteContas(unittest.TestCase):
         self.assertTrue(all(isinstance(l["ticket_medio_cent"], int) for l in rel["linhas"]))
 
 
+class TestePrecoPeloCusto(unittest.TestCase):
+    def test_markup_margem_e_quem_nao_tem_custo(self):
+        from backend.gestao_painel import preco_por_custo, previa_por_custo
+        self.assertEqual(preco_por_custo(2000, Decimal(50), "markup"), 3000)
+        self.assertEqual(preco_por_custo(2000, Decimal(50), "margem"), 4000)
+        alt, sem = previa_por_custo(_catalogo_vinho(), modo="markup", percentual=Decimal(50), ids=[1, 2])
+        self.assertEqual(sem, 1)
+        self.assertEqual(alt[0]["id"], 1)
+        self.assertEqual(alt[0]["valores"]["preco_cent"], 3000)
+        self.assertIsInstance(alt[0]["valores"]["preco_cent"], int)
+
+
 @unittest.skipIf(TestClient is None or nuvem_retaguarda is None, "fastapi/httpx não instalados")
 class TesteApi(BaseNuvem):
     def setUp(self):

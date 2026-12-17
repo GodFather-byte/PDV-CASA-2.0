@@ -65,8 +65,72 @@ class TesteParserEPrevia(unittest.TestCase):
         self.assertIn("Preço", por_linha[4]["motivo"])
         self.assertEqual(por_linha[5]["acao"], "recusar")
         self.assertIn("aparece de novo", por_linha[5]["motivo"])
-        self.assertEqual(por_linha[6]["acao"], "criar")
-        self.assertTrue(por_linha[6]["avisos"])
+        self.assertEqual(por_linha[6]["acao"], "recusar")
+        self.assertIn("EAN-13", por_linha[6]["motivo"])
+
+    def test_coluna_vazia_nao_apaga_e_so_o_custo_muda(self):
+        from src.controllers.importacao_produtos import adequar_planilha, mapa_categorias, mapa_unidades
+        produtos = [{
+            "id": 5, "codigo": "8", "nome": "SKOL", "cbarra": BARRAS, "ativo": True,
+            "preco_cent": 800, "custo_medio_cent": 400, "qt_atual": 10, "estoque_minimo": 2,
+            "grupo": "Cerveja", "unidade": "UN",
+        }]
+        categorias = mapa_categorias(
+            [{"id": 1, "nome": "Cerveja", "grupo_id": 3}], [{"id": 3, "nome": "Bebidas"}])
+        unidades = mapa_unidades([{"nome": "Unidade", "abreviatura": "UN"}])
+        bruto = (
+            "Código;Produto;Preço de venda;Preço de custo;Código de barras;Sub Grupo - Grupo;Unidade;Qt. atual;Ativo\n"
+            f"8;SKOL;;5,50;{BARRAS};Cerveja - Bebidas;Unidade;10;Sim\n"
+            "9;NOVO;;;0078912345678;Cerveja - Bebidas;Unidade;;Não\n"
+            "9;OUTRO;3,00;1,00;7891234567890;;;;\n"
+        ).encode("utf-8")
+        tabela = ler_tabela_dados(bruto, "produtos.csv")
+        self.assertEqual(tabela[0]["codigo_barras"], BARRAS)
+        self.assertEqual(tabela[1]["codigo_barras"], "0078912345678")
+        self.assertEqual(tabela[0]["preco"], "")
+        self.assertEqual(tabela[0]["custo"], "5,50")
+        xlsx = ler_tabela_dados(escrever_xlsx([
+            ["Código de barras", "Produto", "Preço de venda"],
+            ["0078912345678", "AGUA", "3,50"],
+        ]), "lista.xlsx")
+        self.assertEqual(xlsx[0]["codigo_barras"], "0078912345678")
+        tabela = adequar_planilha(tabela, categorias=categorias, unidades=unidades)
+        self.assertEqual(tabela[0]["grupo"], "Cerveja")
+        self.assertEqual(tabela[0]["unidade"], "UN")
+        linhas = classificar_espelho(tabela, produtos, unidades={"UN"}, grupos=_grupos("CERVEJA", "BEBIDAS", "DIVERSOS"))
+        por_linha = {l["linha"]: l for l in linhas}
+        self.assertEqual(por_linha[2]["acao"], "atualizar")
+        self.assertEqual([m["campo"] for m in por_linha[2]["mudancas"]], ["Custo"])
+        self.assertEqual(por_linha[2]["mudancas"][0]["antes"], "R$ 4,00")
+        self.assertEqual(por_linha[2]["mudancas"][0]["depois"], "R$ 5,50")
+        self.assertEqual(por_linha[2]["comando"]["preco"], "8,00")
+        self.assertEqual(por_linha[2]["comando"]["quantidade"], "")
+        self.assertEqual(por_linha[2]["comando"]["custo"], "5,50")
+        self.assertEqual(por_linha[3]["acao"], "recusar")
+        self.assertIn("Falta o preço", por_linha[3]["motivo"])
+        self.assertEqual(por_linha[4]["acao"], "recusar")
+        self.assertIn("EAN", por_linha[4]["motivo"])
+        igual = classificar_espelho(adequar_planilha([{
+            "_linha": 2, "codigo": "8", "nome": "SKOL", "preco": "8,00", "custo": "4,00",
+            "codigo_barras": BARRAS, "grupo": "Cerveja - Bebidas", "unidade": "Unidade",
+            "quantidade": "10", "ativo": "Sim",
+        }], categorias=categorias, unidades=unidades), produtos, unidades={"UN"},
+            grupos=_grupos("CERVEJA", "BEBIDAS", "DIVERSOS"))
+        self.assertEqual(igual[0]["acao"], "ignorar")
+        self.assertIsNone(igual[0]["comando"])
+
+    def test_notacao_cientifica_e_codigo_duplicado(self):
+        linhas = classificar_espelho([
+            {"_linha": 2, "nome": "A", "preco": "1,00", "codigo": "1", "codigo_barras": "7,89E+12"},
+            {"_linha": 3, "nome": "B", "preco": "1,00", "codigo": "4"},
+            {"_linha": 4, "nome": "C", "preco": "2,00", "codigo": "4"},
+        ], [], unidades={"UN"}, grupos=_grupos("DIVERSOS"))
+        por_linha = {l["linha"]: l for l in linhas}
+        self.assertEqual(por_linha[2]["acao"], "recusar")
+        self.assertIn("notação científica", por_linha[2]["motivo"])
+        self.assertEqual(por_linha[3]["acao"], "criar")
+        self.assertEqual(por_linha[4]["acao"], "recusar")
+        self.assertIn("aparece de novo", por_linha[4]["motivo"])
 
 
 class TesteSeparacaoDoCusto(unittest.TestCase):
@@ -127,6 +191,18 @@ class TesteAplicacaoNoCaixa(BaseTeste):
             "codigo_barras": BARRAS, "grupo": grupo, "unidade": "UN"}}]}, "produtos.desfazer")
         self.assertEqual(volta["situacao"], "aplicado", volta)
         self.assertEqual(self.banco.valor("SELECT preco_cent FROM produtos WHERE id = ?", (self.pid,)), 800)
+
+    def test_ativo_nao_nao_reativa_e_ausente_reativa(self):
+        self.banco.executar("UPDATE produtos SET ativo = 0 WHERE id = ?", (self.pid,))
+        fica = self.aplicar(1, {"casar_barras": True, "linhas": [
+            {"nome": "SKOL", "preco": "8,00", "codigo_barras": BARRAS, "ativo": "N"}]})
+        self.assertEqual(fica["situacao"], "aplicado", fica)
+        self.assertFalse(self.banco.valor("SELECT ativo FROM produtos WHERE id = ?", (self.pid,)))
+        volta = self.aplicar(2, {"casar_barras": True, "linhas": [
+            {"nome": "SKOL", "preco": "8,50", "codigo_barras": BARRAS}]})
+        self.assertEqual(volta["situacao"], "aplicado", volta)
+        self.assertTrue(self.banco.valor("SELECT ativo FROM produtos WHERE id = ?", (self.pid,)))
+        self.assertEqual(self.banco.valor("SELECT preco_cent FROM produtos WHERE id = ?", (self.pid,)), 850)
 
     def test_custo_entra_mesmo_com_operador_de_caixa_logado(self):
         from src.controllers.cadastro_controller import CadastroController
@@ -228,7 +304,8 @@ class TesteEndpoint(BaseNuvem):
             headers=self.dono)
         self.assertEqual(previa.status_code, 200, previa.text)
         gelo = next(l for l in previa.json()["linhas"] if l["nome"] == "GELO TESTE PAINEL")
-        self.assertTrue(gelo["avisos"])
+        self.assertEqual(gelo["acao"], "recusar")
+        self.assertIn("EAN", gelo["motivo"])
         self.assertEqual(self.aplicar({
             "modo_quantidade": "somar",
             "linhas": [{"nome": "Cerveja teste", "preco": "9,50", "codigo_barras": BARRAS, "quantidade": "2"}]}).status_code, 200)
@@ -286,6 +363,37 @@ class TesteEndpoint(BaseNuvem):
         self.assertEqual(com.status_code, 200, com.text)
         self.assertEqual(com.json()["criados"], 1)
         self.assertEqual(self.previa({"loja": "ADEGA-2", "texto": "Produto;Preço\nAgua teste rede;3,00\n"}, token).status_code, 404)
+
+    def test_csv_da_retaguarda_muda_so_o_custo(self):
+        grupo = self.banco.valor(
+            """SELECT s.nome || ' - ' || g.nome FROM produtos p
+               JOIN subgrupos s ON s.id = p.subgrupo_id JOIN grupos g ON g.id = s.grupo_id
+               WHERE p.id = ?""", (self.pid,))
+        unidade = self.banco.valor(
+            "SELECT u.nome FROM produtos p JOIN unidades u ON u.id = p.unidade_id WHERE p.id = ?", (self.pid,))
+        codigo = self.banco.valor("SELECT codigo FROM produtos WHERE id = ?", (self.pid,))
+        texto = (
+            "Código;Produto;Preço de venda;Preço de custo;Código de barras;Sub Grupo - Grupo;Unidade;Qt. atual;Ativo\n"
+            f"{codigo};CERVEJA TESTE;;3,20;{BARRAS};{grupo};{unidade};10;Sim\n"
+            f";EAN RUIM;2,00;;7891234567890;;;;\n"
+        )
+        previa = self.previa({"texto": texto, "modo_quantidade": "substituir"})
+        self.assertEqual(previa.status_code, 200, previa.text)
+        corpo = previa.json()
+        self.assertEqual((corpo["criados"], corpo["atualizados"], corpo["erros"]), (0, 1, 1))
+        boa = next(l for l in corpo["linhas"] if l["acao"] == "atualizar")
+        self.assertEqual([m["campo"] for m in boa["mudancas"]], ["Custo"])
+        self.assertIn("3,20", boa["mudancas"][0]["depois"])
+        ruim = next(l for l in corpo["linhas"] if l["acao"] == "recusar")
+        self.assertIn("EAN", ruim["motivo"])
+        aplicado = self.aplicar({"texto": texto, "modo_quantidade": "substituir"})
+        self.assertEqual(aplicado.status_code, 200, aplicado.text)
+        retaguarda.sincronizar(self.banco, self.ponte, forcar=True)
+        p = self.banco.um("SELECT preco_cent, custo_medio_cent, qt_atual FROM produtos WHERE id = ?", (self.pid,))
+        self.assertEqual(p["preco_cent"], 800)
+        self.assertEqual(p["custo_medio_cent"], 320)
+        self.assertAlmostEqual(p["qt_atual"], 10)
+        self.assertIsNone(self.banco.um("SELECT id FROM produtos WHERE nome = 'EAN RUIM'"))
 
     def test_custo_acorda_o_caixa_e_a_recusa_pode_ser_reenviada(self):
         import json

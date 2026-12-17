@@ -18,7 +18,8 @@
   const TIPOS_ESTOQUE = { entrada: "Entrada", saida: "Saída", contagem: "Contagem (o que há na prateleira)", quebra: "Quebra", descarte: "Descarte" };
   const FILTROS_PRODUTO = [["", "Todos os produtos"], ["estoque_baixo", "Estoque no mínimo ou abaixo"],
     ["sem_estoque", "Sem estoque (zero ou negativo)"], ["sem_preco", "Sem preço de venda"],
-    ["abaixo_custo", "Vendendo abaixo do custo"], ["sem_ncm", "Sem NCM (nota fiscal)"],
+    ["sem_custo", "Sem custo"], ["abaixo_custo", "Vendendo abaixo do custo"],
+    ["margem_baixa", "Margem abaixo de 15%"], ["sem_ncm", "Sem NCM (nota fiscal)"],
     ["sem_codigo_barras", "Sem código de barras"], ["sem_foto", "Sem foto"]];
   const SITUACOES = { pendente: ["Aguardando o caixa", "espera"], aplicado: ["Aplicada", "ok"], recusado: ["Recusada pelo caixa", "erro"] };
 
@@ -296,14 +297,14 @@
     return nomes;
   }
 
-  async function gestao(caminho, metodo, corpo) {
+  async function pedirJson(url, metodo, corpo) {
     const opcoes = { method: metodo || "GET", cache: "no-store", headers: cabecalhosDoDono(), credentials: "same-origin" };
     if (corpo !== undefined) {
       opcoes.headers["Content-Type"] = "application/json";
       opcoes.body = JSON.stringify(corpo);
     }
     let resposta;
-    try { resposta = await fetch("/v1/painel/gestao" + caminho, opcoes); }
+    try { resposta = await fetch(url, opcoes); }
     catch (_) { throw new Error("Sem conexão com a nuvem. Tente de novo."); }
     let dados = null;
     try { dados = await resposta.json(); } catch (_) { /* resposta sem JSON */ }
@@ -312,6 +313,12 @@
       throw new Error(detalhe);
     }
     return dados;
+  }
+  function gestao(caminho, metodo, corpo) {
+    return pedirJson("/v1/painel/gestao" + caminho, metodo, corpo);
+  }
+  function painel(caminho, metodo, corpo) {
+    return pedirJson("/v1/painel" + caminho, metodo, corpo);
   }
 
   async function enviarLote(caminho, corpo) {
@@ -417,10 +424,12 @@
     minimo.dataset.seletor = "massa-minimo";
     minimo.inputMode = "decimal";
     minimo.placeholder = "Estoque mínimo";
-    const inativar = el("input");
-    inativar.type = "checkbox";
-    inativar.id = "massa-inativar";
-    inativar.dataset.seletor = "massa-inativar";
+    const ativo = el("select");
+    ativo.id = "massa-ativo";
+    ativo.dataset.seletor = "massa-ativo";
+    ativo.append(new Option("Não mudar", ""));
+    ativo.append(new Option("Ativar", "1"));
+    ativo.append(new Option("Inativar", "0"));
     const previa = el("ul", null, "lista");
     previa.id = "massa-previa";
     previa.dataset.seletor = "massa-previa";
@@ -429,9 +438,7 @@
       no.append(el("span", rotulo), controle);
       return no;
     };
-    const marca = el("label", null, "campo sn");
-    marca.append(inativar, el("span", "Inativar os marcados"));
-    corpo.append(campo("Novo preço", preco), campo("Categoria", cat), campo("Estoque mínimo", minimo), marca, previa);
+    corpo.append(campo("Novo preço", preco), campo("Categoria", cat), campo("Estoque mínimo", minimo), campo("Ativo", ativo), previa);
     const ver = el("button", "Ver prévia", "botao secundario");
     ver.type = "button";
     ver.dataset.seletor = "massa-previa-botao";
@@ -453,7 +460,8 @@
         if (qtd === null || qtd < 0) throw new Error("Estoque mínimo inválido.");
         base.estoque_minimo = qtd;
       }
-      if (inativar.checked) base.ativo = 0;
+      if (ativo.value === "1") base.ativo = 1;
+      if (ativo.value === "0") base.ativo = 0;
       if (!Object.keys(base).length) throw new Error("Preencha o que deve mudar.");
       return ids.map((id) => Object.assign({ id: id }, base));
     }
@@ -480,6 +488,345 @@
       recado(r.enviados + " alteração(ões) enviada(s) ao caixa.");
     }));
     rodape.append(ver, ok);
+  }
+
+  function baixarModeloProdutos() {
+    const linhas = [
+      "Código;Produto;Preço de venda;Preço de custo;Código de barras;Sub Grupo - Grupo;Unidade;Qt. atual;Estoque mínimo;Ativo",
+      "1;CERVEJA LATA;4,50;2,80;0789123456788;CERVEJA - BEBIDAS;UN;48;12;Sim",
+      ";AGUA MINERAL;3,50;1,10;7891234567895;AGUA - BEBIDAS;UN;;;Sim",
+    ];
+    const blob = new Blob(["\ufeff" + linhas.join("\r\n")], { type: "text/csv;charset=utf-8" });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = "modelo-produtos.csv";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  }
+
+  function modoQuantidadeMarcado() {
+    const marcado = document.querySelector("input[name=modo-quantidade]:checked");
+    return marcado ? marcado.value : "substituir";
+  }
+
+  function pintarPreviaImportacao(area, dados) {
+    limpar(area);
+    const criados = dados.criados || 0;
+    const atualizados = dados.atualizados || 0;
+    const ignorados = dados.ignorados || 0;
+    const erros = dados.erros || 0;
+    area.append(el("p", criados + " para criar, " + atualizados + " para alterar, " + ignorados +
+      " sem mudança e " + erros + " com erro."));
+    if (dados.quantidade_texto) area.append(el("p", dados.quantidade_texto, "suave"));
+    const rotulo = { criar: "Criar", atualizar: "Alterar", ignorar: "Sem mudança", recusar: "Erro" };
+    const ordem = { recusar: 0, atualizar: 1, criar: 2, ignorar: 3 };
+    const linhas = (dados.linhas || []).slice().sort((a, b) => (ordem[a.acao] || 9) - (ordem[b.acao] || 9));
+    const lista = el("ul", null, "lista");
+    lista.dataset.seletor = "previa-importar";
+    let mostradas = 0;
+    linhas.forEach((l) => {
+      if (l.acao === "ignorar" || mostradas >= 40) return;
+      mostradas += 1;
+      const li = el("li");
+      li.dataset.acao = l.acao || "";
+      li.append(el("strong", (rotulo[l.acao] || l.acao) + " · linha " + l.linha + " · " + (l.nome || "—")));
+      if (l.codigo_barras) li.append(el("div", "Código de barras " + l.codigo_barras, "suave"));
+      (l.mudancas || []).forEach((m) => li.append(el("div", m.campo + ": " + m.antes + " → " + m.depois)));
+      if (l.motivo) li.append(el("div", l.motivo, "suave"));
+      (l.avisos || []).forEach((a) => li.append(el("div", a, "suave")));
+      lista.append(li);
+    });
+    const relevantes = linhas.filter((l) => l.acao !== "ignorar").length;
+    if (relevantes > mostradas) lista.append(el("li", "E mais " + (relevantes - mostradas) + " linha(s)."));
+    if (ignorados) lista.append(el("li", ignorados + " linha(s) iguais ao cadastro, sem alteração."));
+    area.append(lista);
+    return criados + atualizados > 0;
+  }
+
+  function abrirImportacao() {
+    const { corpo, rodape } = abrirDialogo("Importar planilha de produtos");
+    corpo.append(el("p", "Use o CSV do botão Exportar planilha ou o modelo. Separador ; e código de barras como texto, " +
+      "para não perder o zero à esquerda. Coluna vazia não apaga o que já está no caixa: dá para mudar só o custo. " +
+      "Nada grava na prévia. O caixa aplica na próxima sincronização.", "suave"));
+    corpo.append(el("p", "Ativo em branco, num produto inativo, volta a ativar. Escreva Não para manter inativo. " +
+      "Produto novo com Não só nasce inativo se o programa do caixa estiver atualizado.", "suave"));
+    const modelo = el("button", "Baixar modelo", "botao secundario");
+    modelo.type = "button";
+    modelo.dataset.seletor = "modelo-planilha";
+    modelo.addEventListener("click", baixarModeloProdutos);
+    const arquivo = el("input");
+    arquivo.type = "file";
+    arquivo.accept = ".csv,.txt,.xlsx,.xlsm";
+    arquivo.dataset.seletor = "arquivo-planilha";
+    const substituir = el("input");
+    substituir.type = "radio";
+    substituir.name = "modo-quantidade";
+    substituir.value = "substituir";
+    substituir.checked = true;
+    substituir.dataset.seletor = "modo-substituir";
+    const somar = el("input");
+    somar.type = "radio";
+    somar.name = "modo-quantidade";
+    somar.value = "somar";
+    somar.dataset.seletor = "modo-somar";
+    const rotuloSub = el("label", null, "campo sn");
+    rotuloSub.append(substituir, el("span", "Substituir o estoque (o número da planilha vira o saldo)"));
+    const rotuloSoma = el("label", null, "campo sn");
+    rotuloSoma.append(somar, el("span", "Somar ao estoque (o número da planilha entra a mais)"));
+    const area = el("div");
+    area.dataset.seletor = "area-previa-importar";
+    corpo.append(modelo, arquivo, rotuloSub, rotuloSoma, area);
+    const ok = el("button", "Confirmar importação", "botao");
+    ok.type = "button";
+    ok.dataset.seletor = "confirmar-importar";
+    ok.disabled = true;
+    const desfazer = el("button", "Desfazer última importação", "botao secundario");
+    desfazer.type = "button";
+    desfazer.dataset.seletor = "desfazer-importacao";
+    let envio = null;
+    async function prever() {
+      ok.disabled = true;
+      envio = null;
+      $("dialogo-aviso").textContent = "";
+      const f = arquivo.files && arquivo.files[0];
+      if (!f) { limpar(area); return; }
+      limpar(area).append(el("p", "Lendo a planilha…", "suave"));
+      try {
+        const conteudo = await lerArquivo(f);
+        const dados = await painel("/importacao/previa", "POST", {
+          nome: f.name, conteudo: conteudo, modo_quantidade: modoQuantidadeMarcado(),
+        });
+        const pode = pintarPreviaImportacao(area, dados);
+        envio = { nome: f.name, conteudo: conteudo, modo_quantidade: dados.modo_quantidade || modoQuantidadeMarcado() };
+        ok.disabled = !pode;
+      } catch (erro) {
+        limpar(area);
+        $("dialogo-aviso").textContent = erro.message;
+      }
+    }
+    arquivo.addEventListener("change", prever);
+    substituir.addEventListener("change", prever);
+    somar.addEventListener("change", prever);
+    ok.addEventListener("click", () => enviarDoDialogo(ok, async () => {
+      if (!envio) throw new Error("Veja a prévia antes de confirmar.");
+      const r = await painel("/importacao/aplicar", "POST", envio);
+      recado(r.mensagem || "Importação enviada. O caixa aplica na próxima sincronização.");
+    }));
+    desfazer.addEventListener("click", () => enviarDoDialogo(desfazer, async () => {
+      const hist = await painel("/importacao/historico");
+      const ultima = (hist.importacoes || [])[0];
+      if (!ultima || !ultima.pode_desfazer) throw new Error("Não há importação pronta para desfazer. Espere o caixa aplicar a que está na fila.");
+      if (!window.confirm("Desfazer a importação de " + (ultima.resumo || ultima.criado_em) + "? O caixa aplica na próxima sincronização.")) {
+        throw new Error("Desfazer cancelado.");
+      }
+      const r = await painel("/importacao/desfazer", "POST", {});
+      recado(r.mensagem || "Desfazer enviado ao caixa.");
+    }));
+    rodape.append(desfazer, ok);
+  }
+
+  function abrirMargem() {
+    const { corpo, rodape } = abrirDialogo("Preço pelo custo");
+    corpo.append(el("p", "Calcula o preço de venda a partir do custo. Quem não tem custo fica de fora. " +
+      "Nada grava na prévia. O caixa aplica na sincronização.", "suave"));
+    const alcance = el("select");
+    alcance.dataset.seletor = "margem-alcance";
+    alcance.append(new Option("Produtos marcados nesta página", "marcados"));
+    alcance.append(new Option("Uma categoria", "categoria"));
+    const cat = el("select");
+    cat.dataset.seletor = "margem-categoria";
+    categoriasDoEsquema().forEach((nome) => cat.append(new Option(nome, nome)));
+    const modo = el("select");
+    modo.dataset.seletor = "margem-modo";
+    modo.append(new Option("Markup: preço = custo × (1 + %)", "markup"));
+    modo.append(new Option("Margem: preço = custo ÷ (1 − %)", "margem"));
+    const pct = el("input");
+    pct.dataset.seletor = "margem-percentual";
+    pct.inputMode = "decimal";
+    pct.placeholder = "30";
+    const previa = el("ul", null, "lista");
+    previa.dataset.seletor = "margem-previa";
+    const campo = (rotulo, controle) => {
+      const no = el("label", null, "campo");
+      no.append(el("span", rotulo), controle);
+      return no;
+    };
+    corpo.append(campo("Aplicar em", alcance), campo("Categoria", cat), campo("Conta", modo), campo("Percentual", pct), previa);
+    const ver = el("button", "Ver prévia", "botao secundario");
+    ver.type = "button";
+    ver.dataset.seletor = "margem-previa-botao";
+    const ok = el("button", "Confirmar", "botao");
+    ok.type = "button";
+    ok.dataset.seletor = "margem-confirmar";
+    ok.disabled = true;
+    let pronto = null;
+    function invalidar() { ok.disabled = true; pronto = null; }
+    alcance.addEventListener("change", invalidar);
+    cat.addEventListener("change", invalidar);
+    modo.addEventListener("change", invalidar);
+    pct.addEventListener("input", invalidar);
+    ver.addEventListener("click", async () => {
+      invalidar();
+      $("dialogo-aviso").textContent = "";
+      const numero = paraNumero(pct.value);
+      if (numero === null || numero < 0) { $("dialogo-aviso").textContent = "Informe o percentual, por exemplo 30."; return; }
+      const corpoPedido = { modo: modo.value, percentual: numero };
+      if (alcance.value === "marcados") {
+        const ids = marcadosNaPagina();
+        if (!ids.length) { $("dialogo-aviso").textContent = "Marque pelo menos um produto desta página."; return; }
+        corpoPedido.ids = ids;
+      } else if (!cat.value) {
+        $("dialogo-aviso").textContent = "Escolha a categoria.";
+        return;
+      } else corpoPedido.categoria = cat.value;
+      ver.disabled = true;
+      try {
+        const r = await gestao("/margem", "POST", Object.assign({ dry_run: true }, corpoPedido));
+        limpar(previa);
+        (r.alteracoes || []).slice(0, 12).forEach((a) => previa.append(el("li", a.resumo)));
+        if ((r.total || 0) > (r.alteracoes || []).length) previa.append(el("li", "e mais " + (r.total - r.alteracoes.length) + " produto(s)"));
+        if (r.sem_custo) previa.append(el("li", r.sem_custo + " sem custo, de fora"));
+        pronto = corpoPedido;
+        ok.disabled = false;
+      } catch (erro) {
+        $("dialogo-aviso").textContent = erro.message;
+      } finally { ver.disabled = false; }
+    });
+    ok.addEventListener("click", () => enviarDoDialogo(ok, async () => {
+      if (!pronto) throw new Error("Veja a prévia antes de confirmar.");
+      const r = await enviarLote("/margem", pronto);
+      recado(r.enviados + " preço(s) enviado(s) ao caixa." + (r.faltam ? " Ainda faltam " + r.faltam + "." : ""));
+    }));
+    rodape.append(ver, ok);
+  }
+
+  async function abrirDuplicados() {
+    const { corpo } = abrirDialogo("Produtos duplicados");
+    corpo.append(el("p", "Mesmo código de barras, mesmo nome ou nome quase igual. Nada é apagado daqui.", "suave"));
+    const dados = await api("/duplicados");
+    const grupos = dados.grupos || [];
+    if (!grupos.length) {
+      corpo.append(el("p", "Nenhum duplicado no cadastro que o caixa enviou.", "vazio"));
+      return;
+    }
+    const rotulo = { codigo_barras: "Mesmo código de barras", nome: "Mesmo nome", parecido: "Nome parecido" };
+    const lista = el("ul", null, "lista");
+    lista.dataset.seletor = "lista-duplicados";
+    grupos.forEach((g) => {
+      const nomes = (g.produtos || []).map((p) => (p.codigo ? p.codigo + " " : "") + p.nome).join(" · ");
+      lista.append(el("li", (rotulo[g.tipo] || g.tipo) + ": " + nomes));
+    });
+    corpo.append(lista);
+  }
+
+  async function abrirHistoricoPrecos() {
+    const { corpo } = abrirDialogo("Histórico de preços");
+    corpo.append(el("p", "Alterações de preço e custo pedidas por aqui, nos últimos 90 dias. O valor antigo → novo aparece quando a mudança saiu da prévia.", "suave"));
+    const dados = await api("/comandos");
+    const lista = el("ul", null, "lista");
+    lista.dataset.seletor = "lista-historico-precos";
+    let n = 0;
+    (dados.comandos || []).forEach((c) => {
+      if (n >= 40) return;
+      const valores = (c.dados && c.dados.valores) || {};
+      const preco = c.tipo === "produtos.importar" || c.tipo === "produtos.desfazer" ||
+        valores.preco_cent !== undefined || valores.custo_medio_cent !== undefined ||
+        String(c.resumo || "").indexOf("→") >= 0;
+      if (!preco) return;
+      n += 1;
+      const situacao = (SITUACOES[c.situacao] || [c.situacao])[0];
+      lista.append(el("li", quando(c.criado_em) + " · " + situacao + " · " + (c.resumo || c.tipo)));
+    });
+    if (!n) lista.append(el("li", "Nenhuma alteração de preço ou custo neste histórico."));
+    corpo.append(lista);
+  }
+
+  function lerGrade() {
+    const precos = {};
+    const contagens = [];
+    document.querySelectorAll("input.celula-editavel").forEach((input) => {
+      const id = Number(input.dataset.produtoId);
+      const campo = (input.dataset.seletor || "").replace("grade-", "");
+      const original = input.dataset.original;
+      if (!input.value.trim()) return;
+      if (campo === "qt_atual") {
+        const antes = Number(String(original || "0").replace(",", "."));
+        const qtd = paraNumero(input.value.trim());
+        if (qtd === null || qtd < 0) throw new Error("Estoque inválido. Use 10 ou 2,5.");
+        if (Math.abs(qtd - antes) < 0.00005) return;
+        contagens.push({ id: id, quantidade: qtd });
+        return;
+      }
+      const cent = paraCentavos(input.value);
+      const antes = Number(original) || 0;
+      if (cent === null) throw new Error("Valor inválido. Use 8,50.");
+      if (cent === antes) return;
+      if (!precos[id]) precos[id] = { id: id };
+      precos[id][campo] = cent;
+    });
+    return { precos: Object.keys(precos).map((id) => precos[id]), contagens: contagens };
+  }
+
+  async function abrirGrade() {
+    let lido;
+    try { lido = lerGrade(); }
+    catch (erro) { recado(erro.message); return; }
+    if (!lido.precos.length && !lido.contagens.length) { recado("Nada mudou na grade."); return; }
+    const { corpo, rodape } = abrirDialogo("Salvar alterações da grade");
+    corpo.append(el("p", "Preço e custo vão no cadastro. O estoque é uma contagem: o número passa a ser o saldo. " +
+      "Nada grava na prévia.", "suave"));
+    const previa = el("ul", null, "lista");
+    previa.dataset.seletor = "grade-previa";
+    corpo.append(previa);
+    const ok = el("button", "Confirmar", "botao");
+    ok.type = "button";
+    ok.dataset.seletor = "grade-confirmar";
+    ok.disabled = true;
+    try {
+      if (lido.precos.length) {
+        const r = await gestao("/precos", "POST", { itens: lido.precos, dry_run: true });
+        (r.alteracoes || []).slice(0, 12).forEach((a) => previa.append(el("li", a.resumo)));
+      }
+      if (lido.contagens.length) {
+        const r = await gestao("/contagens", "POST", { itens: lido.contagens, dry_run: true });
+        (r.alteracoes || []).slice(0, 12).forEach((a) => previa.append(el("li", a.resumo)));
+      }
+      ok.disabled = false;
+    } catch (erro) {
+      $("dialogo-aviso").textContent = erro.message;
+    }
+    ok.addEventListener("click", () => enviarDoDialogo(ok, async () => {
+      let enviados = 0;
+      if (lido.precos.length) enviados += (await enviarLote("/precos", { itens: lido.precos })).enviados;
+      if (lido.contagens.length) enviados += (await enviarLote("/contagens", { itens: lido.contagens })).enviados;
+      recado(enviados + " alteração(ões) enviada(s) ao caixa.");
+    }));
+    rodape.append(ok);
+  }
+
+  function chipsAlertas(alertas) {
+    if (!alertas) return null;
+    const itens = [
+      ["sem_custo", "Sem custo", "alerta-sem_custo"],
+      ["sem_preco", "Sem preço", "alerta-sem_preco"],
+      ["abaixo_custo", "Abaixo do custo", "alerta-abaixo_custo"],
+      ["margem_baixa", "Margem abaixo de 15%", "alerta-margem_baixa"],
+      ["estoque_baixo", "Estoque no mínimo", "alerta-estoque_baixo"],
+    ];
+    const barra = el("div", null, "chips");
+    itens.forEach(([valor, rotulo, seletor]) => {
+      const b = el("button", rotulo + " (" + (alertas[valor] || 0) + ")", "botao pequeno secundario" +
+        (estado.filtro === valor ? " ativo" : ""));
+      b.type = "button";
+      b.dataset.seletor = seletor;
+      b.addEventListener("click", () => {
+        estado.filtro = estado.filtro === valor ? "" : valor;
+        estado.pagina = 1;
+        recarregar();
+      });
+      barra.append(b);
+    });
+    return barra;
   }
 
   function parametrosDaLista(extra) {
@@ -594,9 +941,38 @@
       massa.type = "button";
       massa.dataset.seletor = "massa-abrir";
       massa.addEventListener("click", abrirEmMassa);
-      barra.append(reaj, massa);
+      const importar = el("button", "Importar planilha", "botao secundario");
+      importar.type = "button";
+      importar.dataset.seletor = "importar-planilha";
+      importar.addEventListener("click", abrirImportacao);
+      const margem = el("button", "Margem %", "botao secundario");
+      margem.type = "button";
+      margem.dataset.seletor = "margem-abrir";
+      margem.title = "Calcula o preço de venda a partir do custo";
+      margem.addEventListener("click", abrirMargem);
+      const grade = el("button", "Salvar da grade", "botao secundario");
+      grade.type = "button";
+      grade.dataset.seletor = "grade-salvar";
+      grade.title = "Grava preço, custo e estoque editados direto na tabela";
+      grade.addEventListener("click", abrirGrade);
+      barra.append(reaj, massa, importar, margem, grade);
+    }
+    if (ent.chave === "produtos") {
+      const duplicados = el("button", "Duplicados", "botao secundario");
+      duplicados.type = "button";
+      duplicados.dataset.seletor = "duplicados-abrir";
+      duplicados.addEventListener("click", () => abrirDuplicados().catch((erro) => recado(erro.message)));
+      const historico = el("button", "Histórico de preços", "botao secundario");
+      historico.type = "button";
+      historico.dataset.seletor = "historico-precos";
+      historico.addEventListener("click", () => abrirHistoricoPrecos().catch((erro) => recado(erro.message)));
+      barra.append(duplicados, historico);
     }
     raiz.append(barra);
+    if (ent.chave === "produtos" && dados.alertas) {
+      const chips = chipsAlertas(dados.alertas);
+      if (chips) raiz.append(chips);
+    }
 
     const esperando = {};
     const novosNaFila = [];
@@ -688,8 +1064,26 @@
         tr.append(td);
       }
       colunas.forEach((c) => {
-        const celula = el("td", valorDaCelula(c, linha[c.nome]), ["dinheiro", "decimal", "int"].includes(c.tipo) ? "numero" : "");
+        const celula = el("td", "", ["dinheiro", "decimal", "int"].includes(c.tipo) ? "numero" : "");
         celula.dataset.rotulo = rotuloColuna(c);
+        const grade = comMarcaTabela && (c.nome === "preco_cent" || c.nome === "custo_medio_cent" ||
+          (c.nome === "qt_atual" && linha.controla_estoque));
+        if (grade) {
+          const input = el("input");
+          input.className = "celula-editavel";
+          input.dataset.seletor = "grade-" + c.nome;
+          input.dataset.produtoId = String(linha.id);
+          input.dataset.original = linha[c.nome] === null || linha[c.nome] === undefined ? "" : String(linha[c.nome]);
+          input.value = c.nome === "qt_atual"
+            ? (linha.qt_atual === null || linha.qt_atual === undefined ? "" : String(linha.qt_atual).replace(".", ","))
+            : (linha[c.nome] ? reais(linha[c.nome]) : "");
+          input.setAttribute("aria-label", rotuloColuna(c) + " de " + nomeDaLinha(ent, linha));
+          input.addEventListener("click", (ev) => ev.stopPropagation());
+          input.addEventListener("keydown", (ev) => ev.stopPropagation());
+          celula.append(input);
+        } else {
+          celula.textContent = valorDaCelula(c, linha[c.nome]);
+        }
         if (c === campoTitulo) celula.classList.add("titulo-registro");
         tr.append(celula);
       });
@@ -700,8 +1094,14 @@
       tr.tabIndex = 0;
       tr.setAttribute("role", "button");
       tr.setAttribute("aria-label", "Editar " + nomeDaLinha(ent, linha));
-      tr.addEventListener("click", () => abrirFormulario(ent, linha));
-      tr.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); abrirFormulario(ent, linha); } });
+      tr.addEventListener("click", (ev) => {
+        if (ev.target.closest("input, button, a, select, label")) return;
+        abrirFormulario(ent, linha);
+      });
+      tr.addEventListener("keydown", (ev) => {
+        if (ev.target.closest("input, button, a, select, textarea")) return;
+        if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); abrirFormulario(ent, linha); }
+      });
       corpo.append(tr);
     });
     tabela.append(thead, corpo);
