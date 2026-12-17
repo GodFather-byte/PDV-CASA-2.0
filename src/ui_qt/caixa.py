@@ -312,6 +312,7 @@ class JanelaCaixa(QMainWindow):
         self.documentos: list[QDialog] = []
         self._ocupado = False
         self._fechando_venda = False
+        self._oferecendo_fechamento = False
         self.modo_comissao = False                 # a linha de entrada está lançando comissão (garota nº + valor), não produto
         self._cancelamento_autorizado = None
         self.comissao_marcada: list[dict] = []     # as comissões da comanda da garota que está na tela
@@ -389,9 +390,10 @@ class JanelaCaixa(QMainWindow):
         cabecalho.addSpacing(6)
         self._timer_fechamento = QTimer(self)             # a hora chega com o caixa parado: o aviso aparece sozinho
         self._timer_fechamento.setInterval(20000)
-        self._timer_fechamento.timeout.connect(rede.tolerar_queda(self.atualizar_aviso_fechamento, "aviso_fechamento"))
+        self._timer_fechamento.timeout.connect(rede.tolerar_queda(self._relogio_fechamento, "aviso_fechamento"))
         self._timer_fechamento.start()
         self.atualizar_aviso_fechamento()
+        QTimer.singleShot(0, self._oferecer_fechamento_automatico)
         self.relogio = RelogioCaixa()                   # em tela cheia a barra do Windows some: a hora fica aqui
         cabecalho.addWidget(self.relogio)
         cabecalho.addSpacing(8)
@@ -3004,7 +3006,10 @@ class JanelaCaixa(QMainWindow):
             return
         if situacao:
             travado = situacao["travado"]
-            texto = "TRAVADO · TROCAR O TURNO" if travado else f"TROCAR O TURNO · {situacao['horario']}"
+            if situacao.get("automatico"):
+                texto = f"CONTAR A GAVETA · {situacao['horario']}"
+            else:
+                texto = "TRAVADO · TROCAR O TURNO" if travado else f"TROCAR O TURNO · {situacao['horario']}"
             if self.lbl_fechamento.text() != texto:
                 self.lbl_fechamento.setText(texto)
                 self.lbl_fechamento.setToolTip(situacao["mensagem"])
@@ -3026,6 +3031,11 @@ class JanelaCaixa(QMainWindow):
         if v and v["modalidade"] != "mesa" and self.ctx.caixa.itens(v["id"]):
             return False                                  # a venda que já está no caixa termina normalmente
         self.atualizar_aviso_fechamento()
+        if situacao.get("automatico"):
+            self._oferecer_fechamento_automatico()
+            self.ent_codigo.setFocus()
+            self.ent_codigo.selectAll()
+            return True
         if self.dialogos.confirmar("Fechamento do caixa", f"{situacao['mensagem']}\n\nTrocar o turno agora?"):
             self.ir_para_fechamento()
         else:
@@ -3387,6 +3397,7 @@ class JanelaCaixa(QMainWindow):
             self._fechar_venda()
         finally:
             self._fechando_venda = False
+        self._oferecer_fechamento_automatico()
 
     def _falta_receber_no_direto(self) -> bool:
         v = self.venda()
@@ -3915,6 +3926,73 @@ class JanelaCaixa(QMainWindow):
         self.ent_codigo.setFocus()
 
     # ========================================================= troca de turno
+    def _relogio_fechamento(self) -> None:
+        """A cada 20 segundos: atualiza o aviso e, no fechamento automático, pede a contagem se a hora já chegou."""
+        self.atualizar_aviso_fechamento()
+        self._oferecer_fechamento_automatico()
+
+    def _oferecer_fechamento_automatico(self) -> None:
+        """Na hora (ou ao ligar o caixa depois dela), pede só o dinheiro contado. Venda em andamento termina antes.
+        Cancelar a contagem não libera venda nova: a tela pede de novo."""
+        if self._oferecendo_fechamento or self._ocupado or self._fechando_venda or self.ctx.operador is None:
+            return
+        try:
+            with rede.consulta_de_tela():
+                situacao = self.ctx.turnos.fechamento_do_horario()
+                em_andamento = bool(situacao and situacao.get("automatico") and situacao.get("travado")
+                                    and self.ctx.turnos.venda_em_andamento())
+        except Exception:  # noqa: BLE001 - banco fechado no fim do expediente não derruba a janela
+            return
+        if not situacao or not situacao.get("automatico") or not situacao.get("travado"):
+            return
+        if em_andamento:
+            if self.venda() is None:
+                self.recarregar_tudo()          # a venda interrompida volta para a tela; o fechamento espera ela
+            return
+        self._oferecendo_fechamento = True
+        try:
+            self._fechar_automatico()
+        finally:
+            self._oferecendo_fechamento = False
+
+    def _fechar_automatico(self) -> None:
+        """Contagem cega e fechamento no horário de corte. Não abre o turno seguinte: quem entra informa o fundo."""
+        ok, _ = self._executar(self._descartar_se_vazia)
+        if not ok:
+            return
+        self.venda_id = None
+        situacao = self.ctx.turnos.fechamento_do_horario()
+        if not situacao or not situacao.get("automatico") or not situacao.get("travado"):
+            return
+        turno = self._turno()
+        if turno is None:
+            return
+        valor = self._pedir_valor_da_gaveta(
+            "Fechamento do turno",
+            f"O turno encerrou às {situacao['horario']}. Digite só o dinheiro contado na gaveta.\n"
+            "O valor do sistema não aparece agora:")
+        if valor is None:
+            self.recarregar_tudo()
+            return
+        declaracao = self._declaracao_do_fechamento(turno["id"], valor)
+        justificativa = self._justificar_diferenca(turno["id"], declaracao, valor)
+        if justificativa is None:
+            self.recarregar_tudo()
+            return
+        ok, res = self._executar(self.ctx.turnos.fechar_no_horario, self.ctx.operador_id, valor,
+                                 informados_por_forma=declaracao, justificativa=justificativa)
+        if not ok:
+            self.recarregar_tudo()
+            return
+        if self.ctx.utilitarios.backup_automatico("fechamento automático") is None:
+            self.dialogos.aviso("Backup", "O turno foi fechado, mas o BACKUP automático falhou.\n"
+                                          "Faça um backup manual em Utilitários > Backup de dados e confira a pasta/disco.")
+        self._documento_fechamento(res)
+        self.recarregar_tudo()
+        self.avisar(f"Turno {turno['numero']} encerrado às {situacao['horario']}.", AMBAR)
+        if self.ctx.banco.cfg_bool("voltar_login_apos_fechar", True):
+            QTimer.singleShot(0, self._voltar_ao_login)
+
     def ir_para_fechamento(self) -> None:
         """Troca de turno no modelo clássico: 1) confere a maquininha (totais e cada lançamento de cartão e Pix), 2) o operador
         declara só a gaveta, SEM ver o esperado, 3) confirma (com os avisos), 4) se a gaveta tiver diferença, escreve o motivo,
@@ -4029,11 +4107,12 @@ class JanelaCaixa(QMainWindow):
                 return texto.strip()
             self.dialogos.aviso("Diferença no caixa", "Informe o motivo da diferença para concluir.")
 
-    def _pedir_valor_da_gaveta(self) -> int | None:
-        """O valor contado na gaveta (+ cheques/tickets), em centavos; pergunta de novo se digitou algo inválido. None = desistiu."""
+    def _pedir_valor_da_gaveta(self, titulo: str = "Troca de turno",
+                               rotulo: str = "Digite o valor encontrado na gaveta (+ cheques/tickets):") -> int | None:
+        """O valor contado na gaveta (+ cheques/tickets), em centavos; pergunta de novo se digitou algo inválido. None = desistiu.
+        O rótulo não traz o valor esperado: a contagem é cega."""
         while True:
-            texto = self.dialogos.pedir_texto("Troca de turno", "Digite o valor encontrado na gaveta (+ cheques/tickets):",
-                                              padrao="0,00")
+            texto = self.dialogos.pedir_texto(titulo, rotulo, padrao="0,00")
             if texto is None:
                 return None
             try:

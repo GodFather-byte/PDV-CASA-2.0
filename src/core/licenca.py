@@ -251,5 +251,7 @@ def ativar(banco, codigo: str, hoje: date | None = None, chave_publica: bytes | 
         registrar_uso(banco, hoje)
         if not loja:
             banco.cfg_set("chave_loja", lic["loja"])
+            from src.controllers.turno_controller import aplicar_fechamento_automatico
+            aplicar_fechamento_automatico(banco)
         banco.log("licenca_ativada", f"loja {lic['loja']} válida até {lic['expira_em'].isoformat()}")
     return lic

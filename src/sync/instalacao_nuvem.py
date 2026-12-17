@@ -31,6 +31,8 @@ def instalar(banco, codigo: str, http=None, trocar_loja: bool = False, timeout=(
         raise OutraLoja(atual, dados["chave"])
     with banco.transacao():
         banco.cfg_set("chave_loja", dados["chave"])
+        from src.controllers.turno_controller import aplicar_fechamento_automatico
+        aplicar_fechamento_automatico(banco)
         banco.cfg_set("api_url", dados["url"])
         banco.cfg_set("api_token", dados["token"])
         banco.cfg_set("painel_dono", "S")
