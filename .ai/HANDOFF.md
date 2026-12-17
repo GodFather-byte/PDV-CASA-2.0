@@ -21,8 +21,9 @@ O que entrou:
 Testes: `tests/test_fechamento_automatico.py`, `tests/test_qt_fechamento_automatico.py`.
 Guia: `docs/ADEGA.md`.
 
-Versão do programa: 1.14.63. O pacote do caixa sai pelo workflow Gerar instalador (Windows) na main,
-que publica WillPDV e Will Adega. Sem migração de tabela. A nuvem não precisa de variável nova.
+Versão do programa: 1.14.63. O instalador já foi publicado. A nuvem tinha guardado a versão
+só para a loja piloto (Casa Verde); na subida ela passa a valer para todas as lojas. Sem migração
+de tabela.
 
 ## Continua pendente com o dono
 
