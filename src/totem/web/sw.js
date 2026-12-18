@@ -1,5 +1,5 @@
 /* Guarda só a casca da página. Pedido, Pix e foto sempre vêm do caixa. */
-const CACHE = "will-totem-1";
+const CACHE = "will-totem-2";
 const SHELL = ["./index.html", "./app.js", "./estilo.css", "./manifest.json", "./icone-192.png", "./icone-512.png"];
 
 self.addEventListener("install", (evento) => {

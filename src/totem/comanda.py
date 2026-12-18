@@ -39,6 +39,9 @@ def texto_comanda(*, colunas: int, senha: int, origem: str, nome: str, mesa: str
         linhas.append("Sem itens")
     for item in itens:
         linhas.append(f"{_qtd(item['quantidade'])} x {item['nome']}"[:largura])
+        for parte in item.get("componentes") or []:
+            texto = f"   - {_qtd(parte['quantidade'])} x {parte['nome']}"
+            linhas.extend(textwrap.wrap(texto, largura, subsequent_indent="     ") or [texto[:largura]])
         for opcao in item.get("opcoes") or []:
             extra = f" ({fmt.fmt_brl(opcao['preco_cent'])})" if opcao.get("preco_cent") else ""
             linhas.extend(textwrap.wrap(f" + {opcao['nome']}{extra}", largura) or [""])

@@ -5,7 +5,7 @@ datas em texto ISO local. Booleanos sao INTEGER 0/1.
 """
 
 
-VERSAO_ESQUEMA = 64
+VERSAO_ESQUEMA = 65
 
 PAGAMENTOS_ITENS_DDL = [
     """CREATE TABLE IF NOT EXISTS pagamentos_itens (
@@ -348,7 +348,8 @@ TABELAS = [
     "CREATE INDEX IF NOT EXISTS ix_pix_venda ON pix_cobrancas(venda_id)",
     # Autoatendimento (v64): cada pedido do totem ou do atendente vira uma comanda normal. `segredo` só o
     # aparelho que criou o Pix conhece (não vai para o papel nem para a lista do funcionário). `ticket` é o
-    # texto que saiu na cozinha, para reimprimir igual.
+    # texto que saiu na cozinha, para reimprimir igual. `impresso` (v65) diz se a térmica aceitou: NULL ainda
+    # não imprimiu, 1 saiu, 0 a impressora recusou.
     """CREATE TABLE IF NOT EXISTS totem_pedidos (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         senha INTEGER NOT NULL,
@@ -361,7 +362,8 @@ TABELAS = [
         segredo TEXT NOT NULL,
         ticket TEXT NOT NULL DEFAULT '',
         criado_em TEXT NOT NULL,
-        operador_id INTEGER
+        operador_id INTEGER,
+        impresso INTEGER
     )""",
     "CREATE INDEX IF NOT EXISTS ix_totem_pedidos_venda ON totem_pedidos(venda_id)",
     "CREATE INDEX IF NOT EXISTS ix_totem_pedidos_criado ON totem_pedidos(criado_em, id)",
@@ -1342,6 +1344,8 @@ AUDITORIA = [
 # comando SQL ou ("coluna", tabela, nome, definição), que só adiciona a coluna se ela ainda não existir.
 # ("copiar_colunas", origem, destino) copia pelos nomes reais, preservando os defaults de campos novos.
 MIGRACOES = {
+    # v65: o totem guarda se a comanda saiu na impressora da cozinha. NULL = pedido antigo ou Pix ainda aberto.
+    65: [("coluna", "totem_pedidos", "impresso", "INTEGER")],
     # v64: pedidos do totem e do atendente. A tabela nasce em TABELAS (CREATE IF NOT EXISTS); banco antigo só avança a versão.
     64: [],
     # v61: venda lançada depois, de um caderno anterior ao sistema (origem = 'caderno'): sem turno, sem cupom, sem baixa

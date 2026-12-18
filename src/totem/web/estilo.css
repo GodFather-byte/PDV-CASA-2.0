@@ -119,6 +119,28 @@ h2 { margin: 0; font-size: 1.25rem; }
 .card .suave, .suave { color: var(--suave); margin: 0; }
 .preco { font-weight: 700; font-size: 1.15rem; margin: 0.2rem 0; }
 .card .preco { margin-top: auto; }
+.etiqueta {
+  display: inline-block;
+  align-self: flex-start;
+  margin-top: 0.2rem;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--laranja-escuro);
+}
+.etiqueta.falha, .falha { color: var(--erro); font-weight: 800; }
+.card.esgotado { opacity: 0.72; }
+.card .componentes { font-size: 0.85rem; }
+.lista-combo { margin: 0.2rem 0 0.6rem; padding-left: 1.1rem; }
+.lista-combo li { margin: 0.15rem 0; }
+.cozinha { font-weight: 800; margin: 0.4rem 0; }
+.cozinha.ok, .ok { color: var(--verde); font-weight: 800; }
+.pedido button.alerta {
+  border-color: var(--erro);
+  color: var(--erro);
+  font-weight: 700;
+}
 
 .barra {
   position: fixed;

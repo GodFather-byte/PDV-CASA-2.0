@@ -47,16 +47,37 @@ function post(caminho, corpo) {
   });
 }
 
-function baseDoItem(linha) {
+function valorDaLinha(linha) {
   const extras = (linha.opcoes || []).reduce((soma, opcao) => soma + (opcao.preco_cent || 0), 0);
   return (linha.preco_cent + extras) * linha.quantidade;
 }
 
 function totais() {
-  const base = Math.round(estado.carrinho.reduce((soma, linha) => soma + baseDoItem(linha), 0));
+  let base = 0;
+  let baseServico = 0;
+  estado.carrinho.forEach((linha) => {
+    const valor = valorDaLinha(linha);
+    base += valor;
+    if (linha.servico !== false) baseServico += valor;
+  });
+  base = Math.round(base);
+  baseServico = Math.round(baseServico);
   const pct = estado.cardapio && estado.cardapio.servico_pct ? estado.cardapio.servico_pct : 0;
-  const taxa = pct ? Math.round(base * pct / 100) : 0;
+  const taxa = pct ? Math.round(baseServico * pct / 100) : 0;
   return { base, taxa, total: base + taxa, pct };
+}
+
+function qtdTexto(valor) {
+  const n = Number(valor);
+  if (!Number.isFinite(n)) return "";
+  if (Math.abs(n - Math.round(n)) < 1e-9) return String(Math.round(n));
+  return String(n).replace(".", ",");
+}
+
+function textoComponentes(produto) {
+  return (produto.componentes || [])
+    .map((parte) => qtdTexto(parte.quantidade) + "× " + parte.nome)
+    .join(" · ");
 }
 
 function atualizarBarra() {
@@ -103,8 +124,13 @@ function desenharGrade() {
       ? '<img class="foto" alt="" src="foto/' + produto.id + '">'
       : '<span class="sem-foto">' + produto.nome.trim().charAt(0) + "</span>";
     const desc = produto.descricao ? '<span class="suave">' + escapar(produto.descricao) + "</span>" : "";
-    botao.innerHTML = foto + '<span class="miolo"><strong>' + escapar(produto.nome) + "</strong>" + desc
-      + '<span class="preco">' + reais(produto.preco_cent) + "</span></span>";
+    const dentro = textoComponentes(produto);
+    const comps = dentro ? '<span class="suave componentes">' + escapar(dentro) + "</span>" : "";
+    const selo = produto.combo ? '<span class="etiqueta">Combo</span>' : "";
+    const esgotado = produto.disponivel === false ? '<span class="etiqueta falha">Esgotado</span>' : "";
+    if (produto.disponivel === false) botao.classList.add("esgotado");
+    botao.innerHTML = foto + '<span class="miolo"><strong>' + escapar(produto.nome) + "</strong>" + selo
+      + esgotado + desc + comps + '<span class="preco">' + reais(produto.preco_cent) + "</span></span>";
     botao.addEventListener("click", () => abrirProduto(produto));
     grade.appendChild(botao);
   });
@@ -124,6 +150,19 @@ function abrirProduto(produto) {
   $("prod-preco").textContent = reais(produto.preco_cent);
   $("prod-obs").value = "";
   $("prod-qtd").textContent = "1";
+  const inclui = $("prod-inclui");
+  const lista = $("prod-componentes");
+  lista.replaceChildren();
+  (produto.componentes || []).forEach((parte) => {
+    const item = document.createElement("li");
+    item.textContent = qtdTexto(parte.quantidade) + "× " + parte.nome;
+    lista.appendChild(item);
+  });
+  const temCombo = (produto.componentes || []).length > 0;
+  inclui.hidden = !temCombo;
+  lista.hidden = !temCombo;
+  $("prod-por").disabled = produto.disponivel === false;
+  $("prod-por").textContent = produto.disponivel === false ? "Esgotado" : "Adicionar";
   const foto = $("prod-foto");
   if (produto.foto) {
     foto.hidden = false;
@@ -198,6 +237,7 @@ function opcoesEscolhidas() {
 }
 
 function adicionar() {
+  if (estado.produto && estado.produto.disponivel === false) return;
   const escolha = opcoesEscolhidas();
   if (escolha.erro) {
     $("prod-desc").textContent = escolha.erro;
@@ -218,6 +258,8 @@ function adicionar() {
     observacao: $("prod-obs").value.trim(),
     opcoes: detalhes,
     opcoes_ids: escolha.ids,
+    servico: produto.servico !== false,
+    componentes: produto.componentes || [],
   });
   $("dlg-produto").close();
   atualizarBarra();
@@ -231,7 +273,9 @@ function desenharCarrinho() {
     bloco.className = "linha";
     const texto = document.createElement("div");
     const extras = linha.opcoes.map((opcao) => opcao.nome).join(", ");
+    const dentro = textoComponentes(linha);
     texto.innerHTML = "<strong>" + linha.quantidade + "× " + escapar(linha.nome) + "</strong>"
+      + (dentro ? "<div class='suave'>" + escapar(dentro) + "</div>" : "")
       + (extras ? "<div class='suave'>" + escapar(extras) + "</div>" : "")
       + (linha.observacao ? "<div class='suave'>&gt;&gt; " + escapar(linha.observacao) + "</div>" : "");
     const tirar = document.createElement("button");
@@ -422,8 +466,29 @@ function mostrarSenha(resposta) {
   $("senha-detalhe").textContent = (resposta.nome || "") + mesa
     + (resposta.comanda ? " · Comanda " + resposta.comanda : "")
     + (resposta.total_cent ? " · " + reais(resposta.total_cent) : "");
-  $("senha-aviso").textContent = resposta.aviso || (resposta.impresso === false
-    ? "A cozinha não confirmou a impressão. Um funcionário pode reimprimir." : "");
+  const cozinha = $("senha-cozinha");
+  if (resposta.impresso === true) {
+    cozinha.hidden = false;
+    cozinha.className = "cozinha ok";
+    cozinha.textContent = "Enviado para a cozinha";
+    $("senha-aviso").textContent = "";
+  } else if (resposta.impresso === false) {
+    cozinha.hidden = false;
+    cozinha.className = "cozinha falha";
+    cozinha.textContent = "A comanda não foi para a cozinha";
+    $("senha-aviso").textContent = resposta.aviso
+      || "Peça para um funcionário reimprimir agora.";
+  } else {
+    cozinha.hidden = true;
+    cozinha.textContent = "";
+    $("senha-aviso").textContent = resposta.aviso || "";
+  }
+  clearTimeout(estado.timer);
+  if (resposta.impresso === false && estado.funcionario) {
+    $("senha-conta").textContent = "Reimprima em Pedidos antes do próximo cliente.";
+    $("dlg-senha").showModal();
+    return;
+  }
   let segundos = 12;
   const contar = () => {
     $("senha-conta").textContent = "Próximo cliente em " + segundos + "s";
@@ -434,7 +499,6 @@ function mostrarSenha(resposta) {
     segundos -= 1;
     estado.timer = setTimeout(contar, 1000);
   };
-  clearTimeout(estado.timer);
   $("dlg-senha").showModal();
   contar();
 }
@@ -485,22 +549,51 @@ async function listarPedidos() {
     bloco.className = "pedido";
     const texto = document.createElement("div");
     const selo = pedido.situacao === "pago" ? "PAGO" : (pedido.situacao === "aberto" ? "PAGAR DEPOIS" : pedido.situacao);
+    const cozinha = document.createElement("div");
+    function pintarCozinha(impresso) {
+      if (pedido.situacao === "cancelado" || pedido.situacao === "aguardando_pix") {
+        cozinha.textContent = "";
+        cozinha.className = "suave";
+        return;
+      }
+      if (impresso === true) {
+        cozinha.textContent = "Enviado para a cozinha";
+        cozinha.className = "ok";
+      } else if (impresso === false) {
+        cozinha.textContent = "A comanda não foi para a cozinha";
+        cozinha.className = "falha";
+      } else {
+        cozinha.textContent = "";
+        cozinha.className = "suave";
+      }
+    }
+    pintarCozinha(pedido.impresso);
     texto.innerHTML = "<strong>#" + pedido.senha + " · " + escapar(pedido.nome || "") + "</strong>"
       + "<div class='suave'>" + selo + (pedido.mesa ? " · Mesa " + escapar(pedido.mesa) : "")
       + (pedido.comanda ? " · Comanda " + pedido.comanda : "") + " · " + reais(pedido.total_cent) + "</div>";
+    texto.appendChild(cozinha);
     const botao = document.createElement("button");
     botao.type = "button";
-    botao.textContent = "Reimprimir";
+    botao.textContent = pedido.impresso === false ? "Reimprimir agora" : "Reimprimir";
+    if (pedido.impresso === false) botao.className = "alerta";
     botao.disabled = pedido.situacao === "cancelado";
     botao.addEventListener("click", async () => {
       botao.disabled = true;
       try {
-        await post("api/reimprimir", { pedido_id: pedido.pedido_id });
-        botao.textContent = "Enviado";
+        const resposta = await post("api/reimprimir", { pedido_id: pedido.pedido_id });
+        pintarCozinha(resposta.impresso);
+        if (resposta.impresso === true) {
+          botao.textContent = "Reimprimir";
+          botao.className = "";
+        } else {
+          botao.textContent = "Falhou — tentar de novo";
+          botao.className = "alerta";
+        }
       } catch (erro) {
-        botao.textContent = "Falhou";
-        botao.disabled = false;
+        botao.textContent = "Falhou — tentar de novo";
+        botao.className = "alerta";
       }
+      botao.disabled = false;
     });
     bloco.append(texto, botao);
     caixa.appendChild(bloco);
