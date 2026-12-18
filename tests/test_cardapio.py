@@ -196,6 +196,38 @@ class TesteNuvemCardapio(BaseCaixa):
             lojas.close()
         self.assertEqual(self.http.get("/v1/cardapio", params={"loja": "ADEGA-1"}).status_code, 404)
 
+    def test_will_restaurante_poe_lanches_antes_de_bebidas_e_diversos(self):
+        from backend.main import Loja
+        produtos = [
+            {"nome": "Guardanapo", "grupo": "Diversos", "subgrupo": "Geral", "preco_cent": 100},
+            {"nome": "Coca", "grupo": "Bebidas", "subgrupo": "Geladas", "preco_cent": 800},
+            {"nome": "X-Burger", "grupo": "Lanches", "subgrupo": "Artesanais", "preco_cent": 2500},
+            {"nome": "Combo", "grupo": "Combos", "subgrupo": "Da casa", "preco_cent": 3200},
+            {"nome": "Porção", "grupo": "Porções", "subgrupo": "Geral", "preco_cent": 1800},
+        ]
+        corpo = {"loja_nome": "Restaurante", "produtos": produtos, "edicao": "willrestaurante"}
+        self.assertEqual(self.http.post("/v1/cardapio/envio", json=corpo, headers=cabecalho()).status_code, 200)
+        db = nuvem.SessionLocal()
+        try:
+            loja = db.query(Loja).filter(Loja.chave_loja == "ADEGA-1").one()
+            loja.edicao = "willrestaurante"
+            db.commit()
+        finally:
+            db.close()
+        publicado = self.http.get("/v1/cardapio", params={"loja": "ADEGA-1"}).json()
+        nomes = [g["nome"] for g in publicado["grupos"]]
+        self.assertEqual(nomes, ["Lanches", "Combos", "Porções", "Bebidas", "Diversos"])
+        self.assertEqual(publicado["grupos"][0]["subgrupos"][0]["produtos"][0]["nome"], "X-Burger")
+        db = nuvem.SessionLocal()
+        try:
+            loja = db.query(Loja).filter(Loja.chave_loja == "ADEGA-1").one()
+            loja.edicao = "willpdv"
+            db.commit()
+        finally:
+            db.close()
+        padrao = [g["nome"] for g in self.http.get("/v1/cardapio", params={"loja": "ADEGA-1"}).json()["grupos"]]
+        self.assertEqual(padrao, ["Diversos", "Bebidas", "Lanches", "Combos", "Porções"])
+
     def test_pagina_e_o_link_do_painel(self):
         pagina = self.http.get("/cardapio/")
         self.assertEqual(pagina.status_code, 200)

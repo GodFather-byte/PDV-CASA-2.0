@@ -303,9 +303,13 @@ def instalar(app: FastAPI, Loja, autenticar) -> APIRouter:
         numero = _mesa(mesa)
         from backend import pedido_online
         grupos = agrupar(_ler_produtos(linha.produtos), agora_local())
-        abas = areas(grupos, pedido_online._edicao_cadastrada(cadastro))
+        edicao = pedido_online._edicao_cadastrada(cadastro)
+        abas = areas(grupos, edicao)
         if abas:
             grupos = cozinha_primeiro(grupos)           # lanches e porções primeiro, bebidas depois
+        elif edicao == "willrestaurante":
+            from src.cardapio.ordem import ordenar_grupos
+            grupos = ordenar_grupos(grupos)
         return {
             "pedido": pedido_online.config_publica(db, cadastro),
             "loja": {"chave": cadastro.chave_loja, "nome": linha.nome or cadastro.nome},

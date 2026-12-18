@@ -3,6 +3,9 @@
 Não cria um tipo novo de venda. Cada pedido abre uma comanda livre, lança os itens pelo CaixaController
 e, quando é pago, fecha pelo mesmo caminho do caixa (turno, cupom, estoque e serviço). Pagar depois
 deixa a comanda aberta para o caixa acertar.
+
+Combo cadastrado no caixa entra como o produto do combo: preço fixo, baixa de cada componente e a
+comanda da cozinha lista o que vai dentro (batata, refrigerante, observação e adicional).
 """
 from __future__ import annotations
 
@@ -13,11 +16,12 @@ import sqlite3
 import threading
 from datetime import timedelta
 
+from src.cardapio.ordem import chave_categoria
 from src.controllers.caixa_controller import ABERTAS, CaixaController
 from src.controllers.opcoes_produto_controller import OpcoesProdutoController
 from src.controllers.pix_controller import PixController
 from src.core import formatacao as fmt
-from src.core.erros import ErroNegocio
+from src.core.erros import ErroEstoqueInsuficiente, ErroNegocio
 from src.fiscal import nfce
 from src.totem.comanda import texto_comanda
 from src.totem.impressao import colunas, enviar
@@ -55,34 +59,45 @@ class PedidosTotem:
         loja = dict(loja) if loja else {}
         nome = (loja.get("nome_fantasia") or loja.get("razao_social") or "Will Restaurante").strip()
         produtos = []
-        grupos = []
         opcoes = OpcoesProdutoController(self.banco)
         for linha in self.banco.todos(
-                """SELECT p.id, p.nome, p.preco_cent, p.texto_sugestao, p.aceita_decimal,
+                """SELECT p.id, p.nome, p.texto_sugestao, p.aceita_decimal,
                           g.nome AS grupo, CASE WHEN f.produto_id IS NULL THEN 0 ELSE 1 END AS tem_foto
                    FROM produtos p
                    JOIN subgrupos s ON s.id = p.subgrupo_id
                    JOIN grupos g ON g.id = s.grupo_id
                    LEFT JOIN produto_fotos f ON f.produto_id = p.id
                    WHERE p.ativo = 1 AND p.venda = 1 AND p.mostrar_no_cardapio = 1
-                   ORDER BY g.nome, s.nome, p.nome"""):
-            if linha["grupo"] not in grupos:
-                grupos.append(linha["grupo"])
+                   ORDER BY p.nome"""):
+            produto = self.caixa.produtos.por_id(linha["id"])
+            if produto is None:
+                continue
             try:
                 cadastro = opcoes.grupos(linha["id"])
             except ErroNegocio:
                 cadastro = []
+            componentes = self._componentes_combo(produto["id"])
             produtos.append({
-                "id": linha["id"], "nome": linha["nome"], "preco_cent": int(linha["preco_cent"]),
+                "id": linha["id"], "nome": linha["nome"],
+                "preco_cent": int(self.caixa.produtos.preco_vigente(produto)),
                 "descricao": " ".join((linha["texto_sugestao"] or "").split())[:240],
                 "grupo": linha["grupo"], "foto": bool(linha["tem_foto"]),
                 "decimal": bool(linha["aceita_decimal"]),
+                "servico": bool(produto["cobrar_servico"]),
+                "combo": bool(componentes),
+                "disponivel": self._combo_disponivel(produto["id"], componentes),
+                "componentes": [{"nome": c["nome"], "quantidade": c["quantidade"]} for c in componentes],
                 "opcoes": [{
                     "id": g["id"], "nome": g["nome"], "minimo": g["minimo"], "maximo": g["maximo"],
                     "escolhas": [{"id": o["id"], "nome": o["nome"], "preco_cent": int(o["preco_cent"])}
                                  for o in g["opcoes"]],
                 } for g in cadastro],
             })
+        produtos.sort(key=lambda p: (chave_categoria(p["grupo"]), p["nome"]))
+        grupos = []
+        for item in produtos:
+            if item["grupo"] not in grupos:
+                grupos.append(item["grupo"])
         servico = 0
         if self.banco.cfg_bool("cobra_servico_comanda", True):
             try:
@@ -131,6 +146,7 @@ class PedidosTotem:
             total = int(self.caixa.recalcular(venda_id)["total"])
             if total <= 0:
                 raise ErroNegocio("O pedido ficou sem valor. Confira os preços no cadastro.")
+            self._conferir_estoque(venda_id)
         except Exception:
             self._desfazer_se_aberta(venda_id)
             raise
@@ -189,6 +205,7 @@ class PedidosTotem:
         if not texto.startswith("REIMPRESSAO"):
             texto = "REIMPRESSAO\n" + texto
         resultado = enviar(self.banco, texto, pedido["venda_id"], enviador=self.enviador)
+        self._marcar_impresso(pedido["id"], resultado["impresso"])
         return {**self._publico(pedido), "impresso": resultado["impresso"], "aviso": resultado["aviso"]}
 
     def varrer_pix(self) -> None:
@@ -259,7 +276,8 @@ class PedidosTotem:
         with self.trava:
             atual = self._ler(pedido["id"])
             if atual is None or atual["situacao"] == "pago":
-                return {"impresso": True, "aviso": ""}
+                gravado = None if atual is None else atual.get("impresso")
+                return {"impresso": True if gravado is None else bool(gravado), "aviso": ""}
             if atual["situacao"] != "aguardando_pix":
                 raise ErroNegocio("Este pedido não está aguardando Pix.")
             cobranca = self._pix().obter(atual["cobranca_id"])
@@ -288,12 +306,15 @@ class PedidosTotem:
             self.banco.executar("UPDATE totem_pedidos SET ticket = ? WHERE id = ?", (texto, fresco["id"]))
         if not texto:
             return {"impresso": True, "aviso": ""}
-        return enviar(self.banco, texto, pedido["venda_id"], enviador=self.enviador)
+        resultado = enviar(self.banco, texto, pedido["venda_id"], enviador=self.enviador)
+        self._marcar_impresso(pedido["id"], resultado["impresso"])
+        return resultado
 
     def _imprimir_e_responder(self, pedido, comanda, total, pago: bool) -> dict:
         texto = self._montar_texto(pedido, reimpressao=False, pago=pago)
         self.banco.executar("UPDATE totem_pedidos SET ticket = ? WHERE id = ?", (texto, pedido["id"]))
         resultado = enviar(self.banco, texto, pedido["venda_id"], enviador=self.enviador)
+        self._marcar_impresso(pedido["id"], resultado["impresso"])
         return {
             "pedido_id": pedido["id"], "senha": pedido["senha"], "comanda": comanda,
             "situacao": "pago" if pago else "aberto", "valor_cent": total, "nome": pedido["nome"],
@@ -309,10 +330,53 @@ class PedidosTotem:
             mesa=pedido["mesa"], comanda=int(venda["posicao"] or 0), quando=pedido["criado_em"], pago=pago,
             itens=self._itens(pedido["venda_id"]), reimpressao=reimpressao)
 
+    def _componentes_combo(self, produto_id: int) -> list[dict]:
+        """Itens fixos do combo do caixa. Dose (fração de uma garrafa) e ficha só de insumo ficam de fora."""
+        produtos = self.caixa.produtos
+        comps = produtos.composicao(produto_id)
+        if not comps:
+            return []
+        if len(comps) == 1 and sum(c["quantidade"] for c in comps) < 2:
+            return []
+        insumos = []
+        for parte in comps:
+            insumo = produtos.por_id(parte["insumo_id"])
+            if insumo is None:
+                continue
+            insumos.append({"nome": insumo["nome"], "quantidade": parte["quantidade"], "venda": bool(insumo["venda"])})
+        if not insumos or not any(item["venda"] for item in insumos):
+            return []
+        return [{"nome": item["nome"], "quantidade": item["quantidade"]} for item in insumos]
+
+    def _combo_disponivel(self, produto_id: int, componentes: list[dict]) -> bool:
+        """Com a venda sem saldo desligada, o combo some do botão quando falta um componente para 1 unidade."""
+        if not componentes or self.banco.cfg_bool("permitir_venda_sem_estoque", True):
+            return True
+        for parte in self.caixa.produtos.composicao(produto_id):
+            insumo = self.caixa.produtos.por_id(parte["insumo_id"])
+            if insumo and insumo["controla_estoque"] and insumo["qt_atual"] < parte["quantidade"]:
+                return False
+        return True
+
+    def _conferir_estoque(self, venda_id: int) -> None:
+        """A mesma trava do fechamento, antes de cobrar ou mandar para a cozinha."""
+        if self.banco.cfg_bool("permitir_venda_sem_estoque", True):
+            return
+        faltas = self.caixa.estoque._faltas_estoque(self.caixa.estoque._consumos_venda(venda_id))
+        if faltas:
+            raise ErroEstoqueInsuficiente(faltas)
+
+    def _componentes_impressos(self, produto_id: int, quantidade) -> list[dict]:
+        return [{"nome": parte["nome"], "quantidade": fmt.arred_qtd(parte["quantidade"] * float(quantidade))}
+                for parte in self._componentes_combo(produto_id)]
+
+    def _marcar_impresso(self, pedido_id: int, impresso: bool) -> None:
+        self.banco.executar("UPDATE totem_pedidos SET impresso = ? WHERE id = ?", (1 if impresso else 0, pedido_id))
+
     def _itens(self, venda_id: int) -> list[dict]:
         saida = []
         for linha in self.banco.todos(
-                """SELECT i.quantidade, i.observacao, i.opcoes_json, pr.nome
+                """SELECT i.produto_id, i.quantidade, i.observacao, i.opcoes_json, pr.nome
                    FROM itens_venda i JOIN produtos_historico pr ON pr.id = i.produto_id
                    WHERE i.venda_id = ? AND i.cancelado = 0 ORDER BY i.id""", (venda_id,)):
             try:
@@ -322,6 +386,7 @@ class PedidosTotem:
             saida.append({
                 "quantidade": linha["quantidade"], "nome": linha["nome"],
                 "observacao": linha["observacao"] or "",
+                "componentes": self._componentes_impressos(linha["produto_id"], linha["quantidade"]),
                 "opcoes": [{"nome": o.get("nome") or "", "preco_cent": int(o.get("preco_cent") or 0)}
                            for o in opcoes if isinstance(o, dict)],
             })
@@ -475,6 +540,7 @@ class PedidosTotem:
             "nome": pedido["nome"], "mesa": pedido["mesa"], "situacao": pedido["situacao"],
             "origem": pedido["origem"], "criado_em": pedido["criado_em"],
             "venda_status": pedido.get("venda_status"), "cupom": pedido.get("cupom"),
+            "impresso": None if pedido.get("impresso") is None else bool(pedido.get("impresso")),
         }
         if incluir_total:
             saida["total_cent"] = int(pedido.get("total_cent") or 0)
