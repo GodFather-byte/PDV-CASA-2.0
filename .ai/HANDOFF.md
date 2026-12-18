@@ -1,22 +1,10 @@
-# Handoff: combos e ordem do cardápio no totem
+# Handoff: autoteste inclui a ordem do cardápio
 
-Pedido: os combos cadastrados no caixa entram no `/totem/` do Will Restaurante (autoatendimento e
-funcionário), a comanda da cozinha lista o que vai dentro, a tela diz se a impressora aceitou, e as
-categorias saem na ordem lanches → comida → bebidas → diversos. Versão do PDV: `1.14.64`.
+O PR #277 criou `src/cardapio/ordem.py` e o teste `test_lista_acompanha_os_arquivos_de_src` falhou: o módulo
+não estava em `autoteste.MODULOS`, então o autoteste do executável não o conferia. Só esse faltava. A lista
+agora acompanha os arquivos de `src/` (221 módulos). Versão continua `1.14.64`. O caixa não mudou.
 
-O que entrou:
-
-- Combo do caixa (preço fixo e composição) aparece no cardápio com nome, preço vigente, descrição,
-  foto, componentes, escolhas e observação. A venda continua no `CaixaController`: preço do combo,
-  serviço só no que cobra, baixa dos componentes no fechamento.
-- Comanda da cozinha (térmica USB) lista cada componente. Confirmação e pedidos do funcionário
-  mostram "Enviado para a cozinha" ou o alerta com reimpressão. Esquema 65: coluna `totem_pedidos.impresso`
-  (banco antigo ganha a coluna vazia).
-- Categorias do `/totem/` e do cardápio público quando a loja é Will Restaurante: lanches, combos,
-  o resto da comida, bebidas, Diversos e o que não casar por último. O nome cadastrado não muda.
-  Adega, WillPDV, hotel e variedades seguem como estavam.
-
-Testes: `tests.test_totem`, `tests.test_ordem_cardapio`, `tests.test_cardapio`, `tests.test_qt_restaurante`.
+Testes: `tests.test_autoteste` e `python -m src.app --autoteste`.
 
 ## Continua pendente com o dono
 
