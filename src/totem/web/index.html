@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#e85d04">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Restaurante">
+  <title>Will Restaurante</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icone-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="icone-192.png">
+  <link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+  <header class="topo">
+    <div>
+      <p class="marca">Will Restaurante</p>
+      <h1 id="loja">Cardápio</h1>
+    </div>
+    <div class="topo-acoes">
+      <button type="button" id="btn-pedidos" class="oculto" hidden>Pedidos</button>
+      <button type="button" id="btn-func">Funcionário</button>
+    </div>
+  </header>
+  <p id="faixa-func" class="faixa oculto" hidden></p>
+  <p id="instalar" class="instalar oculto" hidden></p>
+  <nav id="grupos" class="grupos" aria-label="Categorias"></nav>
+  <main id="grade" class="grade"></main>
+  <p id="vazio" class="vazio oculto" hidden>Nenhum produto no cardápio. Cadastre os itens no caixa e deixe-os visíveis no cardápio.</p>
+  <button type="button" id="barra" class="barra oculto" hidden>
+    <span id="barra-qtd">0 itens</span>
+    <strong id="barra-total">R$ 0,00</strong>
+  </button>
+
+  <dialog id="dlg-produto">
+    <form method="dialog" id="form-produto">
+      <header class="dlg-topo">
+        <h2 id="prod-nome"></h2>
+        <button type="button" class="fechar" data-fecha="dlg-produto" aria-label="Fechar">×</button>
+      </header>
+      <img id="prod-foto" alt="" hidden>
+      <p id="prod-desc" class="suave"></p>
+      <p id="prod-preco" class="preco"></p>
+      <div id="prod-opcoes"></div>
+      <label class="campo">Observação
+        <input id="prod-obs" maxlength="80" placeholder="Sem cebola, ponto da carne…" autocomplete="off">
+      </label>
+      <div id="prod-atalhos" class="atalhos"></div>
+      <div class="qtd">
+        <button type="button" id="prod-menos" aria-label="Diminuir">−</button>
+        <output id="prod-qtd">1</output>
+        <button type="button" id="prod-mais" aria-label="Aumentar">+</button>
+      </div>
+      <button type="submit" id="prod-por" class="primario">Adicionar</button>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-carrinho">
+    <form method="dialog">
+      <header class="dlg-topo">
+        <h2>Seu pedido</h2>
+        <button type="button" class="fechar" data-fecha="dlg-carrinho" aria-label="Fechar">×</button>
+      </header>
+      <div id="linhas"></div>
+      <p id="taxa" class="suave oculto" hidden></p>
+      <p class="total-linha"><span>Total</span> <strong id="cart-total"></strong></p>
+      <button type="button" id="btn-pagar" class="primario">Continuar</button>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-checkout">
+    <form id="form-checkout">
+      <header class="dlg-topo">
+        <h2>Identificação</h2>
+        <button type="button" class="fechar" data-fecha="dlg-checkout" aria-label="Fechar">×</button>
+      </header>
+      <label class="campo">Seu nome
+        <input id="nome" maxlength="40" required autocomplete="name" placeholder="Como chamamos você">
+      </label>
+      <label class="campo">Mesa <span class="suave">(se tiver)</span>
+        <input id="mesa" maxlength="12" inputmode="text" autocomplete="off" placeholder="Número da mesa">
+      </label>
+      <div id="formas" class="formas"></div>
+      <p id="erro-pedido" class="erro" role="alert"></p>
+      <button type="submit" id="btn-enviar" class="primario">Confirmar pedido</button>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-pix">
+    <form method="dialog">
+      <header class="dlg-topo">
+        <h2>Pague com Pix</h2>
+        <button type="button" class="fechar" id="pix-cancelar" aria-label="Cancelar">×</button>
+      </header>
+      <p id="pix-valor" class="preco"></p>
+      <img id="pix-qr" alt="QR Code do Pix" hidden>
+      <p class="suave">Aponte a câmera do banco. Assim que o pagamento cair, o pedido segue para a cozinha.</p>
+      <label class="campo">Pix copia e cola
+        <textarea id="pix-cola" readonly rows="3"></textarea>
+      </label>
+      <button type="button" id="pix-copiar" class="secundario">Copiar código</button>
+      <p id="pix-estado" class="suave">Aguardando o pagamento…</p>
+      <button type="button" id="pix-desistir" class="secundario">Cancelar e voltar</button>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-senha">
+    <form method="dialog">
+      <p id="senha-selo" class="selo"></p>
+      <p class="suave" id="senha-origem"></p>
+      <p class="numero" id="senha-numero"></p>
+      <p id="senha-detalhe"></p>
+      <p id="senha-aviso" class="erro"></p>
+      <p class="suave" id="senha-conta"></p>
+      <button type="button" id="senha-proximo" class="primario">Próximo cliente</button>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-login">
+    <form id="form-login">
+      <header class="dlg-topo">
+        <h2>Modo funcionário</h2>
+        <button type="button" class="fechar" data-fecha="dlg-login" aria-label="Fechar">×</button>
+      </header>
+      <p class="suave">Use o mesmo operador e a mesma senha do caixa. O cliente não entra aqui.</p>
+      <label class="campo">Operador
+        <input id="login-nome" maxlength="40" autocomplete="username" required>
+      </label>
+      <label class="campo">Senha
+        <input id="login-senha" maxlength="40" type="password" autocomplete="current-password" required>
+      </label>
+      <p id="erro-login" class="erro" role="alert"></p>
+      <button type="submit" class="primario">Entrar</button>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-pedidos">
+    <form method="dialog">
+      <header class="dlg-topo">
+        <h2>Pedidos recentes</h2>
+        <button type="button" class="fechar" data-fecha="dlg-pedidos" aria-label="Fechar">×</button>
+      </header>
+      <div id="lista-pedidos"></div>
+    </form>
+  </dialog>
+  <script src="app.js"></script>
+</body>
+</html>

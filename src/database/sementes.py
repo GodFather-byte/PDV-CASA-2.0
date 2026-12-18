@@ -149,6 +149,8 @@ CONFIG_PADRAO = {
     # Cardápio digital no celular (QR da mesa): desligado até o dono publicar o catálogo na nuvem.
     "cozinha_web_ativo": "N", "cozinha_web_porta": "8766",
     "cozinha_web_pin_hash": "", "cozinha_web_operador_id": "",
+    # Autoatendimento na rede do caixa (só Will Restaurante liga). A impressora vazia usa a do cupom.
+    "totem_ativo": "N", "totem_porta": "8767", "totem_operador_id": "", "totem_impressora": "",
     "cardapio_digital": "N", "pedido_online": "N", "pedido_online_whatsapp": "", "pedido_online_minimo": "0",
     "pedido_online_retirada": "S", "pedido_online_pix": "N",
     # Central do fornecedor (src/sync/ponte.py): desligada até o fornecedor provisionar este caixa. O ID do caixa nasce

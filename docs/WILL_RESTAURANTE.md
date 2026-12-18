@@ -85,6 +85,28 @@ A API limita cada resposta aos primeiros 300 itens, informa o total e permite fi
 Testes: tests.test_cozinha_web; o workflow inclui o JS e os arquivos no executável Windows.
 Ainda é necessário homologar no tablet/TV e na rede real, incluindo firewall e suspensão do caixa.
 
+## Autoatendimento e funcionário (totem)
+
+No caixa principal: menu **Autoatendimento**. Ligue, escolha o operador que identifica os pedidos
+do totem e, se a cozinha tiver a própria térmica USB, o nome dela no Windows. Sem esse nome, a
+comanda sai na impressora do cupom. **Testar impressão da cozinha** manda um papel de exemplo.
+
+O endereço (e o QR) aparecem na mesma tela, no Wi-Fi da loja, em geral
+`http://IP-DO-CAIXA:8767/totem/`. No tablet, iPhone ou Android: abra o endereço e use
+Adicionar à Tela de Início. O caixa principal precisa ficar aberto. Não encaminhe esta porta
+para a internet.
+
+O cliente monta o pedido (categorias, adicionais e observação), informa o nome e a mesa e escolhe
+**Pix na tela** (o mesmo Pix integrado de Configurações > Integrações; o QR só aparece com o
+Access Token da loja) ou **pagar depois**. Pago, a comanda fecha no caixa e a cozinha imprime
+**PAGO**. Pagar depois deixa a comanda aberta para o caixa acertar e imprime **PAGAR DEPOIS**.
+
+O botão Funcionário pede o operador e a senha do caixa. Dali dá para registrar o pagamento na hora
+ou deixar a comanda aberta, e reimprimir um pedido recente. Sem essa senha o cliente não abre
+a lista nem marca pago no balcão.
+
+Testes: `tests.test_totem` e `tests.test_qt_restaurante`.
+
 ## Etapa 4 — Pix adiado
 
 Por orientação posterior do dono, esta entrega não acrescenta Pix online, QR de pagamento nem

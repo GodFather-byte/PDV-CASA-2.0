@@ -1,27 +1,24 @@
-# Handoff de 17/12/2026: celular no painel e na retaguarda
+# Handoff: autoatendimento e funcionário no Will Restaurante
 
-Pedido: o botão verde do copiloto tapava opções e campos no celular (painel do dono e
-retaguarda). As duas páginas precisavam caber no Android e no iPhone sem esconder nada
-e sem quebrar o computador. Só o front da nuvem. Sem versão do PDV e sem instalador.
+Pedido: totem (PWA) e modo funcionário no Wi-Fi do caixa, Pix na tela ou pagar depois, comanda
+da cozinha na térmica USB, sem mexer no fechamento nem nas outras edições.
 
 O que entrou:
 
-- O copiloto do painel e da retaguarda virou um ícone de 44px (40px no painel estreito)
-  no cabeçalho. Não flutua mais sobre card, preço, filtro nem a barra de baixo. A conversa,
-  quando aberta, ocupa a tela do celular e respeita notch, barra do Safari e teclado.
-  Na central (sem âncora) o botão continua no canto.
-- Cabeçalho da retaguarda em uma linha no celular: Atualizar e Voltar ao painel viram
-  ícone; a hora do caixa fica numa linha fina embaixo.
-- Campos com fonte de 16px (o iPhone não dá zoom ao focar). Safe area, 100dvh, diálogo
-  em tela cheia no celular, tabelas rolando dentro do quadro, barra do painel rolando
-  de lado sem esticar a página.
+- Página instalável em `http://IP-DO-CAIXA:8767/totem/` (menu Autoatendimento: liga, operador,
+  impressora USB da cozinha ou a do cupom, teste de impressão, endereço e QR). Só no Will
+  Restaurante. O cliente não abre o modo funcionário sem a senha do operador.
+- Pedido vira comanda normal. Pix confirmado fecha a venda (serviço incluso) e imprime **PAGO**.
+  Pagar depois deixa a comanda aberta para o caixa e imprime **PAGAR DEPOIS**.
+- Esquema 64: tabela `totem_pedidos`. Pix continua o de Configurações > Integrações.
 
-Teste: `tests/test_copiloto.py` (`test_copiloto_fica_no_cabecalho_sem_cobrir_o_celular`).
+Testes: `tests.test_totem`, `tests.test_qt_restaurante`.
 
 ## Continua pendente com o dono
 
+- Homologar no tablet/iPhone, na rede da loja e na impressora USB de verdade.
 - Tela da cozinha na nuvem (página instalável, com som), no lugar da impressora; o caixa precisa avisar na hora.
-- QR único (sem mesa; cliente informa o nome) e pedido pago indo direto para a cozinha.
+- QR único (sem mesa; cliente informa o nome) e pedido pago indo direto para a cozinha — o totem local cobre o salão; o QR da nuvem segue pendente.
 - Combos: falta preço, batata e refrigerantes.
 - Jukebox: PR 18 em rascunho, esperando o teste dele na adega.
 - Desta leva da planilha, ficou para depois: juntar duplicados sozinho, planilha de foto e de campos fiscais, e um
