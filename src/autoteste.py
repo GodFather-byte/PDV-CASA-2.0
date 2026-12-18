@@ -30,6 +30,7 @@ MODULOS = [
     "src.core.opcoes_produto", "src.controllers.opcoes_produto_controller", "src.ui_qt.opcoes_produto",
     "src.ui_qt.ficha_produto",
     'src.cardapio.folha',
+    'src.cardapio.ordem',
     'src.cardapio.preco',
     'src.controllers.caixa_divisao',
     'src.controllers.caixa_totais',
