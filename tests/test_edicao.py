@@ -227,6 +227,7 @@ if BaseQt is not None:
             janela.show()
             janela.filtrar_modulos("")
             self.assertFalse(janela.botoes["cozinha"].isVisible())
+            self.assertFalse(janela.botoes["totem"].isVisible())
             self.assertTrue(janela.botoes["caixa"].isVisible())
             self.assertFalse(janela.faixa_noite.isVisible())                 # sem mesas: sem a "noite ao vivo"
 
@@ -267,7 +268,9 @@ if BaseQt is not None:
             self.assertTrue(janela.logo_edicao.pixmap().isNull())
             self.assertEqual(login.windowTitle(), "WillPDV • Entrada Qt")
             janela.show()
+            janela.filtrar_modulos("")
             self.assertTrue(janela.botoes["cozinha"].isVisible())
+            self.assertFalse(janela.botoes["totem"].isVisible())
 
         def test_configuracoes_da_adega_sem_garotas_e_com_a_opcao_de_mesas(self):
             self.admin()

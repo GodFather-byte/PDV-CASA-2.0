@@ -5,7 +5,7 @@ datas em texto ISO local. Booleanos sao INTEGER 0/1.
 """
 
 
-VERSAO_ESQUEMA = 63
+VERSAO_ESQUEMA = 64
 
 PAGAMENTOS_ITENS_DDL = [
     """CREATE TABLE IF NOT EXISTS pagamentos_itens (
@@ -346,6 +346,25 @@ TABELAS = [
         aprovada_em TEXT
     )""",
     "CREATE INDEX IF NOT EXISTS ix_pix_venda ON pix_cobrancas(venda_id)",
+    # Autoatendimento (v64): cada pedido do totem ou do atendente vira uma comanda normal. `segredo` só o
+    # aparelho que criou o Pix conhece (não vai para o papel nem para a lista do funcionário). `ticket` é o
+    # texto que saiu na cozinha, para reimprimir igual.
+    """CREATE TABLE IF NOT EXISTS totem_pedidos (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        senha INTEGER NOT NULL,
+        venda_id INTEGER NOT NULL REFERENCES vendas(id),
+        origem TEXT NOT NULL CHECK (origem IN ('autoatendimento','atendente')),
+        nome TEXT NOT NULL DEFAULT '',
+        mesa TEXT NOT NULL DEFAULT '',
+        situacao TEXT NOT NULL CHECK (situacao IN ('aguardando_pix','aberto','pago','cancelado')),
+        cobranca_id INTEGER REFERENCES pix_cobrancas(id),
+        segredo TEXT NOT NULL,
+        ticket TEXT NOT NULL DEFAULT '',
+        criado_em TEXT NOT NULL,
+        operador_id INTEGER
+    )""",
+    "CREATE INDEX IF NOT EXISTS ix_totem_pedidos_venda ON totem_pedidos(venda_id)",
+    "CREATE INDEX IF NOT EXISTS ix_totem_pedidos_criado ON totem_pedidos(criado_em, id)",
     # Comandos da retaguarda na nuvem já aplicados neste caixa (src/controllers/retaguarda_controller.py). `id` é o do
     # comando na nuvem: garante que cada um é aplicado uma vez. `aviso_ok = 0` é resultado que a nuvem ainda não confirmou.
     """CREATE TABLE IF NOT EXISTS retaguarda_comandos (
@@ -1323,6 +1342,8 @@ AUDITORIA = [
 # comando SQL ou ("coluna", tabela, nome, definição), que só adiciona a coluna se ela ainda não existir.
 # ("copiar_colunas", origem, destino) copia pelos nomes reais, preservando os defaults de campos novos.
 MIGRACOES = {
+    # v64: pedidos do totem e do atendente. A tabela nasce em TABELAS (CREATE IF NOT EXISTS); banco antigo só avança a versão.
+    64: [],
     # v61: venda lançada depois, de um caderno anterior ao sistema (origem = 'caderno'): sem turno, sem cupom, sem baixa
     # de estoque e sem NFC-e; entra nos relatórios pelo dia em que aconteceu.
     # v63: protocolo de autorização da NFC-e, que sai impresso no cupom fiscal.

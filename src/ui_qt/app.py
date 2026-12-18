@@ -24,6 +24,7 @@ from src.database import rede
 from src.database.conexao import BancoDados, caminho_padrao
 from src.porteiro.servico import ServicoPorteiro, descrever as descrever_porteiro
 from src.cozinha.servico import ServicoCozinha
+from src.totem.servico import ServicoTotem
 from src.atualizacao.servico import ServicoAtualizacao
 from src.fiscal.servico import ServicoFiscal
 from src.hardware.hotspot_windows import ServicoHotspot
@@ -254,7 +255,7 @@ class JanelaPrincipal(QMainWindow):
             self.menu_grupos.addItem(pagina, nome)
         categorias = {
             "Tutoriais": {"tutoriais"} | {f"tutorial_{c}" for c in ROTEIROS},
-            "Operação": {"inicio", "caixa", "hotel", "porteiro", "quartos", "cozinha", "alertas"},
+            "Operação": {"inicio", "caixa", "hotel", "porteiro", "quartos", "cozinha", "totem", "alertas"},
             "Produtos e estoque": {"produtos", "estoque", "contagem", "retornaveis", "promocoes", "importar_produtos", "composicao"},
             "Gestão": {"relatorio_vendas", "relatorios", "contas", "devolucoes", "notas_fiscais", "whatsapp", "auditoria"},
             "Cadastros": {"operadores", "mais_cadastros"},
@@ -280,6 +281,7 @@ class JanelaPrincipal(QMainWindow):
             ("promocoes", "Promoções e faixas", self.abrir_promocoes),
             ("alertas", "Alertas da operação", self.abrir_alertas),
             ("cozinha", "Cozinha / Bar", self.abrir_cozinha),
+            ("totem", "Autoatendimento", self.abrir_totem),
             ("quartos", "Quartos (tempo)", self.abrir_quartos),
             ("relatorio_vendas", "Vendas • relatório", self.abrir_relatorio_vendas),
             ("relatorios", "Mais relatórios", self.abrir_relatorios),
@@ -311,6 +313,8 @@ class JanelaPrincipal(QMainWindow):
             botao.clicked.connect(acao)
             self.botoes[chave] = botao
             if chave in self.edicao.menu_oculto:          # não existe nesta edição: nem aparece
+                continue
+            if chave == "totem" and self.edicao.chave != "willrestaurante":
                 continue
             categoria = next((nome for nome, chaves in categorias.items() if chave in chaves), "Manutenção")
             grupos[categoria].addWidget(botao)
@@ -768,6 +772,8 @@ class JanelaPrincipal(QMainWindow):
             visivel = chave not in self.edicao.menu_oculto and (not busca or busca in normalizar(rotulo))
             if chave == "porteiro" and not usa_mesas:
                 visivel = False
+            if chave == "totem" and self.edicao.chave != "willrestaurante":
+                visivel = False
             if self.edicao.menu_se_ligado.get(chave) in desligados:
                 visivel = False                     # nesta edição o botão só existe com o módulo ligado
             if chave.startswith("tutorial_") and ROTEIROS[chave[len("tutorial_"):]].modulo in desligados:
@@ -865,6 +871,10 @@ class JanelaPrincipal(QMainWindow):
         from src.ui_qt.cozinha import JanelaCozinha
         return self._abrir_painel_operacional(
             "cozinha", lambda: JanelaCozinha(self.ctx, self))
+
+    def abrir_totem(self):
+        from src.ui_qt.totem import DialogoTotem
+        DialogoTotem(self.ctx, self).exec()
 
     def abrir_quartos(self):
         from src.ui_qt.quartos import JanelaQuartos
@@ -1352,6 +1362,7 @@ class App:
                 classes = ((ServicoFilaImpressao, "Impressão"),
                            (ServicoPonte, "Ponte de licenças"), (ServicoPorteiro, "Porteiro"),
                            (ServicoCozinha, "Cozinha web"),
+                           (ServicoTotem, "Autoatendimento"),
                            (ServicoAtualizacao, "Atualização do programa"),
                            (ServicoFiscal, "NFC-e (cupom fiscal)"),
                            (ServicoSincronizacao, "Sincronização da nuvem"),

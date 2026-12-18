@@ -7,6 +7,7 @@ from src.core import edicao
 from src.controllers.opcoes_produto_controller import OpcoesProdutoController
 from src.ui_qt.opcoes_produto import DialogoCadastroOpcoes, DialogoEscolherOpcoes
 from src.ui_qt.cozinha_web import DialogoCozinhaWeb
+from src.ui_qt.totem import DialogoTotem
 from tests.test_qt_app import BaseQt
 
 
@@ -57,6 +58,18 @@ class TesteTelasRestaurante(BaseQt):
         self.assertIn("/cozinha/", dialogo.endereco.text())
         self.assertEqual(dialogo.pin.text(), "")
 
+    def test_autoatendimento_grava_impressora_e_mostra_o_endereco(self):
+        dialogo = self.janela(DialogoTotem(self.ctx))
+        dialogo.ativo.setChecked(True)
+        dialogo.impressora.addItem("Cozinha USB", "Cozinha USB")
+        dialogo.impressora.setCurrentIndex(dialogo.impressora.findData("Cozinha USB"))
+        dialogo.salvar()
+        self.assertTrue(self.banco.cfg_bool("totem_ativo"))
+        self.assertEqual(self.banco.cfg("totem_impressora"), "Cozinha USB")
+        self.assertNotEqual(self.banco.cfg("totem_impressora"), "")
+        self.assertIn("/totem/", dialogo.endereco.text())
+        self.assertNotIn("TESTE-LOCAL", dialogo.pix.text())
+
     def test_menu_restaurante_nao_mostra_porteiro(self):
         from src.ui_qt.app import JanelaPrincipal
         app = self.app()
@@ -67,3 +80,4 @@ class TesteTelasRestaurante(BaseQt):
         self.assertTrue(janela.linha_porteiro.isHidden())
         self.assertTrue(janela.botoes["porteiro"].isHidden())
         self.assertFalse(janela.botoes["cozinha"].isHidden())
+        self.assertFalse(janela.botoes["totem"].isHidden())
