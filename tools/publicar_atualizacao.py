@@ -41,6 +41,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--notas", required=True)
     parser.add_argument("--url", default="")
     parser.add_argument("--obrigatoria", action="store_true")
+    parser.add_argument("--liberar", action="store_true",
+                        help="Liberar já para todas as lojas na nuvem, mesmo com loja piloto cadastrada")
     parser.add_argument("--minima", default="")
     parser.add_argument("--saida", help="Salvar também o manifesto JSON assinado para a central")
     parser.add_argument("--zip", help="Pacote rápido: a pasta do programa em .zip (troca em segundos)")
@@ -111,8 +113,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.saida:
         from pathlib import Path
         Path(args.saida).write_text(json.dumps(pacote, ensure_ascii=False, indent=2), encoding="utf-8")
+    envio = {**pacote, "liberar": 1} if args.liberar else pacote
     pedido = urllib.request.Request(
-        destino + "/v1/admin/atualizacao", data=json.dumps(pacote).encode("utf-8"),
+        destino + "/v1/admin/atualizacao", data=json.dumps(envio).encode("utf-8"),
         headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"}, method="POST")
     with urllib.request.urlopen(pedido, timeout=30) as resposta:
         print(resposta.read().decode("utf-8"))

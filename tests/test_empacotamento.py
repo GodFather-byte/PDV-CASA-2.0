@@ -34,11 +34,12 @@ class TesteDadosDoExecutavel(unittest.TestCase):
 
 
 class TesteWorkflowDeBuild(unittest.TestCase):
-    """O GitHub Actions que gera o instalador para baixar: não dá para rodá-lo aqui, então ao menos garante o que ele promete."""
+    """O GitHub Actions que gera os instaladores das cinco edições num único fluxo enxuto."""
     texto = (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "build-windows.yml").read_text(encoding="utf-8")
 
     def test_gera_programa_e_instalador_e_guarda_para_baixar(self):
-        for trecho in ("windows-latest", "python build_pdv.py", "upload-artifact", "WillPDV-Setup-*.exe", "choco install innosetup"):
+        for trecho in ("windows-latest", "python build_pdv.py --edicao ${{ matrix.edicao }}", "upload-artifact",
+                       "${{ matrix.exe }}-Setup-*.exe", "choco install innosetup"):
             self.assertIn(trecho, self.texto)
 
     def test_confere_o_programa_empacotado_e_o_instalado_antes_de_entregar(self):
@@ -48,36 +49,43 @@ class TesteWorkflowDeBuild(unittest.TestCase):
 
     def test_so_a_publicacao_na_release_escreve_no_repositorio(self):
         self.assertIn("permissions:\n  contents: read", self.texto)
-        self.assertEqual(self.texto.count("contents: write"), 4)             # Releases manuais e publicação do pacote assinado
-        antes_da_publicacao = self.texto[:self.texto.index("  publicar:")]      # build e licenciador só leem o repositório
+        self.assertEqual(self.texto.count("contents: write"), 1)              # um único job de publicação escreve
+        antes_da_publicacao = self.texto[:self.texto.index("  publicar:")]    # build e licenciador só leem o repositório
         self.assertNotIn("contents: write", antes_da_publicacao)
 
-    def test_ultima_versao_vai_para_a_aba_releases_so_a_partir_da_main(self):
-        trecho = self.texto[self.texto.index("  ultima_versao:"):]
-        self.assertIn("if: github.ref == 'refs/heads/main'", trecho)
-        for esperado in ("ultima-versao", "WillPDV-Instalador.exe", "WillPDV-Portatil.zip", "--prerelease", "--cleanup-tag"):
-            self.assertIn(esperado, trecho)
+    def test_todas_as_cinco_edicoes_entram_na_matriz_e_nas_releases_fixas(self):
+        trecho = self.texto[self.texto.index("  publicar:"):]
+        self.assertIn("github.ref == 'refs/heads/main'", trecho)
+        self.assertIn("needs: build", trecho)
         self.assertNotIn("WillLicencas", trecho)                     # a Release é pública: o programa do fornecedor fica de fora
-        self.assertIn("needs: build", trecho)                        # só publica o que passou nos autotestes
+        for esperado in ("--prerelease", "--cleanup-tag", "tools.publicar_atualizacao", "--liberar"):
+            self.assertIn(esperado, trecho)
+        for edicao, exe, tag in (
+            ("willpdv", "WillPDV", "ultima-versao"),
+            ("willadega", "WillAdega", "ultima-versao-adega"),
+            ("willrestaurante", "WillRestaurante", "ultima-versao-restaurante"),
+            ("willvariedades", "WillVariedades", "ultima-versao-variedades"),
+            ("willhotel", "WillHotel", "ultima-versao-hotel"),
+        ):
+            self.assertIn(f"- edicao: {edicao}", self.texto)
+            self.assertIn(f"exe: {exe}", self.texto)
+            self.assertIn(f"{edicao}:{exe}:", trecho)
+            self.assertIn(f":{tag}", trecho)
 
-
-    def test_programa_de_licencas_tem_job_proprio_e_nao_vai_para_a_aba_releases(self):
-        for trecho in ("python build_licenciador.py", "WillLicencas-Instalador-", "WillLicencas-Setup-*.exe", "docs/LICENCIADOR.md"):
-            self.assertIn(trecho, self.texto)
-        release = self.texto[self.texto.index("  publicar:"):]
-        self.assertNotIn("WillLicencas", release)                    # é ferramenta do fornecedor: nada de link público no Releases
+    def test_programa_de_licencas_so_roda_sob_demanda_e_nao_vai_para_releases(self):
+        job_lic = self.texto[self.texto.index("  licenciador:"):self.texto.index("  publicar:")]
+        self.assertIn("inputs.gerar_licenciador == true", job_lic)
+        for trecho in ("python build_licenciador.py", "WillLicencas-Instalador-", "WillLicencas-Setup-*.exe"):
+            self.assertIn(trecho, job_lic)
+        self.assertNotIn("contents: write", job_lic)
         self.assertGreaterEqual(self.texto.count("--autoteste"), 4)   # PDV: no .exe e no instalado; licenças: no .exe e no instalado
 
-
-    def test_adega_tem_job_proprio_com_os_mesmos_autotestes_e_release_propria(self):
-        job = self.texto[self.texto.index("  adega:"):self.texto.index("  publicar:")]
-        for trecho in ("python build_pdv.py --edicao willadega", "WillAdega-Setup-*.exe", "edicao.txt", "--autoteste",
-                       "--autoteste-qt", "/VERYSILENT", "--sync", "WillAdega-Instalador-", "WillAdega-Portatil-"):
+    def test_matriz_valida_tarefa_do_sistema_qt_consulta_e_atualizacao_aberta(self):
+        job = self.texto[:self.texto.index("  licenciador:")]
+        for trecho in ("edicao.txt", "--autoteste", "--autoteste-qt", "/VERYSILENT", "--aplicar-atualizacao",
+                       "homologar_consulta_atualizacao", "--sync", "Portatil.zip"):
             self.assertIn(trecho, job)
         self.assertNotIn("contents: write", job)
-        release = self.texto[self.texto.index("  ultima_versao_adega:"):]
-        for trecho in ("needs: adega", "if: github.ref == 'refs/heads/main'", "ultima-versao-adega", "WillAdega-Instalador.exe"):
-            self.assertIn(trecho, release)
 
 
 class TesteInstaladores(unittest.TestCase):

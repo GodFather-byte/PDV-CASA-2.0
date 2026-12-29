@@ -52,6 +52,15 @@ class TestePublicacao(unittest.TestCase):
             self.assertEqual(dados['edicao'], 'willrestaurante')
             self.assertEqual(json.loads(self.saida.read_text(encoding="utf-8")), dados)
 
+    def test_liberar_manda_sinal_para_nuvem_sem_sujar_manifesto_salvo(self):
+        with patch.object(publicar.urllib.request, 'urlopen', side_effect=[io.BytesIO(b'instalador'), io.BytesIO(b'{}')]) as abrir:
+            self.assertEqual(publicar.main(self.args + ['--liberar']), 0)
+            enviado = json.loads(abrir.call_args.args[0].data)
+            salvo = json.loads(self.saida.read_text(encoding="utf-8"))
+            self.assertEqual(enviado.get('liberar'), 1)
+            self.assertNotIn('liberar', salvo)
+            self.assertTrue(conferir(salvo, PUBLICA))
+
     def test_minima_nao_invalida_assinatura_da_resposta(self):
         from backend.atualizacao_remota import resposta_publica
         from types import SimpleNamespace

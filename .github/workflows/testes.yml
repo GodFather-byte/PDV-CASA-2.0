@@ -20,6 +20,9 @@ on:
 permissions:
   contents: read
 
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+
 # Economia de minutos (repositório privado): um push novo no mesmo PR cancela a rodada anterior, que ia ser jogada fora.
 concurrency:
   group: testes-${{ github.event.pull_request.number || github.ref }}

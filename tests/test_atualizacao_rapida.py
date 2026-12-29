@@ -360,6 +360,21 @@ class TesteLiberacaoNaNuvem(unittest.TestCase):
         recolhida = self.http.get("/v1/atualizacao/ultima", params={"edicao": "willpdv", "versao": "1.14.64"}).json()
         self.assertTrue(recolhida["voltar"])
 
+    def test_publicar_com_liberar_sai_para_todas_mesmo_com_piloto(self):
+        with nuvem.SessionLocal() as db:
+            self.ar.definir_piloto(db, "CASA-VERDE")
+        r = self.http.post(
+            "/v1/admin/atualizacao",
+            json={**pacote(edicao="willrestaurante", versao="2.2.0"), "liberar": 1},
+            headers={"Authorization": "Bearer token-de-teste"},
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["situacao"], "liberada")
+        consulta = self.http.get("/v1/atualizacao/ultima",
+                                 params={"edicao": "willrestaurante", "versao": "2.1.0"}).json()
+        self.assertTrue(consulta["disponivel"])
+        self.assertEqual(consulta["pacote"]["versao"], "2.2.0")
+
     def test_liberar_e_recolher_a_versao_piloto(self):
         with nuvem.SessionLocal() as db:
             self.ar.publicar(db, pacote(versao="2.0.0"))

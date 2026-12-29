@@ -131,10 +131,15 @@ def publicar(db: Session, pacote: dict) -> PacoteAtualizacao:
     for campo, valor in limpo.items():
         setattr(linha, campo, valor)
     linha.publicada_em = _agora()
-    if db.query(LiberacaoAtualizacao).filter_by(edicao=limpo["edicao"], versao=limpo["versao"]).first() is None:
-        # Com lojas piloto cadastradas, a versão nova vai primeiro só para elas; sem piloto, para todas (como antes).
-        db.add(LiberacaoAtualizacao(edicao=limpo["edicao"], versao=limpo["versao"],
-                                    situacao="piloto" if lojas_piloto(db) else "liberada", atualizado_em=_agora()))
+    liberacao = db.query(LiberacaoAtualizacao).filter_by(edicao=limpo["edicao"], versao=limpo["versao"]).first()
+    if liberacao is None:
+        # Com lojas piloto cadastradas, a versão nova vai primeiro só para elas; sem piloto (ou com liberar=1), para todas.
+        situacao = "liberada" if pacote.get("liberar") or not lojas_piloto(db) else "piloto"
+        db.add(LiberacaoAtualizacao(edicao=limpo["edicao"], versao=limpo["versao"], situacao=situacao,
+                                    atualizado_em=_agora()))
+    elif pacote.get("liberar") and liberacao.situacao != "liberada":
+        liberacao.situacao = "liberada"
+        liberacao.atualizado_em = _agora()
     db.commit()
     limpar_cache()
     return linha
@@ -361,7 +366,9 @@ def instalar_no_app(app: FastAPI, autenticar) -> None:
             raise HTTPException(status_code=422, detail=str(erro)) from None
         if linha.versao == VERSAO_ENTREGA_11464:
             liberar_entrega_11464(db)
-        return {"edicao": linha.edicao, "canal": linha.canal, "versao": linha.versao}
+        liberacao = db.query(LiberacaoAtualizacao).filter_by(edicao=linha.edicao, versao=linha.versao).first()
+        return {"edicao": linha.edicao, "canal": linha.canal, "versao": linha.versao,
+                "situacao": liberacao.situacao if liberacao else "liberada"}
 
     @app.get("/v1/atualizacao/arquivo")
     def arquivo(edicao: str = Query(...), canal: str = Query("estavel"), versao: str = Query(...),

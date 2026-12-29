@@ -1,17 +1,21 @@
-# Handoff: versão 1.14.64 publicada e liberada para todas as lojas
+# Handoff: versão 1.14.64 liberada para todas as lojas e CI de instaladores enxugado
 
-Os instaladores e pacotes rápidos (`.zip`) assinados da versão `1.14.64` (commit `d8e1e33`, com
-`src.cardapio.ordem` no autoteste) foram gerados e publicados para as cinco edições: **WillPDV**,
-**Will Adega**, **Will Restaurante**, **Will Variedades** e **Will Hotel**.
+A versão `1.14.64` foi gerada, publicada com pacote rápido (`.zip`) e liberada na nuvem para todas as
+lojas nas cinco edições (`WillPDV`, `Will Adega`, `Will Restaurante`, `Will Variedades` e `Will Hotel`).
 
-Como a nuvem tem loja piloto cadastrada (`CASA-VERDE`), a publicação deixava cada pacote novo só no
-piloto (e os restaurantes comuns ainda viam a `1.14.61`). `backend/atualizacao_remota.py` agora traz
-`liberar_entrega_11464`, com marca por edição, liberando a `1.14.64` das cinco edições para todas as
-lojas na subida da nuvem (e ao publicar a `1.14.64` pela rota de administração), sem religar caso o
-fornecedor recolha alguma edição depois. Também entraram `apps/windows-central/bin/` e `obj/` no
-`.gitignore`.
+Os cinco arquivos de geração e publicação de instaladores (`build-windows.yml`, `will-restaurante.yml`,
+`will-variedades.yml`, `will-hotel.yml` e `publicar-pacote.yml`, 1.354 linhas) foram unificados num
+único `.github/workflows/build-windows.yml` (~335 linhas):
 
-Testes: `tests.test_atualizacao_rapida` e `python -m tools.verificar`.
+- Um só botão em Actions com seletor `edicao` (`todas` ou uma edição individual), `liberar_todas`
+  (`--liberar` em `tools/publicar_atualizacao.py` e `"liberar": 1` em `POST /v1/admin/atualizacao`) e
+  `gerar_licenciador` (`false` por padrão, evitando subir máquina Windows à toa).
+- Todas as cinco edições passam pela mesma homologação no Windows (`--autoteste`, `--autoteste-qt`,
+  tarefa agendada do SISTEMA acionada por usuário comum, consulta automática e atualização com `--sync`
+  aberto), um único job Linux publica as Releases e apaga os rascunhos com `if: always()`.
+
+Testes: `python -m tools.verificar`, `tests.test_ci_protecao`, `tests.test_empacotamento`,
+`tests.test_apps_desktop`, `tests.test_nuitka_build`, `tests.test_modernizacao_integracao`.
 
 ## Continua pendente com o dono
 

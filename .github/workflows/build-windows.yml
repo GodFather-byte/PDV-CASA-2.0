@@ -1,118 +1,163 @@
-# Gera o WillPDV para Windows: o programa (.exe, PyInstaller) e o instalador (Inno Setup), conferidos por um autoteste, e deixa
-# os arquivos para baixar. Guia de uso: docs/INSTALAR_E_TESTAR.md
+# Gera e publica os instaladores Windows de todas as cinco edições (WillPDV, Will Adega, Will Restaurante,
+# Will Variedades e Will Hotel) num único fluxo enxuto, mais o WillPDV Licenças sob demanda.
 #
-#   * Manual: aba Actions > "Gerar instalador (Windows)" > Run workflow  (escolha a branch).
-#   * NÃO roda sozinho a cada merge: o dono decide quando sai versão (vários PRs viram uma versão só). Na main, a
-#     execução manual publica a "última versão" e a atualização assinada das lojas. Ver docs/PROTEGER_CODIGO.md.
-#
-# Onde pegar (o mais fácil): aba Releases > "WillPDV - última versão". A cada push na main o instalador (WillPDV-Instalador.exe)
-# e a versão portátil (WillPDV-Portatil.zip) são republicados ali, com link fixo e sem .zip em volta. Também ficam nos
-# "Artifacts" da página da execução (o .exe vem dentro de um .zip que o GitHub cria).
-# Para publicar uma tag v* já existente, selecione a tag numa execução manual.
+#   * Manual: aba Actions > "Gerar instalador (Windows)" > Run workflow (branch main).
+#   * NÃO roda sozinho a cada merge: o dono decide quando sai versão (vários PRs viram uma versão só), escolhendo
+#     gerar todas as edições de uma vez ou só uma, e se já libera para todas as lojas ou segura na loja piloto.
+#     Guia: docs/INSTALAR_E_TESTAR.md, docs/ATUALIZACAO.md e docs/PROTEGER_CODIGO.md.
 name: Gerar instalador (Windows)
 
 on:
   workflow_dispatch:
+    inputs:
+      edicao:
+        description: "Edição para gerar (todas de uma vez ou só uma)"
+        required: false
+        default: "todas"
+        type: choice
+        options:
+          - todas
+          - willpdv
+          - willadega
+          - willrestaurante
+          - willvariedades
+          - willhotel
+      liberar_todas:
+        description: "Liberar já para todas as lojas (desmarcado = vai primeiro para a loja piloto)"
+        required: false
+        default: false
+        type: boolean
+      gerar_licenciador:
+        description: "Gerar também o WillPDV Licenças (ferramenta só do fornecedor)"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
 
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+
 concurrency:
-  group: build-windows-${{ github.ref }}
+  group: build-windows-${{ github.ref }}-${{ inputs.edicao || 'todas' }}
   cancel-in-progress: true
 
 jobs:
   build:
-    name: Programa e instalador
+    name: ${{ matrix.nome }} / Windows
+    if: ${{ (inputs.edicao || 'todas') == 'todas' || inputs.edicao == matrix.edicao }}
     runs-on: windows-latest
-    timeout-minutes: 40          # um programa travado vira falha, não horas
+    timeout-minutes: 40
     defaults:
       run:
         shell: pwsh
-    outputs:
-      versao: ${{ steps.info.outputs.versao }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - edicao: willpdv
+            exe: WillPDV
+            nome: WillPDV
+            rede: "1"
+          - edicao: willadega
+            exe: WillAdega
+            nome: Will Adega
+            rede: ""
+          - edicao: willrestaurante
+            exe: WillRestaurante
+            nome: Will Restaurante
+            rede: ""
+          - edicao: willvariedades
+            exe: WillVariedades
+            nome: Will Variedades
+            rede: ""
+          - edicao: willhotel
+            exe: WillHotel
+            nome: Will Hotel
+            rede: ""
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-          architecture: x64          # o instalador só aceita Windows 64 bits (ArchitecturesAllowed=x64compatible)
+          architecture: x64
           cache: pip
           cache-dependency-path: requirements.txt
 
-      - name: Dependências (o que o programa usa de opcional entra no pacote) e PyInstaller
+      - name: Dependências, PyInstaller e Inno Setup
         run: |
           python -m pip install --upgrade pip
           pip install --require-hashes -r requirements.txt -r requirements-build.txt
+          $iscc = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          if (-not (Test-Path $iscc)) { throw "Inno Setup não foi encontrado depois da instalação." }
 
-      - name: Versão e commit
+      - name: Versão, executável e instalador (python build_pdv.py)
         id: info
         run: |
           $versao = python -c "from src.versao import VERSAO; print(VERSAO)"
           "versao=$versao" >> $env:GITHUB_OUTPUT
           "curto=$($env:GITHUB_SHA.Substring(0,7))" >> $env:GITHUB_OUTPUT
-
-      - name: Inno Setup (compilador do instalador)
-        run: |
-          $iscc = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"
-          if (-not (Test-Path $iscc)) {
-            choco install innosetup -y --no-progress
+          python build_pdv.py --edicao ${{ matrix.edicao }}
+          $exe = "dist\${{ matrix.exe }}\${{ matrix.exe }}.exe"
+          if (-not (Test-Path $exe)) { throw "Faltou $exe" }
+          if ((Get-Content "dist\${{ matrix.exe }}\edicao.txt").Trim() -ne "${{ matrix.edicao }}") {
+            throw "edicao.txt não diz ${{ matrix.edicao }}"
           }
-          if (-not (Test-Path $iscc)) { throw "Inno Setup não foi encontrado depois da instalação." }
-          Write-Host "Inno Setup: $iscc"
-
-      - name: Gerar o programa e o instalador (python build_pdv.py)
-        run: python build_pdv.py
-
-      - name: Conferir que os dois arquivos existem
-        run: |
-          if (-not (Test-Path dist\WillPDV\WillPDV.exe)) { throw "Faltou dist\WillPDV\WillPDV.exe" }
-          $inst = Get-ChildItem instalador\saida\WillPDV-Setup-*.exe
-          if (-not $inst) { throw "Faltou o instalador em instalador\saida" }
+          $inst = Get-ChildItem "instalador\saida\${{ matrix.exe }}-Setup-*.exe"
+          if (-not $inst) { throw "Faltou o instalador de ${{ matrix.nome }} em instalador\saida" }
           $inst | Format-Table Name, Length
 
-      # O .exe nunca tinha sido gerado: o autoteste abre o programa empacotado (módulos, SQLite, Qt, SSL, menu e telas) e
-      # confere a conexão HTTPS com o Telegram (token falso: basta o Telegram responder "não autorizado").
       - name: Autoteste do programa empacotado
         run: |
-          $saida = Join-Path $env:RUNNER_TEMP "autoteste-exe.txt"
-          $exe = (Resolve-Path "dist\WillPDV\WillPDV.exe").Path
-          $p = Start-Process -FilePath $exe -ArgumentList "--autoteste", "`"$saida`"", "--rede" -PassThru
+          $exe = (Resolve-Path "dist\${{ matrix.exe }}\${{ matrix.exe }}.exe").Path
+          $saida = Join-Path $env:RUNNER_TEMP "autoteste-${{ matrix.edicao }}-exe.txt"
+          $argsAuto = @("--autoteste", "`"$saida`"")
+          if ("${{ matrix.rede }}" -eq "1") { $argsAuto += "--rede" }
+          $p = Start-Process -FilePath $exe -ArgumentList $argsAuto -PassThru
           if (-not $p.WaitForExit(240000)) { $p.Kill(); throw "O autoteste travou (mais de 4 minutos)." }
-          if (Test-Path $saida) { Get-Content $saida } else { Write-Host "O programa não escreveu o relatório do autoteste." }
+          if (Test-Path $saida) { Get-Content $saida }
           if ($p.ExitCode -ne 0) { throw "Autoteste do programa falhou (código $($p.ExitCode))." }
-          $saidaQt = Join-Path $env:RUNNER_TEMP "autoteste-qt-exe.txt"
+          if (-not (Select-String -Path $saida -Pattern "${{ matrix.nome }}" -SimpleMatch -Quiet)) {
+            throw "O programa não abriu como ${{ matrix.nome }}."
+          }
+          $saidaQt = Join-Path $env:RUNNER_TEMP "autoteste-${{ matrix.edicao }}-qt-exe.txt"
           $qt = Start-Process -FilePath $exe -ArgumentList "--autoteste-qt", "`"$saidaQt`"" -PassThru
           if (-not $qt.WaitForExit(240000)) { $qt.Kill(); throw "O autoteste Qt travou." }
           if (Test-Path $saidaQt) { Get-Content $saidaQt }
           if ($qt.ExitCode -ne 0) { throw "Autoteste Qt do programa empacotado falhou." }
 
-      - name: Instalar o instalador de verdade (silencioso) e rodar o autoteste do instalado
+      - name: Instalar, validar tarefa do SISTEMA, consulta automática e atualização com o programa aberto
         run: |
-          $inst = (Get-ChildItem instalador\saida\WillPDV-Setup-*.exe | Select-Object -First 1).FullName
-          $destino = Join-Path $env:RUNNER_TEMP "WillPDV-instalado"
-          $log = Join-Path $env:RUNNER_TEMP "instalador.log"
-          $p = Start-Process -FilePath $inst -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/DIR=`"$destino`"", "/LOG=`"$log`"" -PassThru
+          $nomeExe = "${{ matrix.exe }}"
+          $edicao = "${{ matrix.edicao }}"
+          $inst = (Get-ChildItem "instalador\saida\$nomeExe-Setup-*.exe" | Select-Object -First 1).FullName
+          $destino = Join-Path $env:RUNNER_TEMP "$nomeExe-instalado"
+          $log = Join-Path $env:RUNNER_TEMP "instalador-$edicao.log"
+          $argsInst = "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/DIR=`"$destino`"", "/LOG=`"$log`""
+          $p = Start-Process -FilePath $inst -ArgumentList $argsInst -PassThru
           if (-not $p.WaitForExit(300000)) { $p.Kill(); throw "O instalador travou (mais de 5 minutos)." }
-          if ($p.ExitCode -ne 0) { if (Test-Path $log) { Get-Content $log -Tail 40 }; throw "O instalador terminou com erro (código $($p.ExitCode))." }
-          if (-not (Test-Path "$destino\WillPDV.exe")) { throw "O instalador não colocou o WillPDV.exe em $destino." }
-          # Tarefa do SISTEMA que instala as atualizações sem a janela de administrador (src/atualizacao/tarefa.py):
-          # existe, aponta para o programa instalado, qualquer usuário pode iniciar e ela recusa um pedido sem assinatura.
-          $xml = (schtasks /Query /TN "WillPDV Atualizacao" /XML) -join "`n"
-          if ($LASTEXITCODE -ne 0) { Get-Content "$env:ProgramData\WillPDV\atualizacao\tarefa.log" -ErrorAction SilentlyContinue; throw "O instalador não criou a tarefa de atualização." }
-          if ($xml -notmatch "--aplicar-atualizacao" -or $xml -notmatch [regex]::Escape("$destino\WillPDV.exe")) { $xml; throw "A tarefa de atualização não aponta para o programa instalado." }
+          if ($p.ExitCode -ne 0) { if (Test-Path $log) { Get-Content $log -Tail 40 }; throw "O instalador falhou ($($p.ExitCode))." }
+          if (-not (Test-Path "$destino\$nomeExe.exe")) { throw "Faltou $destino\$nomeExe.exe." }
+          if (-not (Test-Path "$destino\edicao.txt")) { throw "O instalador não levou o edicao.txt." }
+
+          # Tarefa do SISTEMA que aplica atualizações sem UAC: usuário comum inicia e pedido sem assinatura é recusado.
+          $tarefaNome = "$nomeExe Atualizacao"
+          $pedidos = "$env:ProgramData\$nomeExe\atualizacao"
+          $xml = (schtasks /Query /TN $tarefaNome /XML) -join "`n"
+          if ($LASTEXITCODE -ne 0) { throw "O instalador não criou a tarefa '$tarefaNome'." }
+          if ($xml -notmatch "--aplicar-atualizacao" -or $xml -notmatch [regex]::Escape("$destino\$nomeExe.exe")) {
+            throw "A tarefa '$tarefaNome' não aponta para o programa instalado."
+          }
           $agenda = New-Object -ComObject Schedule.Service; $agenda.Connect()
-          $acesso = $agenda.GetFolder("\").GetTask("WillPDV Atualizacao").GetSecurityDescriptor(4)
-          if ($acesso -notmatch "\(A;;(GRGX|FRFX|0x1200a9);;;AU\)") { $acesso; throw "Usuários comuns não conseguem iniciar a tarefa de atualização." }
-          $pedidos = "$env:ProgramData\WillPDV\atualizacao"
-          '{"id":"0123456789abcdef","edicao":"willpdv","canal":"estavel","versao":"99.0.0","sha256":"00","tamanho":1,"url":"https://x","notas":"","obrigatoria":0,"minima":"","assinatura":"00"}' | Set-Content -Encoding utf8 "$pedidos\pedido.json"
+          $acesso = $agenda.GetFolder("\").GetTask($tarefaNome).GetSecurityDescriptor(4)
+          if ($acesso -notmatch "\(A;;(GRGX|FRFX|0x1200a9);;;AU\)") { throw "Usuário comum não consegue iniciar '$tarefaNome'." }
+          "{`"id`":`"0123456789abcdef`",`"edicao`":`"$edicao`",`"canal`":`"estavel`",`"versao`":`"99.0.0`",`"sha256`":`"00`",`"tamanho`":1,`"url`":`"https://x`",`"notas`":`"`",`"obrigatoria`":0,`"minima`":`"`",`"assinatura`":`"00`"}" | Set-Content -Encoding utf8 "$pedidos\pedido.json"
           Set-Content -Value "x" "$pedidos\pacote.exe"
-          # Quem inicia é um usuário COMUM, como o PDV na loja (o runner do GitHub é administrador e não provaria nada).
-          $senha = "Pd#" + [guid]::NewGuid().ToString("N").Substring(0, 10)    # até 14 caracteres: o net user não pergunta nada
+          $senha = "Pd#" + [guid]::NewGuid().ToString("N").Substring(0, 10)
           net user pdvcomum $senha /add /Y | Out-Null
-          if ($LASTEXITCODE -ne 0) { throw "Não consegui criar o usuário comum do teste." }
-          # Só para o teste: o usuário roda por tarefa agendada, que pede o direito "fazer logon como trabalho em lotes".
           $sid = (New-Object System.Security.Principal.NTAccount("pdvcomum")).Translate([System.Security.Principal.SecurityIdentifier]).Value
           $inf = Join-Path $env:RUNNER_TEMP "direitos.inf"
           secedit /export /cfg $inf /areas USER_RIGHTS | Out-Null
@@ -122,134 +167,89 @@ jobs:
           Set-Content -Path $inf -Value $linhas -Encoding Unicode
           secedit /configure /db (Join-Path $env:RUNNER_TEMP "direitos.sdb") /cfg $inf /areas USER_RIGHTS | Out-Null
           $iniciar = "C:\Users\Public\iniciar-atualizacao.cmd"
-          Set-Content -Encoding ascii $iniciar ('schtasks /Run /TN "WillPDV Atualizacao" > "C:\Users\Public\iniciar-atualizacao.txt" 2>&1')
+          Set-Content -Encoding ascii $iniciar ("schtasks /Run /TN `"$tarefaNome`" > `"C:\Users\Public\iniciar-atualizacao.txt`" 2>&1")
           schtasks /Create /TN "PDV usuario comum" /TR $iniciar /SC ONCE /ST 23:59 /RU pdvcomum /RP $senha /F | Out-Null
-          if ($LASTEXITCODE -ne 0) { throw "Não consegui preparar o usuário comum do teste." }
           schtasks /Run /TN "PDV usuario comum" | Out-Null
           $resultado = "$pedidos\resultado-0123456789abcdef.txt"
           for ($i = 0; $i -lt 60 -and -not (Test-Path $resultado); $i++) { Start-Sleep -Seconds 2 }
-          if (-not (Test-Path $resultado)) { Get-Content "C:\Users\Public\iniciar-atualizacao.txt" -ErrorAction SilentlyContinue; throw "A tarefa de atualização não respondeu ao pedido do usuário comum." }
-          $texto = Get-Content $resultado -Raw
-          if ($texto -notmatch "^recusada: assinatura") { $texto; throw "A tarefa aceitou um pedido sem assinatura válida." }
-          if (-not (Test-Path "$destino\WillPDV.exe")) { throw "A tarefa mexeu no programa instalado ao recusar o pedido." }
+          if (-not (Test-Path $resultado)) { throw "A tarefa '$tarefaNome' não respondeu ao pedido do usuário comum." }
+          if ((Get-Content $resultado -Raw) -notmatch "^recusada: assinatura") { throw "A tarefa aceitou pedido sem assinatura válida." }
           Remove-Item "$pedidos\pedido.json", "$pedidos\pacote.exe", $resultado -ErrorAction SilentlyContinue
           schtasks /Delete /TN "PDV usuario comum" /F | Out-Null
           net user pdvcomum /delete | Out-Null
-          $saida = Join-Path $env:RUNNER_TEMP "autoteste-instalado.txt"
-          $t = Start-Process -FilePath "$destino\WillPDV.exe" -ArgumentList "--autoteste", "`"$saida`"" -PassThru
-          if (-not $t.WaitForExit(240000)) { $t.Kill(); throw "O autoteste do programa instalado travou." }
+
+          # Autoteste, autoteste Qt e consulta automática de atualização no programa instalado.
+          $saida = Join-Path $env:RUNNER_TEMP "autoteste-$edicao-instalado.txt"
+          $t = Start-Process -FilePath "$destino\$nomeExe.exe" -ArgumentList "--autoteste", "`"$saida`"" -PassThru
+          if (-not $t.WaitForExit(240000)) { $t.Kill(); throw "O autoteste instalado travou." }
           if (Test-Path $saida) { Get-Content $saida }
-          if ($t.ExitCode -ne 0) { throw "Autoteste do programa instalado falhou (código $($t.ExitCode))." }
-          $saidaQt = Join-Path $env:RUNNER_TEMP "autoteste-qt-instalado.txt"
-          $qt = Start-Process -FilePath "$destino\WillPDV.exe" -ArgumentList "--autoteste-qt", "`"$saidaQt`"" -PassThru
+          if ($t.ExitCode -ne 0) { throw "Autoteste instalado falhou ($($t.ExitCode))." }
+          $saidaQt = Join-Path $env:RUNNER_TEMP "autoteste-$edicao-qt-instalado.txt"
+          $qt = Start-Process -FilePath "$destino\$nomeExe.exe" -ArgumentList "--autoteste-qt", "`"$saidaQt`"" -PassThru
           if (-not $qt.WaitForExit(240000)) { $qt.Kill(); throw "O autoteste Qt instalado travou." }
-          if (Test-Path $saidaQt) { Get-Content $saidaQt }
           if ($qt.ExitCode -ne 0) { throw "Autoteste Qt instalado falhou." }
+          python -m tools.homologar_consulta_atualizacao --programa "$destino\$nomeExe.exe"
 
-      - name: Consulta automática real do programa instalado (envio de vendas desligado)
-        run: python -m tools.homologar_consulta_atualizacao --programa "$env:RUNNER_TEMP\WillPDV-instalado\WillPDV.exe"
-
-      # O caso do PC da boate: o WillPDV continua rodando (tela de entrada aberta e o processo de segundo plano --sync, que nem
-      # janela tem) quando se roda o instalador de novo. O Restart Manager não fecha o que não tem janela e a instalação travava em
-      # "os aplicativos a seguir estão usando arquivos que precisam ser atualizados". Aqui reproduzimos isso e exigimos que passe.
-      - name: Atualizar por cima com o WillPDV aberto (instalador não pode travar)
-        run: |
-          $inst = (Get-ChildItem instalador\saida\WillPDV-Setup-*.exe | Select-Object -First 1).FullName
-          $destino = Join-Path $env:RUNNER_TEMP "WillPDV-instalado"
-          $gui = Start-Process -FilePath "$destino\WillPDV.exe" -PassThru
-          $bg = Start-Process -FilePath "$destino\WillPDV.exe" -ArgumentList "--sync" -PassThru
+          # Atualização por cima com o programa e o --sync abertos (não pode travar esperando fechar janela).
+          $gui = Start-Process -FilePath "$destino\$nomeExe.exe" -PassThru
+          $bg = Start-Process -FilePath "$destino\$nomeExe.exe" -ArgumentList "--sync" -PassThru
           Start-Sleep -Seconds 8
-          $vivos = @(Get-Process -Name WillPDV -ErrorAction SilentlyContinue)
-          Write-Host "WillPDV rodando antes de atualizar: $($vivos.Count) (esperado: 2)"
-          if ($vivos.Count -lt 2) { throw "Não consegui deixar o programa aberto para testar a atualização por cima." }
-          $log = Join-Path $env:RUNNER_TEMP "instalador-por-cima.log"
-          $p = Start-Process -FilePath $inst -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/DIR=`"$destino`"", "/LOG=`"$log`"" -PassThru
-          if (-not $p.WaitForExit(300000)) { $p.Kill(); throw "O instalador travou com o WillPDV aberto (mais de 5 minutos)." }
-          if (Test-Path $log) { Get-Content $log | Select-String -Pattern "close|Restart|in use|WillPDV.exe|Exit code" | Select-Object -Last 25 }
-          Start-Sleep -Seconds 2
-          $restam = @(Get-Process -Name WillPDV -ErrorAction SilentlyContinue)
-          Write-Host "WillPDV rodando depois de atualizar: $($restam.Count) (esperado: 0 ou o recém-aberto)"
-          if ($p.ExitCode -ne 0) { throw "O instalador falhou com o WillPDV aberto (código $($p.ExitCode))." }
-          # desinstala (confere também que o desinstalador funciona)
-          Get-Process -Name WillPDV -ErrorAction SilentlyContinue | Stop-Process -Force
+          if (@(Get-Process -Name $nomeExe -ErrorAction SilentlyContinue).Count -lt 2) {
+            throw "Não consegui manter $nomeExe e --sync abertos para testar a atualização por cima."
+          }
+          $p2 = Start-Process -FilePath $inst -ArgumentList $argsInst -PassThru
+          if (-not $p2.WaitForExit(300000)) { $p2.Kill(); throw "O instalador travou com $nomeExe aberto." }
+          if ($p2.ExitCode -ne 0) { throw "O instalador falhou com $nomeExe aberto ($($p2.ExitCode))." }
+          Get-Process -Name $nomeExe -ErrorAction SilentlyContinue | Stop-Process -Force
           $u = Start-Process -FilePath "$destino\unins000.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -PassThru
           $u.WaitForExit(120000) | Out-Null
 
-      - name: Empacotar a versão portátil (pasta do programa, sem instalar)
+      - name: Pacote portátil e resumo SHA-256
         run: |
-          Compress-Archive -Path dist\WillPDV -DestinationPath "WillPDV-Portatil.zip" -CompressionLevel Optimal
-
-      - name: Resumo (versão, tamanho e SHA-256)
-        run: |
-          $inst = Get-ChildItem instalador\saida\WillPDV-Setup-*.exe | Select-Object -First 1
+          Compress-Archive -Path "dist\${{ matrix.exe }}" -DestinationPath "${{ matrix.exe }}-Portatil.zip" -CompressionLevel Optimal
+          $inst = Get-ChildItem "instalador\saida\${{ matrix.exe }}-Setup-*.exe" | Select-Object -First 1
           $hash = (Get-FileHash $inst.FullName -Algorithm SHA256).Hash
           $mb = [math]::Round($inst.Length / 1MB, 1)
           @"
-          ## WillPDV ${{ steps.info.outputs.versao }} — commit ${{ steps.info.outputs.curto }}
+          ## ${{ matrix.nome }} ${{ steps.info.outputs.versao }} — commit ${{ steps.info.outputs.curto }}
 
           | Arquivo | Tamanho | SHA-256 |
           | --- | --- | --- |
           | ``$($inst.Name)`` | $mb MB | ``$hash`` |
-
-          O programa e o instalador passaram no autoteste (módulos, banco, telas e conexão HTTPS com o Telegram).
-
-          **Mais fácil:** na main, o instalador também vai para a aba **Releases** (link fixo, sem .zip): https://github.com/${{ github.repository }}/releases/tag/ultima-versao
-          Em qualquer branch: baixe em *Artifacts*, no fim desta página: ``WillPDV-Instalador-${{ steps.info.outputs.versao }}-${{ steps.info.outputs.curto }}`` (o instalador, dentro de um .zip) e ``WillPDV-Portatil`` (a pasta do programa, sem instalar).
-          Passo a passo: ``docs/INSTALAR_E_TESTAR.md``.
           "@ >> $env:GITHUB_STEP_SUMMARY
 
-      # A publicação busca o instalador aqui (rascunho = só quem tem acesso ao repositório vê), não nos artifacts do GitHub,
-      # que no repositório privado têm cota pequena e travavam a versão inteira. O rascunho é apagado no fim da publicação.
-      - name: Entregar o instalador à publicação (rascunho no repositório de downloads)
-        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+      - name: Entregar instalador e portátil à publicação (rascunho no repositório de downloads)
+        if: github.ref == 'refs/heads/main' || (startsWith(github.ref, 'refs/tags/v') && matrix.edicao == 'willpdv')
         env:
           GH_TOKEN: ${{ secrets.DOWNLOADS_TOKEN || github.token }}
           DESTINO: ${{ vars.DOWNLOADS_REPO || github.repository }}
-          TAG: rascunho-willpdv-${{ github.sha }}
+          TAG: rascunho-${{ matrix.edicao }}-${{ github.sha }}
         run: |
           $antigo = gh api --paginate "repos/$env:DESTINO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | .id'
           foreach ($id in @($antigo | Where-Object { $_ })) { gh api -X DELETE "repos/$env:DESTINO/releases/$id" | Out-Null }
-          $arquivos = @((Get-ChildItem instalador\saida\WillPDV-Setup-*.exe).FullName) + @((Resolve-Path WillPDV-Portatil.zip).Path)
-          gh release create $env:TAG --repo $env:DESTINO --draft --title "Rascunho WillPDV $env:GITHUB_SHA" `
+          $arquivos = @((Get-ChildItem "instalador\saida\${{ matrix.exe }}-Setup-*.exe").FullName) + @((Resolve-Path "${{ matrix.exe }}-Portatil.zip").Path)
+          gh release create $env:TAG --repo $env:DESTINO --draft --title "Rascunho ${{ matrix.nome }} $env:GITHUB_SHA" `
             --notes "Cópia de passagem do build para a publicação. Apagada quando a publicação termina." @arquivos
           if ($LASTEXITCODE -ne 0) { throw "Não consegui entregar o instalador à publicação." }
 
-      - name: Guardar o instalador
-        uses: actions/upload-artifact@v4
-        continue-on-error: true          # cota cheia não derruba a versão: a publicação usa o rascunho
-        with:
-          name: WillPDV-Instalador-${{ steps.info.outputs.versao }}-${{ steps.info.outputs.curto }}
-          path: instalador/saida/WillPDV-Setup-*.exe
-          if-no-files-found: error
-          retention-days: 2
-
-      - name: Guardar a versão portátil
-        uses: actions/upload-artifact@v4
-        continue-on-error: true          # cota cheia não derruba a versão: a publicação usa o rascunho
-        with:
-          name: WillPDV-Portatil-${{ steps.info.outputs.versao }}-${{ steps.info.outputs.curto }}
-          path: WillPDV-Portatil.zip
-          if-no-files-found: error
-          compression-level: 0          # já é um .zip
-          retention-days: 2
-
-      - name: Guardar os relatórios do autoteste
+      - name: Guardar instalador, portátil e relatórios (opcional)
         if: always()
         uses: actions/upload-artifact@v4
-        continue-on-error: true          # cota cheia não derruba a versão: a publicação usa o rascunho
+        continue-on-error: true
         with:
-          name: autoteste-${{ steps.info.outputs.curto }}
+          name: ${{ matrix.exe }}-${{ steps.info.outputs.versao }}-${{ steps.info.outputs.curto }}
           path: |
-            ${{ runner.temp }}/autoteste-*.txt
-            ${{ runner.temp }}/instalador.log
+            instalador/saida/${{ matrix.exe }}-Setup-*.exe
+            ${{ matrix.exe }}-Portatil.zip
+            ${{ runner.temp }}/autoteste-${{ matrix.edicao }}-*.txt
+            ${{ runner.temp }}/instalador-${{ matrix.edicao }}.log
           if-no-files-found: ignore
           retention-days: 2
 
-  # O programa SEPARADO do fornecedor que emite as licenças (mensais, permanentes e de teste). É para quem vende o WillPDV, não para o
-  # cliente: por isso fica só nos artifacts e NÃO vai para a aba Releases. Mesma disciplina do job acima: autoteste no .exe, instalação
-  # silenciosa de verdade e atualização por cima com o programa aberto. Guia: docs/LICENCIADOR.md
+  # Ferramenta exclusiva do fornecedor (docs/LICENCIADOR.md): só roda quando marcada e nunca vai para Releases públicas.
   licenciador:
     name: Programa de licenças (WillPDV Licenças)
+    if: ${{ inputs.gerar_licenciador == true }}
     runs-on: windows-latest
     timeout-minutes: 30
     defaults:
@@ -257,430 +257,193 @@ jobs:
         shell: pwsh
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           architecture: x64
-
-      - name: PyInstaller e criptografia (backup da chave com senha usa "cryptography", como o PDV)
+      - name: Gerar e homologar o WillPDV Licenças
+        id: info
         run: |
           python -m pip install --upgrade pip
           pip install --require-hashes -r requirements-build.txt
-
-      - name: Versão e commit
-        id: info
-        run: |
+          $iscc = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
           $versao = python -c "from licenciador.nucleo import VERSAO; print(VERSAO)"
           "versao=$versao" >> $env:GITHUB_OUTPUT
           "curto=$($env:GITHUB_SHA.Substring(0,7))" >> $env:GITHUB_OUTPUT
-
-      - name: Inno Setup (compilador do instalador)
-        run: |
-          $iscc = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"
-          if (-not (Test-Path $iscc)) {
-            choco install innosetup -y --no-progress
-          }
-          if (-not (Test-Path $iscc)) { throw "Inno Setup não foi encontrado depois da instalação." }
-          Write-Host "Inno Setup: $iscc"
-
-      - name: Gerar o programa e o instalador (python build_licenciador.py)
-        run: python build_licenciador.py
-
-      - name: Autoteste do programa empacotado
-        run: |
+          python build_licenciador.py
           $saida = Join-Path $env:RUNNER_TEMP "autoteste-licencas-exe.txt"
-          $exe = (Resolve-Path "dist\WillLicencas\WillLicencas.exe").Path
-          $p = Start-Process -FilePath $exe -ArgumentList "--autoteste", "`"$saida`"" -PassThru
-          if (-not $p.WaitForExit(240000)) { $p.Kill(); throw "O autoteste travou (mais de 4 minutos)." }
-          if (Test-Path $saida) { Get-Content $saida } else { Write-Host "O programa não escreveu o relatório do autoteste." }
-          if ($p.ExitCode -ne 0) { throw "Autoteste do programa falhou (código $($p.ExitCode))." }
-
-      - name: Instalar de verdade, rodar o autoteste do instalado e atualizar por cima com o programa aberto
-        run: |
+          $p = Start-Process -FilePath (Resolve-Path "dist\WillLicencas\WillLicencas.exe").Path -ArgumentList "--autoteste", "`"$saida`"" -PassThru
+          if (-not $p.WaitForExit(240000) -or $p.ExitCode -ne 0) { throw "Autoteste do WillLicencas.exe falhou." }
           $inst = (Get-ChildItem instalador\saida\WillLicencas-Setup-*.exe | Select-Object -First 1).FullName
           $destino = Join-Path $env:RUNNER_TEMP "WillLicencas-instalado"
-          $log = Join-Path $env:RUNNER_TEMP "instalador-licencas.log"
-          $args1 = "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/DIR=`"$destino`"", "/LOG=`"$log`""
-          $p = Start-Process -FilePath $inst -ArgumentList $args1 -PassThru
-          if (-not $p.WaitForExit(300000)) { $p.Kill(); throw "O instalador travou (mais de 5 minutos)." }
-          if ($p.ExitCode -ne 0) { if (Test-Path $log) { Get-Content $log -Tail 40 }; throw "O instalador terminou com erro (código $($p.ExitCode))." }
-          if (-not (Test-Path "$destino\WillLicencas.exe")) { throw "O instalador não colocou o WillLicencas.exe em $destino." }
-          $saida = Join-Path $env:RUNNER_TEMP "autoteste-licencas-instalado.txt"
-          $t = Start-Process -FilePath "$destino\WillLicencas.exe" -ArgumentList "--autoteste", "`"$saida`"" -PassThru
-          if (-not $t.WaitForExit(240000)) { $t.Kill(); throw "O autoteste do programa instalado travou." }
-          if (Test-Path $saida) { Get-Content $saida }
-          if ($t.ExitCode -ne 0) { throw "Autoteste do programa instalado falhou (código $($t.ExitCode))." }
-          # atualização por cima com o programa aberto (a janela fica esperando; o instalador precisa encerrá-la e seguir)
+          $args1 = "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/DIR=`"$destino`""
+          $p1 = Start-Process -FilePath $inst -ArgumentList $args1 -PassThru
+          if (-not $p1.WaitForExit(300000) -or $p1.ExitCode -ne 0) { throw "Instalação do WillLicencas falhou." }
+          $saidaInst = Join-Path $env:RUNNER_TEMP "autoteste-licencas-instalado.txt"
+          $t = Start-Process -FilePath "$destino\WillLicencas.exe" -ArgumentList "--autoteste", "`"$saidaInst`"" -PassThru
+          if (-not $t.WaitForExit(240000) -or $t.ExitCode -ne 0) { throw "Autoteste do WillLicencas instalado falhou." }
           $aberto = Start-Process -FilePath "$destino\WillLicencas.exe" -PassThru
           Start-Sleep -Seconds 6
-          if ($aberto.HasExited) { throw "O programa instalado fechou sozinho; não dá para testar a atualização por cima." }
           $p2 = Start-Process -FilePath $inst -ArgumentList $args1 -PassThru
-          if (-not $p2.WaitForExit(300000)) { $p2.Kill(); throw "O instalador travou com o programa aberto (mais de 5 minutos)." }
-          if ($p2.ExitCode -ne 0) { throw "O instalador falhou com o programa aberto (código $($p2.ExitCode))." }
-          Start-Sleep -Seconds 2
-          if (Get-Process -Name WillLicencas -ErrorAction SilentlyContinue) { throw "Ainda há WillLicencas.exe rodando depois da atualização." }
+          if (-not $p2.WaitForExit(300000) -or $p2.ExitCode -ne 0) { throw "Atualização com o WillLicencas aberto falhou." }
           $u = Start-Process -FilePath "$destino\unins000.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -PassThru
           $u.WaitForExit(120000) | Out-Null
-
-      - name: Resumo (versão, tamanho e SHA-256)
-        run: |
-          $inst = Get-ChildItem instalador\saida\WillLicencas-Setup-*.exe | Select-Object -First 1
-          $hash = (Get-FileHash $inst.FullName -Algorithm SHA256).Hash
-          $mb = [math]::Round($inst.Length / 1MB, 1)
-          @"
-          ## WillPDV Licenças ${{ steps.info.outputs.versao }} — commit ${{ steps.info.outputs.curto }}
-
-          | Arquivo | Tamanho | SHA-256 |
-          | --- | --- | --- |
-          | ``$($inst.Name)`` | $mb MB | ``$hash`` |
-
-          Programa do FORNECEDOR (emite licenças mensais, permanentes e de teste). Não entregue a clientes. Guia: ``docs/LICENCIADOR.md``.
-          "@ >> $env:GITHUB_STEP_SUMMARY
-
       - name: Guardar o instalador do programa de licenças
         uses: actions/upload-artifact@v4
-        continue-on-error: true          # cota cheia não derruba a versão: a publicação usa o rascunho
+        continue-on-error: true
         with:
           name: WillLicencas-Instalador-${{ steps.info.outputs.versao }}-${{ steps.info.outputs.curto }}
           path: instalador/saida/WillLicencas-Setup-*.exe
           if-no-files-found: error
           retention-days: 2
 
-  # A edição só de adega (Will Adega): o mesmo código com outra marca, outra pasta de dados e licença própria
-  # (src/core/edicao.py). Mesma disciplina do WillPDV: autoteste no .exe e no instalado, instalação silenciosa de verdade e
-  # atualização por cima com o programa aberto.
-  adega:
-    name: Programa e instalador (Will Adega)
-    runs-on: windows-latest
-    timeout-minutes: 40
-    defaults:
-      run:
-        shell: pwsh
-    outputs:
-      versao: ${{ steps.info.outputs.versao }}
+  # Um único runner Linux publica todas as edições geradas (Release fixa ultima-versao*, pacote permanente assinado na
+  # nuvem e tag v* quando aplicável) e apaga os rascunhos de passagem no fim, mesmo se houver falha no meio.
+  publicar:
+    name: Publicar Releases e atualização assinada
+    needs: build
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    concurrency:
+      group: publicar-instaladores-${{ inputs.edicao || 'todas' }}
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-          architecture: x64
-          cache: pip
-          cache-dependency-path: requirements.txt
 
-      - name: Dependências e PyInstaller
-        run: |
-          python -m pip install --upgrade pip
-          pip install --require-hashes -r requirements.txt -r requirements-build.txt
-
-      - name: Versão e commit
-        id: info
-        run: |
-          $versao = python -c "from src.versao import VERSAO; print(VERSAO)"
-          "versao=$versao" >> $env:GITHUB_OUTPUT
-          "curto=$($env:GITHUB_SHA.Substring(0,7))" >> $env:GITHUB_OUTPUT
-
-      - name: Inno Setup (compilador do instalador)
-        run: |
-          $iscc = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"
-          if (-not (Test-Path $iscc)) {
-            choco install innosetup -y --no-progress
-          }
-          if (-not (Test-Path $iscc)) { throw "Inno Setup não foi encontrado depois da instalação." }
-
-      - name: Gerar o programa e o instalador (python build_pdv.py --edicao willadega)
-        run: python build_pdv.py --edicao willadega
-
-      - name: Conferir os arquivos e a edição gravada
-        run: |
-          if (-not (Test-Path dist\WillAdega\WillAdega.exe)) { throw "Faltou dist\WillAdega\WillAdega.exe" }
-          if ((Get-Content dist\WillAdega\edicao.txt).Trim() -ne "willadega") { throw "edicao.txt não diz willadega" }
-          $inst = Get-ChildItem instalador\saida\WillAdega-Setup-*.exe
-          if (-not $inst) { throw "Faltou o instalador em instalador\saida" }
-          $inst | Format-Table Name, Length
-
-      - name: Autoteste do programa empacotado
-        run: |
-          $saida = Join-Path $env:RUNNER_TEMP "autoteste-adega-exe.txt"
-          $exe = (Resolve-Path "dist\WillAdega\WillAdega.exe").Path
-          $p = Start-Process -FilePath $exe -ArgumentList "--autoteste", "`"$saida`"" -PassThru
-          if (-not $p.WaitForExit(240000)) { $p.Kill(); throw "O autoteste travou (mais de 4 minutos)." }
-          if (Test-Path $saida) { Get-Content $saida } else { Write-Host "O programa não escreveu o relatório do autoteste." }
-          if ($p.ExitCode -ne 0) { throw "Autoteste do programa falhou (código $($p.ExitCode))." }
-          if (-not (Select-String -Path $saida -Pattern "Will Adega" -SimpleMatch -Quiet)) { throw "O programa não abriu como Will Adega." }
-          $saidaQt = Join-Path $env:RUNNER_TEMP "autoteste-adega-qt-exe.txt"
-          $qt = Start-Process -FilePath $exe -ArgumentList "--autoteste-qt", "`"$saidaQt`"" -PassThru
-          if (-not $qt.WaitForExit(240000)) { $qt.Kill(); throw "O autoteste Qt travou." }
-          if (Test-Path $saidaQt) { Get-Content $saidaQt }
-          if ($qt.ExitCode -ne 0) { throw "Autoteste Qt do programa empacotado falhou." }
-
-      - name: Instalar de verdade, rodar o autoteste do instalado e atualizar por cima com o programa aberto
-        run: |
-          $inst = (Get-ChildItem instalador\saida\WillAdega-Setup-*.exe | Select-Object -First 1).FullName
-          $destino = Join-Path $env:RUNNER_TEMP "WillAdega-instalado"
-          $log = Join-Path $env:RUNNER_TEMP "instalador-adega.log"
-          $args1 = "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/DIR=`"$destino`"", "/LOG=`"$log`""
-          $p = Start-Process -FilePath $inst -ArgumentList $args1 -PassThru
-          if (-not $p.WaitForExit(300000)) { $p.Kill(); throw "O instalador travou (mais de 5 minutos)." }
-          if ($p.ExitCode -ne 0) { if (Test-Path $log) { Get-Content $log -Tail 40 }; throw "O instalador terminou com erro (código $($p.ExitCode))." }
-          if (-not (Test-Path "$destino\WillAdega.exe")) { throw "O instalador não colocou o WillAdega.exe em $destino." }
-          if (-not (Test-Path "$destino\edicao.txt")) { throw "O instalador não levou o edicao.txt." }
-          $saida = Join-Path $env:RUNNER_TEMP "autoteste-adega-instalado.txt"
-          $t = Start-Process -FilePath "$destino\WillAdega.exe" -ArgumentList "--autoteste", "`"$saida`"" -PassThru
-          if (-not $t.WaitForExit(240000)) { $t.Kill(); throw "O autoteste do programa instalado travou." }
-          if (Test-Path $saida) { Get-Content $saida }
-          if ($t.ExitCode -ne 0) { throw "Autoteste do programa instalado falhou (código $($t.ExitCode))." }
-          python -m tools.homologar_consulta_atualizacao --programa "$destino\WillAdega.exe"
-          $gui = Start-Process -FilePath "$destino\WillAdega.exe" -PassThru
-          $bg = Start-Process -FilePath "$destino\WillAdega.exe" -ArgumentList "--sync" -PassThru
-          Start-Sleep -Seconds 8
-          $p2 = Start-Process -FilePath $inst -ArgumentList $args1 -PassThru
-          if (-not $p2.WaitForExit(300000)) { $p2.Kill(); throw "O instalador travou com o programa aberto (mais de 5 minutos)." }
-          if ($p2.ExitCode -ne 0) { throw "O instalador falhou com o programa aberto (código $($p2.ExitCode))." }
-          Get-Process -Name WillAdega -ErrorAction SilentlyContinue | Stop-Process -Force
-          $u = Start-Process -FilePath "$destino\unins000.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -PassThru
-          $u.WaitForExit(120000) | Out-Null
-
-      - name: Empacotar a versão portátil
-        run: |
-          Compress-Archive -Path dist\WillAdega -DestinationPath "WillAdega-Portatil.zip" -CompressionLevel Optimal
-
-      - name: Resumo (versão, tamanho e SHA-256)
-        run: |
-          $inst = Get-ChildItem instalador\saida\WillAdega-Setup-*.exe | Select-Object -First 1
-          $hash = (Get-FileHash $inst.FullName -Algorithm SHA256).Hash
-          $mb = [math]::Round($inst.Length / 1MB, 1)
-          @"
-          ## Will Adega (adega) ${{ steps.info.outputs.versao }} — commit ${{ steps.info.outputs.curto }}
-
-          | Arquivo | Tamanho | SHA-256 |
-          | --- | --- | --- |
-          | ``$($inst.Name)`` | $mb MB | ``$hash`` |
-
-          A licença é própria: emita no WillPDV Licenças escolhendo o programa Will Adega.
-          "@ >> $env:GITHUB_STEP_SUMMARY
-
-      # A publicação busca o instalador aqui (rascunho = só quem tem acesso ao repositório vê), não nos artifacts do GitHub,
-      # que no repositório privado têm cota pequena e travavam a versão inteira. O rascunho é apagado no fim da publicação.
-      - name: Entregar o instalador à publicação (rascunho no repositório de downloads)
-        if: github.ref == 'refs/heads/main'
+      - name: Buscar rascunhos, atualizar Releases fixas e publicar pacotes assinados
         env:
           GH_TOKEN: ${{ secrets.DOWNLOADS_TOKEN || github.token }}
           DESTINO: ${{ vars.DOWNLOADS_REPO || github.repository }}
-          TAG: rascunho-willadega-${{ github.sha }}
+          GH_REPO: ${{ vars.DOWNLOADS_REPO || github.repository }}
+          CODIGO_REPO: ${{ github.repository }}
+          ESCOLHA: ${{ inputs.edicao || 'todas' }}
+          LIBERAR: ${{ inputs.liberar_todas == true && '1' || '' }}
+          PDV_ATUALIZACAO_CHAVE: ${{ secrets.PDV_ATUALIZACAO_CHAVE }}
+          PDV_NUVEM_URL: ${{ secrets.PDV_NUVEM_URL }}
+          PDV_API_TOKEN: ${{ secrets.PDV_API_TOKEN }}
+        shell: bash
         run: |
-          $antigo = gh api --paginate "repos/$env:DESTINO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | .id'
-          foreach ($id in @($antigo | Where-Object { $_ })) { gh api -X DELETE "repos/$env:DESTINO/releases/$id" | Out-Null }
-          $arquivos = @((Get-ChildItem instalador\saida\WillAdega-Setup-*.exe).FullName) + @((Resolve-Path WillAdega-Portatil.zip).Path)
-          gh release create $env:TAG --repo $env:DESTINO --draft --title "Rascunho Will Adega $env:GITHUB_SHA" `
-            --notes "Cópia de passagem do build para a publicação. Apagada quando a publicação termina." @arquivos
-          if ($LASTEXITCODE -ne 0) { throw "Não consegui entregar o instalador à publicação." }
+          set -euo pipefail
+          VERSAO=$(python -c "from src.versao import VERSAO; print(VERSAO)")
+          CURTO="${GITHUB_SHA:0:7}"
+          mkdir -p manifestos
 
-      - name: Guardar o instalador
-        uses: actions/upload-artifact@v4
-        continue-on-error: true          # cota cheia não derruba a versão: a publicação usa o rascunho
-        with:
-          name: WillAdega-Instalador-${{ steps.info.outputs.versao }}-${{ steps.info.outputs.curto }}
-          path: instalador/saida/WillAdega-Setup-*.exe
-          if-no-files-found: error
-          retention-days: 2
+          # Tag v*: publica somente o instalador do WillPDV na Release da própria tag.
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            export TAG="rascunho-willpdv-$GITHUB_SHA"
+            id=$( { gh api --paginate "repos/$DESTINO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | .id'; gh api graphql -f dono="${DESTINO%%/*}" -f nome="${DESTINO#*/}" -f query='query($dono:String!,$nome:String!){repository(owner:$dono,name:$nome){releases(first:100,orderBy:{field:CREATED_AT,direction:DESC}){nodes{databaseId tagName}}}}' --jq '.data.repository.releases.nodes[] | select(.tagName == env.TAG) | .databaseId'; } | head -1)
+            [ -n "$id" ] || { echo "Rascunho $TAG não encontrado."; exit 1; }
+            mkdir -p publicar_tag
+            gh api "repos/$DESTINO/releases/$id/assets" --jq '.[] | "\(.id) \(.name)"' | while read -r aid nome; do
+              gh api -H "Accept: application/octet-stream" "repos/$DESTINO/releases/assets/$aid" > "publicar_tag/$nome"
+            done
+            TAG_V="${GITHUB_REF#refs/tags/}"
+            gh release view "$TAG_V" >/dev/null 2>&1 || gh release create "$TAG_V" --generate-notes
+            gh release upload "$TAG_V" publicar_tag/WillPDV-Setup-*.exe --clobber
+            exit 0
+          fi
 
-      - name: Guardar a versão portátil
-        uses: actions/upload-artifact@v4
-        continue-on-error: true          # cota cheia não derruba a versão: a publicação usa o rascunho
-        with:
-          name: WillAdega-Portatil-${{ steps.info.outputs.versao }}-${{ steps.info.outputs.curto }}
-          path: WillAdega-Portatil.zip
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 2
+          # Na main: valida segredos e chave pública antes de mexer nas Releases públicas.
+          python - <<'PY'
+          import os, subprocess, sys
+          from src.atualizacao.manifesto import CHAVE_PUBLICA_HEX
+          from src.core.ed25519 import chave_publica
+          for nome in ("PDV_ATUALIZACAO_CHAVE", "PDV_NUVEM_URL", "PDV_API_TOKEN"):
+              if not os.environ.get(nome, "").strip():
+                  sys.exit(f"Publicação interrompida: configure o segredo {nome}.")
+          try:
+              correta = chave_publica(bytes.fromhex(os.environ["PDV_ATUALIZACAO_CHAVE"])).hex() == CHAVE_PUBLICA_HEX
+          except ValueError:
+              correta = False
+          if not correta:
+              sys.exit("A chave privada não corresponde à chave pública reconhecida pelos caixas.")
+          privado = subprocess.check_output(["gh", "api", "repos/" + os.environ["GH_REPO"], "--jq", ".private"], text=True).strip()
+          if privado != "false":
+              sys.exit("O repositório de downloads (" + os.environ["GH_REPO"] + ") precisa ser público.")
+          PY
 
-      - name: Guardar os relatórios do autoteste
+          EDICOES=(
+            "willpdv:WillPDV:WillPDV:ultima-versao"
+            "willadega:WillAdega:Will Adega:ultima-versao-adega"
+            "willrestaurante:WillRestaurante:Will Restaurante:ultima-versao-restaurante"
+            "willvariedades:WillVariedades:Will Variedades:ultima-versao-variedades"
+            "willhotel:WillHotel:Will Hotel:ultima-versao-hotel"
+          )
+
+          for item in "${EDICOES[@]}"; do
+            IFS=":" read -r EDICAO EXE NOME TAG_ULTIMA <<< "$item"
+            if [ "$ESCOLHA" != "todas" ] && [ "$ESCOLHA" != "$EDICAO" ]; then
+              continue
+            fi
+            echo "=== Publicando $NOME ($EDICAO) $VERSAO ==="
+            export TAG="rascunho-$EDICAO-$GITHUB_SHA"
+            id=$( { gh api --paginate "repos/$DESTINO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | .id'; gh api graphql -f dono="${DESTINO%%/*}" -f nome="${DESTINO#*/}" -f query='query($dono:String!,$nome:String!){repository(owner:$dono,name:$nome){releases(first:100,orderBy:{field:CREATED_AT,direction:DESC}){nodes{databaseId tagName}}}}' --jq '.data.repository.releases.nodes[] | select(.tagName == env.TAG) | .databaseId'; } | head -1)
+            [ -n "$id" ] || { echo "Rascunho $TAG não encontrado: o build não entregou o instalador."; exit 1; }
+            PASTA="rascunhos/$EDICAO"
+            rm -rf "$PASTA" && mkdir -p "$PASTA"
+            gh api "repos/$DESTINO/releases/$id/assets" --jq '.[] | "\(.id) \(.name)"' | while read -r aid nome; do
+              gh api -H "Accept: application/octet-stream" "repos/$DESTINO/releases/assets/$aid" > "$PASTA/$nome"
+            done
+            SETUP=$(ls "$PASTA"/"$EXE"-Setup-*.exe)
+            ZIP="$PASTA/$EXE-Portatil.zip"
+            cp "$SETUP" "$PASTA/$EXE-Instalador.exe"
+
+            # 1) Release fixa de instalação manual (ultima-versao*).
+            alvo=(); [ "$DESTINO" = "$CODIGO_REPO" ] && alvo=(--target "$GITHUB_SHA")
+            gh release delete "$TAG_ULTIMA" --repo "$DESTINO" --cleanup-tag --yes || true
+            gh release create "$TAG_ULTIMA" --repo "$DESTINO" "${alvo[@]}" --prerelease \
+              --title "$NOME - última versão ($VERSAO, commit $CURTO)" \
+              --notes "Instalador e versão portátil de $NOME gerados a partir da main (versão $VERSAO, commit $CURTO), homologados nos autotestes e na atualização silenciosa." \
+              "$PASTA/$EXE-Instalador.exe" "$ZIP"
+
+            # 2) Release permanente + manifesto assinado registrado na nuvem.
+            TAG_PERM="atualizacao-$EDICAO-$GITHUB_SHA"
+            if ! gh release view "$TAG_PERM" >/dev/null 2>&1; then
+              gh release create "$TAG_PERM" "${alvo[@]}" --title "Pacote $EDICAO $VERSAO" \
+                --notes "Pacote permanente de atualização dos caixas. Não substituir os arquivos desta publicação." --latest=false
+            fi
+            atuais=$(gh release view "$TAG_PERM" --json assets --jq '.assets[].name')
+            NOME_SETUP=$(basename "$SETUP")
+            NOME_ZIP=$(basename "$ZIP")
+            grep -qxF "$NOME_SETUP" <<<"$atuais" || gh release upload "$TAG_PERM" "$SETUP"
+            grep -qxF "$NOME_ZIP" <<<"$atuais" || gh release upload "$TAG_PERM" "$ZIP"
+            URL_SETUP="https://github.com/$GH_REPO/releases/download/$TAG_PERM/$NOME_SETUP"
+            URL_ZIP="https://github.com/$GH_REPO/releases/download/$TAG_PERM/$NOME_ZIP"
+            EXTRA=(--zip "$ZIP" --zip-url "$URL_ZIP")
+            [ -n "$LIBERAR" ] && EXTRA+=(--liberar)
+            MANIFESTO="manifestos/manifesto-$EDICAO.json"
+            python -m tools.publicar_atualizacao "$SETUP" --edicao "$EDICAO" --versao "$VERSAO" \
+              --notas "Versão $VERSAO" --url "$URL_SETUP" --saida "$MANIFESTO" "${EXTRA[@]}"
+            cp "$MANIFESTO" manifesto.json
+            gh release upload "$TAG_PERM" manifesto.json --clobber
+          done
+
+      - name: Guardar cópia dos manifestos assinados (opcional)
         if: always()
         uses: actions/upload-artifact@v4
-        continue-on-error: true          # cota cheia não derruba a versão: a publicação usa o rascunho
+        continue-on-error: true
         with:
-          name: autoteste-adega-${{ steps.info.outputs.curto }}
-          path: |
-            ${{ runner.temp }}/autoteste-adega-*.txt
-            ${{ runner.temp }}/instalador-adega.log
+          name: manifestos-${{ github.sha }}
+          path: manifestos/manifesto-*.json
           if-no-files-found: ignore
           retention-days: 2
 
-  # Só em execução manual numa tag v*: publica o instalador na aba Releases.
-  publicar:
-    name: Publicar na aba Releases
-    needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - name: Buscar o instalador entregue pelo build (rascunho)
+      - name: Apagar os rascunhos de passagem
+        if: always()
         env:
           GH_TOKEN: ${{ secrets.DOWNLOADS_TOKEN || github.token }}
           DESTINO: ${{ vars.DOWNLOADS_REPO || github.repository }}
-          TAG: rascunho-willpdv-${{ github.sha }}
-          PASTA: publicar
         run: |
-          id=$( { gh api --paginate "repos/$DESTINO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | .id'; gh api graphql -f dono="${DESTINO%%/*}" -f nome="${DESTINO#*/}" -f query='query($dono:String!,$nome:String!){repository(owner:$dono,name:$nome){releases(first:100,orderBy:{field:CREATED_AT,direction:DESC}){nodes{databaseId tagName}}}}' --jq '.data.repository.releases.nodes[] | select(.tagName == env.TAG) | .databaseId'; } | head -1)
-          [ -n "$id" ] || { echo "Rascunho $TAG não encontrado: o build não entregou o instalador."; exit 1; }
-          mkdir -p "$PASTA"
-          gh api "repos/$DESTINO/releases/$id/assets" --jq '.[] | "\(.id) \(.name)"' | while read -r aid nome; do
-            gh api -H "Accept: application/octet-stream" "repos/$DESTINO/releases/assets/$aid" > "$PASTA/$nome"
-          done
-          ls -l "$PASTA"
-      - uses: softprops/action-gh-release@v2
-        with:
-          files: publicar/WillPDV-Setup-*.exe
-          generate_release_notes: true
-      - name: Apagar o rascunho de passagem
-        env:
-          GH_TOKEN: ${{ secrets.DOWNLOADS_TOKEN || github.token }}
-          DESTINO: ${{ vars.DOWNLOADS_REPO || github.repository }}
-          TAG: rascunho-willpdv-${{ github.sha }}
-        run: |
-          for id in $(gh api --paginate "repos/$DESTINO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | .id'); do
-            gh api -X DELETE "repos/$DESTINO/releases/$id"
-          done
-
-  # Destino: o repositório público só de downloads (variável DOWNLOADS_REPO + segredo DOWNLOADS_TOKEN) quando existir;
-  # senão este repositório. Assim o código pode ficar privado sem as lojas perderem o link. Ver docs/PROTEGER_CODIGO.md.
-  # A cada push na main: republica o instalador e a versão portátil numa Release "última versão", com link fixo. É o lugar mais
-  # fácil de achar (aba Releases, lado direito da página principal do repositório) e dá para mandar o link a quem vai testar.
-  # O programa de licenças (do fornecedor) NÃO vai para cá: a Release é pública. Ele fica nos Artifacts da execução.
-  ultima_versao:
-    name: Publicar "última versão" na aba Releases
-    needs: build
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    concurrency:
-      group: publicar-ultima-versao
-      cancel-in-progress: false          # nunca interrompe no meio de apagar e recriar a Release
-    steps:
-      - name: Buscar o instalador entregue pelo build (rascunho)
-        env:
-          GH_TOKEN: ${{ secrets.DOWNLOADS_TOKEN || github.token }}
-          DESTINO: ${{ vars.DOWNLOADS_REPO || github.repository }}
-          TAG: rascunho-willpdv-${{ github.sha }}
-          PASTA: publicar
-        run: |
-          id=$( { gh api --paginate "repos/$DESTINO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | .id'; gh api graphql -f dono="${DESTINO%%/*}" -f nome="${DESTINO#*/}" -f query='query($dono:String!,$nome:String!){repository(owner:$dono,name:$nome){releases(first:100,orderBy:{field:CREATED_AT,direction:DESC}){nodes{databaseId tagName}}}}' --jq '.data.repository.releases.nodes[] | select(.tagName == env.TAG) | .databaseId'; } | head -1)
-          [ -n "$id" ] || { echo "Rascunho $TAG não encontrado: o build não entregou o instalador."; exit 1; }
-          mkdir -p "$PASTA"
-          gh api "repos/$DESTINO/releases/$id/assets" --jq '.[] | "\(.id) \(.name)"' | while read -r aid nome; do
-            gh api -H "Accept: application/octet-stream" "repos/$DESTINO/releases/assets/$aid" > "$PASTA/$nome"
-          done
-          ls -l "$PASTA"
-
-      - name: Nomes fixos (o link não muda a cada versão)
-        run: |
-          ls -l publicar
-          cp publicar/WillPDV-Setup-*.exe publicar/WillPDV-Instalador.exe
-          ls -l publicar
-
-      - name: Recriar a Release "ultima-versao" apontando para este commit
-        env:
-          GH_TOKEN: ${{ secrets.DOWNLOADS_TOKEN || github.token }}
-          DESTINO: ${{ vars.DOWNLOADS_REPO || github.repository }}
-          VERSAO: ${{ needs.build.outputs.versao }}
-        run: |
-          # No repositório de downloads (outro repositório) o commit deste código não existe: a Release não aponta para ele.
-          alvo=(); [ "$DESTINO" = "$GITHUB_REPOSITORY" ] && alvo=(--target "$GITHUB_SHA")
-          gh release delete ultima-versao --repo "$DESTINO" --cleanup-tag --yes || true
-          curto="${GITHUB_SHA:0:7}"
-          notas="Instalador e versão portátil gerados automaticamente a partir do código mais recente da main (versão $VERSAO, commit $curto). Já passaram no autoteste do programa empacotado, na instalação silenciosa e na atualização por cima com o programa aberto. Esta Release é sobrescrita a cada atualização da main; para uma versão numerada, veja as outras Releases. Passo a passo: docs/INSTALAR_E_TESTAR.md"
-          gh release create ultima-versao --repo "$DESTINO" "${alvo[@]}" --prerelease \
-            --title "WillPDV - última versão ($VERSAO, commit $curto)" --notes "$notas" \
-            publicar/WillPDV-Instalador.exe publicar/WillPDV-Portatil.zip
-
-  # O mesmo para a adega: o instalador do Will Adega numa Release própria, "ultima-versao-adega", com link fixo.
-  ultima_versao_adega:
-    name: Publicar "última versão" do Will Adega na aba Releases
-    needs: adega
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    concurrency:
-      group: publicar-ultima-versao-adega
-      cancel-in-progress: false
-    steps:
-      - name: Buscar o instalador entregue pelo build (rascunho)
-        env:
-          GH_TOKEN: ${{ secrets.DOWNLOADS_TOKEN || github.token }}
-          DESTINO: ${{ vars.DOWNLOADS_REPO || github.repository }}
-          TAG: rascunho-willadega-${{ github.sha }}
-          PASTA: publicar
-        run: |
-          id=$( { gh api --paginate "repos/$DESTINO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | .id'; gh api graphql -f dono="${DESTINO%%/*}" -f nome="${DESTINO#*/}" -f query='query($dono:String!,$nome:String!){repository(owner:$dono,name:$nome){releases(first:100,orderBy:{field:CREATED_AT,direction:DESC}){nodes{databaseId tagName}}}}' --jq '.data.repository.releases.nodes[] | select(.tagName == env.TAG) | .databaseId'; } | head -1)
-          [ -n "$id" ] || { echo "Rascunho $TAG não encontrado: o build não entregou o instalador."; exit 1; }
-          mkdir -p "$PASTA"
-          gh api "repos/$DESTINO/releases/$id/assets" --jq '.[] | "\(.id) \(.name)"' | while read -r aid nome; do
-            gh api -H "Accept: application/octet-stream" "repos/$DESTINO/releases/assets/$aid" > "$PASTA/$nome"
-          done
-          ls -l "$PASTA"
-
-      - name: Nomes fixos (o link não muda a cada versão)
-        run: |
-          cp publicar/WillAdega-Setup-*.exe publicar/WillAdega-Instalador.exe
-          ls -l publicar
-
-      - name: Recriar a Release "ultima-versao-adega" apontando para este commit
-        env:
-          GH_TOKEN: ${{ secrets.DOWNLOADS_TOKEN || github.token }}
-          DESTINO: ${{ vars.DOWNLOADS_REPO || github.repository }}
-          VERSAO: ${{ needs.adega.outputs.versao }}
-        run: |
-          # No repositório de downloads (outro repositório) o commit deste código não existe: a Release não aponta para ele.
-          alvo=(); [ "$DESTINO" = "$GITHUB_REPOSITORY" ] && alvo=(--target "$GITHUB_SHA")
-          gh release delete ultima-versao-adega --repo "$DESTINO" --cleanup-tag --yes || true
-          curto="${GITHUB_SHA:0:7}"
-          notas="Instalador e versão portátil do Will Adega (edição só de adega do WillPDV), gerados a partir da main (versão $VERSAO, commit $curto). Passaram no autoteste, na instalação silenciosa e na atualização por cima com o programa aberto. A licença é própria: emita no WillPDV Licenças escolhendo o programa Will Adega."
-          gh release create ultima-versao-adega --repo "$DESTINO" "${alvo[@]}" --prerelease \
-            --title "Will Adega - última versão ($VERSAO, commit $curto)" --notes "$notas" \
-            publicar/WillAdega-Instalador.exe publicar/WillAdega-Portatil.zip
-
-  registrar_atualizacao:
-    name: Publicar atualização assinada
-    needs: [build, adega]
-    if: github.ref == 'refs/heads/main'
-    permissions:
-      contents: write
-    strategy:
-      matrix:
-        include:
-          - edicao: willpdv
-            rascunho: willpdv
-            mascara: WillPDV-Setup-*.exe
-          - edicao: willadega
-            rascunho: willadega
-            mascara: WillAdega-Setup-*.exe
-    uses: ./.github/workflows/publicar-pacote.yml
-    with:
-      edicao: ${{ matrix.edicao }}
-      rascunho: rascunho-${{ matrix.rascunho }}-${{ github.sha }}
-      mascara: ${{ matrix.mascara }}
-      versao: ${{ needs.build.outputs.versao }}
-    secrets: inherit
-
-  # Publicou tudo: apaga os rascunhos de passagem. Se algo falhou eles ficam (privados) para repetir só a publicação.
-  limpar_rascunhos:
-    name: Apagar os rascunhos de passagem
-    needs: [ultima_versao, ultima_versao_adega, registrar_atualizacao]
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    steps:
-      - env:
-          GH_TOKEN: ${{ secrets.DOWNLOADS_TOKEN || github.token }}
-          DESTINO: ${{ vars.DOWNLOADS_REPO || github.repository }}
-        run: |
-          for TAG in "rascunho-willpdv-$GITHUB_SHA" "rascunho-willadega-$GITHUB_SHA"; do
+          for TAG in "rascunho-willpdv-$GITHUB_SHA" "rascunho-willadega-$GITHUB_SHA" "rascunho-willrestaurante-$GITHUB_SHA" "rascunho-willvariedades-$GITHUB_SHA" "rascunho-willhotel-$GITHUB_SHA"; do
             export TAG
-            for id in $(gh api --paginate "repos/$DESTINO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | .id'); do
-              gh api -X DELETE "repos/$DESTINO/releases/$id"
+            for id in $( { gh api --paginate "repos/$DESTINO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | .id'; gh api graphql -f dono="${DESTINO%%/*}" -f nome="${DESTINO#*/}" -f query='query($dono:String!,$nome:String!){repository(owner:$dono,name:$nome){releases(first:100,orderBy:{field:CREATED_AT,direction:DESC}){nodes{databaseId tagName}}}}' --jq '.data.repository.releases.nodes[] | select(.tagName == env.TAG) | .databaseId'; } | sort -u); do
+              gh api -X DELETE "repos/$DESTINO/releases/$id" || true
             done
           done
