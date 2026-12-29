@@ -330,6 +330,36 @@ class TesteLiberacaoNaNuvem(unittest.TestCase):
         self.assertTrue(adega["disponivel"])
         self.assertEqual(adega["pacote"]["versao"], "1.14.63")
 
+    def test_a_11464_libera_as_cinco_edicoes_para_todas_as_lojas(self):
+        edicoes = ("willpdv", "willadega", "willrestaurante", "willvariedades", "willhotel")
+        with nuvem.SessionLocal() as db:
+            self.ar.definir_piloto(db, "CASA-VERDE")
+            for ed in edicoes:
+                self.ar.publicar(db, pacote(edicao=ed, versao="1.14.61", url=f"https://arquivos.exemplo/{ed}-61.exe"))
+                self.ar.definir_situacao(db, ed, "1.14.61", "liberada")
+            for ed in edicoes[:4]:
+                self.ar.publicar(db, pacote(edicao=ed, versao="1.14.64", url=f"https://arquivos.exemplo/{ed}-64.exe"))
+        for ed in edicoes[:4]:
+            r = self.http.get("/v1/atualizacao/ultima", params={"edicao": ed, "versao": "1.14.63"}).json()
+            self.assertEqual(r["pacote"]["versao"], "1.14.61")
+        with nuvem.SessionLocal() as db:
+            self.assertTrue(self.ar.liberar_entrega_11464(db))
+            self.assertFalse(self.ar.liberar_entrega_11464(db))
+            self.ar.definir_situacao(db, "willpdv", "1.14.64", "recolhida")
+        # Edição publicada depois pela rota admin também sai liberada uma vez, sem religar a que foi recolhida.
+        r_pub = self.http.post(
+            "/v1/admin/atualizacao",
+            json=pacote(edicao="willhotel", versao="1.14.64", url="https://arquivos.exemplo/willhotel-64.exe"),
+            headers={"Authorization": "Bearer token-de-teste"},
+        )
+        self.assertEqual(r_pub.status_code, 200, r_pub.text)
+        for ed in edicoes[1:]:
+            r = self.http.get("/v1/atualizacao/ultima", params={"edicao": ed, "versao": "1.14.63"}).json()
+            self.assertTrue(r["disponivel"], ed)
+            self.assertEqual(r["pacote"]["versao"], "1.14.64", ed)
+        recolhida = self.http.get("/v1/atualizacao/ultima", params={"edicao": "willpdv", "versao": "1.14.64"}).json()
+        self.assertTrue(recolhida["voltar"])
+
     def test_liberar_e_recolher_a_versao_piloto(self):
         with nuvem.SessionLocal() as db:
             self.ar.publicar(db, pacote(versao="2.0.0"))

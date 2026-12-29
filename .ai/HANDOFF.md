@@ -1,10 +1,17 @@
-# Handoff: autoteste inclui a ordem do cardápio
+# Handoff: versão 1.14.64 publicada e liberada para todas as lojas
 
-O PR #277 criou `src/cardapio/ordem.py` e o teste `test_lista_acompanha_os_arquivos_de_src` falhou: o módulo
-não estava em `autoteste.MODULOS`, então o autoteste do executável não o conferia. Só esse faltava. A lista
-agora acompanha os arquivos de `src/` (221 módulos). Versão continua `1.14.64`. O caixa não mudou.
+Os instaladores e pacotes rápidos (`.zip`) assinados da versão `1.14.64` (commit `d8e1e33`, com
+`src.cardapio.ordem` no autoteste) foram gerados e publicados para as cinco edições: **WillPDV**,
+**Will Adega**, **Will Restaurante**, **Will Variedades** e **Will Hotel**.
 
-Testes: `tests.test_autoteste` e `python -m src.app --autoteste`.
+Como a nuvem tem loja piloto cadastrada (`CASA-VERDE`), a publicação deixava cada pacote novo só no
+piloto (e os restaurantes comuns ainda viam a `1.14.61`). `backend/atualizacao_remota.py` agora traz
+`liberar_entrega_11464`, com marca por edição, liberando a `1.14.64` das cinco edições para todas as
+lojas na subida da nuvem (e ao publicar a `1.14.64` pela rota de administração), sem religar caso o
+fornecedor recolha alguma edição depois. Também entraram `apps/windows-central/bin/` e `obj/` no
+`.gitignore`.
+
+Testes: `tests.test_atualizacao_rapida` e `python -m tools.verificar`.
 
 ## Continua pendente com o dono
 

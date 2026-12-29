@@ -34,11 +34,13 @@ mala_direta/
 *.sqlite3-wal
 *.sqlite3-shm
 
-# Ambiente virtual e resultado do build do executável (PyInstaller)
+# Ambiente virtual e resultado do build do executável (PyInstaller / .NET)
 .venv/
 build/
 dist/
 *.spec
+apps/windows-central/bin/
+apps/windows-central/obj/
 
 # Chaves privadas (ex.: licença do fornecedor) nunca vão para o repositório
 *.key

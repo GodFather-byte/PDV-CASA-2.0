@@ -69,6 +69,9 @@ SITUACOES = ("piloto", "liberada", "recolhida")
 CHAVE_ENTREGA_11463 = "entrega_1_14_63_liberada"
 EDICOES_ENTREGA_11463 = ("willpdv", "willadega")
 VERSAO_ENTREGA_11463 = "1.14.63"
+PREFIXO_ENTREGA_11464 = "entrega_1_14_64_liberada_"
+EDICOES_ENTREGA_11464 = ("willpdv", "willadega", "willrestaurante", "willvariedades", "willhotel")
+VERSAO_ENTREGA_11464 = "1.14.64"
 
 
 def _agora() -> str:
@@ -160,6 +163,35 @@ def liberar_entrega_11463(db: Session) -> bool:
     if not achou:
         return False
     db.add(ConfigAtualizacao(chave=CHAVE_ENTREGA_11463, valor="S"))
+    db.commit()
+    limpar_cache()
+    return True
+
+
+def liberar_entrega_11464(db: Session) -> bool:
+    """Libera a 1.14.64 das cinco edições para todas as lojas, uma vez por edição publicada.
+
+    Guarda uma marca por edição para não travar as demais caso algum instalador termine de publicar
+    depois da subida da nuvem, e sem religar se o fornecedor recolher mais tarde."""
+    alterou = False
+    for edicao in EDICOES_ENTREGA_11464:
+        marca = PREFIXO_ENTREGA_11464 + edicao
+        if db.get(ConfigAtualizacao, marca) is not None:
+            continue
+        if db.query(PacoteAtualizacao).filter_by(
+                edicao=edicao, canal="estavel", versao=VERSAO_ENTREGA_11464).first() is None:
+            continue
+        linha = db.query(LiberacaoAtualizacao).filter_by(edicao=edicao, versao=VERSAO_ENTREGA_11464).first()
+        if linha is None:
+            db.add(LiberacaoAtualizacao(edicao=edicao, versao=VERSAO_ENTREGA_11464, situacao="liberada",
+                                        atualizado_em=_agora()))
+        elif linha.situacao != "liberada":
+            linha.situacao = "liberada"
+            linha.atualizado_em = _agora()
+        db.add(ConfigAtualizacao(chave=marca, valor="S"))
+        alterou = True
+    if not alterou:
+        return False
     db.commit()
     limpar_cache()
     return True
@@ -299,6 +331,7 @@ def instalar_no_app(app: FastAPI, autenticar) -> None:
     from backend.database import SessionLocal
     with SessionLocal() as db:
         liberar_entrega_11463(db)
+        liberar_entrega_11464(db)
 
     @app.get("/v1/atualizacao/ultima")
     def ler_ultima(edicao: str = Query(..., max_length=40), canal: str = Query("estavel", max_length=20),
@@ -326,6 +359,8 @@ def instalar_no_app(app: FastAPI, autenticar) -> None:
             linha = publicar(db, dados)
         except ValueError as erro:
             raise HTTPException(status_code=422, detail=str(erro)) from None
+        if linha.versao == VERSAO_ENTREGA_11464:
+            liberar_entrega_11464(db)
         return {"edicao": linha.edicao, "canal": linha.canal, "versao": linha.versao}
 
     @app.get("/v1/atualizacao/arquivo")
