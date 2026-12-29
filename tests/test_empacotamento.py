@@ -67,8 +67,8 @@ class TesteWorkflowDeBuild(unittest.TestCase):
             ("willvariedades", "WillVariedades", "ultima-versao-variedades"),
             ("willhotel", "WillHotel", "ultima-versao-hotel"),
         ):
-            self.assertIn(f"- edicao: {edicao}", self.texto)
-            self.assertIn(f"exe: {exe}", self.texto)
+            self.assertIn(f'"edicao":"{edicao}"', self.texto)
+            self.assertIn(f'"exe":"{exe}"', self.texto)
             self.assertIn(f"{edicao}:{exe}:", trecho)
             self.assertIn(f":{tag}", trecho)
 

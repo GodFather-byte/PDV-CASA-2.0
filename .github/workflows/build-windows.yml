@@ -46,7 +46,6 @@ concurrency:
 jobs:
   build:
     name: ${{ matrix.nome }} / Windows
-    if: ${{ (inputs.edicao || 'todas') == 'todas' || inputs.edicao == matrix.edicao }}
     runs-on: windows-latest
     timeout-minutes: 40
     defaults:
@@ -55,27 +54,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - edicao: willpdv
-            exe: WillPDV
-            nome: WillPDV
-            rede: "1"
-          - edicao: willadega
-            exe: WillAdega
-            nome: Will Adega
-            rede: ""
-          - edicao: willrestaurante
-            exe: WillRestaurante
-            nome: Will Restaurante
-            rede: ""
-          - edicao: willvariedades
-            exe: WillVariedades
-            nome: Will Variedades
-            rede: ""
-          - edicao: willhotel
-            exe: WillHotel
-            nome: Will Hotel
-            rede: ""
+        include: ${{ fromJSON(
+          (inputs.edicao == 'willpdv') && '[{"edicao":"willpdv","exe":"WillPDV","nome":"WillPDV","rede":"1"}]'
+          || (inputs.edicao == 'willadega') && '[{"edicao":"willadega","exe":"WillAdega","nome":"Will Adega","rede":""}]'
+          || (inputs.edicao == 'willrestaurante') && '[{"edicao":"willrestaurante","exe":"WillRestaurante","nome":"Will Restaurante","rede":""}]'
+          || (inputs.edicao == 'willvariedades') && '[{"edicao":"willvariedades","exe":"WillVariedades","nome":"Will Variedades","rede":""}]'
+          || (inputs.edicao == 'willhotel') && '[{"edicao":"willhotel","exe":"WillHotel","nome":"Will Hotel","rede":""}]'
+          || '[{"edicao":"willpdv","exe":"WillPDV","nome":"WillPDV","rede":"1"},{"edicao":"willadega","exe":"WillAdega","nome":"Will Adega","rede":""},{"edicao":"willrestaurante","exe":"WillRestaurante","nome":"Will Restaurante","rede":""},{"edicao":"willvariedades","exe":"WillVariedades","nome":"Will Variedades","rede":""},{"edicao":"willhotel","exe":"WillHotel","nome":"Will Hotel","rede":""}]') }}
     steps:
       - uses: actions/checkout@v4
 

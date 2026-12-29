@@ -39,7 +39,7 @@ class TestCiProtecao(unittest.TestCase):
         self.assertIn("workflow_dispatch", gatilhos)
         self.assertNotIn("push:", gatilhos)
         for edicao in ("willpdv", "willadega", "willrestaurante", "willvariedades", "willhotel"):
-            self.assertIn(f"- edicao: {edicao}", texto)
+            self.assertIn(f'"edicao":"{edicao}"', texto)
 
     def test_privado_sem_runner_economiza_windows(self):
         texto = (RAIZ / "testes.yml").read_text(encoding="utf-8")
