@@ -193,10 +193,7 @@ def _nomes_categoria(catalogo: dict) -> dict[int, tuple[str, str]]:
 
 def _vendas(db: Session, chave: str, inicio: date, fim: date) -> list[dict]:
     painel = _painel()
-    linhas = (db.query(painel.PainelVenda).filter(
-        painel.PainelVenda.chave_loja == chave,
-        painel.PainelVenda.dia >= inicio.isoformat(),
-        painel.PainelVenda.dia <= fim.isoformat()).all())
+    linhas = painel.leitura.vendas(db, chave, inicio.isoformat(), fim.isoformat())
     saida = []
     for linha in linhas:
         try:

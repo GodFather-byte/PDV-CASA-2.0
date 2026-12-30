@@ -261,7 +261,7 @@ def situacao_dos_caixas(db: Session, chave_loja: str, inicio: datetime, fim: dat
     from backend import painel
     inicio_s, fim_s = inicio.strftime(FORMATO), fim.strftime(FORMATO)
     vivo_desde = (fim - timedelta(hours=24)).strftime(FORMATO)
-    pares = painel._ler_caixas(db, chave_loja)
+    pares = painel._ler_caixas(db, chave_loja, texto_desde=vivo_desde)     # do caixa parado só interessa a hora
     vivos = [(linha, dados) for linha, dados in pares if (linha.recebido_em or "") >= vivo_desde]
     desvios, sangrias, abertos = [], [], []
     faltam = 0

@@ -39,11 +39,12 @@ from fastapi import APIRouter, BackgroundTasks, Body, Depends, FastAPI, Header, 
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import Column, Integer, String, Text, UniqueConstraint, inspect, text
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 from sqlalchemy.dialects.postgresql import insert as inserir_postgres
 from sqlalchemy.dialects.sqlite import insert as inserir_sqlite
 
 from backend.database import Base, SessionLocal, engine, get_db
+from backend import leitura_economica as leitura
 from backend import painel_devolucoes as devolucoes
 
 log = logging.getLogger("pdv.nuvem.painel")
@@ -68,6 +69,7 @@ RETENCAO_MINIMA_DIAS = 7      # um valor de ambiente errado (0, 1) não pode apa
 DIAS_CAIXA_PARADO = 14        # caixa que não manda retrato há tanto tempo deixou de existir (ou voltará e reaparece)
 INTERVALO_LIMPEZA_SEG = 6 * 3600
 LIMITE_CHAVES_TENTATIVAS = 500
+ANOTAR_USO_SEG = 10 * 60      # a hora do último uso da sessão é gravada no máximo a cada 10 min
 
 
 # ------------------------------------------------------------------ modelos
@@ -299,8 +301,9 @@ def sessao_do_dono(request: Request, authorization: Optional[str] = Header(None)
     sessao = db.query(PainelSessao).filter_by(token_hash=_hash(token)).first() if token else None
     if sessao is None or sessao.expira_em <= _agora():
         raise HTTPException(status_code=401, detail="Sessão inválida ou vencida. Entre de novo.")
-    sessao.ultimo_uso = _agora()
-    db.commit()
+    if (sessao.ultimo_uso or "") <= (datetime.now() - timedelta(seconds=ANOTAR_USO_SEG)).strftime("%Y-%m-%d %H:%M:%S"):
+        sessao.ultimo_uso = _agora()
+        db.commit()
     from backend.memoria_nuvem import memoria
     memoria.lembrar_sessao(token, sessao.chave_loja)
     return sessao
@@ -380,16 +383,20 @@ def _id_do_caixa(retrato: dict) -> str:
 def _guardar_retrato(db: Session, chave_loja: str, retrato: dict, enviado_em, agora: str) -> None:
     """Guarda (ou substitui) o retrato do caixa que mandou. Caixas diferentes da mesma loja não se sobrescrevem."""
     terminal_id = _id_do_caixa(retrato)
-    linha = db.query(PainelCaixa).filter_by(chave_loja=chave_loja, terminal_id=terminal_id).first()
+    # O retrato anterior vai ser trocado inteiro: não precisa sair do banco (defer).
+    linha = (db.query(PainelCaixa).options(defer(PainelCaixa.dados))
+             .filter_by(chave_loja=chave_loja, terminal_id=terminal_id).first())
     if linha is None:
         # Um caixa novo sempre entra: passando do limite, sai o que está calado há mais tempo.
-        antigos = db.query(PainelCaixa).filter_by(chave_loja=chave_loja).order_by(PainelCaixa.recebido_em).all()
+        antigos = (db.query(PainelCaixa).options(defer(PainelCaixa.dados)).filter_by(chave_loja=chave_loja)
+                   .order_by(PainelCaixa.recebido_em).all())
         for velho in antigos[:max(len(antigos) - MAX_CAIXAS_POR_LOJA + 1, 0)]:
             db.delete(velho)
         linha = PainelCaixa(chave_loja=chave_loja, terminal_id=terminal_id)
         db.add(linha)
     linha.terminal = _int(retrato.get("terminal"), 1)
     linha.dados = json.dumps(retrato, ensure_ascii=False)
+    leitura.lembrar_retrato(linha.dados)
     linha.momento = str(retrato.get("momento") or enviado_em or "")[:19] or None
     linha.recebido_em = agora
     if terminal_id != CAIXA_LEGADO:
@@ -399,10 +406,11 @@ def _guardar_retrato(db: Session, chave_loja: str, retrato: dict, enviado_em, ag
                                      PainelCaixa.recebido_em < corte).delete(synchronize_session=False)
 
 
-def _ler_caixas(db: Session, chave_loja: str) -> list[tuple[PainelCaixa, dict]]:
-    """Cada caixa da loja com o retrato já lido, na ordem do terminal."""
+def _ler_caixas(db: Session, chave_loja: str, texto_desde: str | None = None) -> list[tuple[leitura.Retrato, dict]]:
+    """Cada caixa da loja com o retrato já lido, na ordem do terminal. Com `texto_desde`, o caixa calado desde antes
+    disso vem sem os dados (só os horários)."""
     pares = []
-    for linha in db.query(PainelCaixa).filter_by(chave_loja=chave_loja).all():
+    for linha in leitura.retratos(db, PainelCaixa.chave_loja == chave_loja, texto_desde=texto_desde):
         try:
             dados = json.loads(linha.dados)
         except ValueError:
@@ -483,8 +491,9 @@ def _dias_recentes(db: Session, chave_loja: str, limite: int = 30) -> list[str]:
 
 
 def _vendas_do_dia(db: Session, chave_loja: str, dia: str) -> list[dict]:
-    linhas = (db.query(PainelVenda).filter_by(chave_loja=chave_loja, dia=dia)
-              .order_by(PainelVenda.fechada_em.desc(), PainelVenda.id.desc()).all())
+    # Mais nova primeiro; sem hora de fechamento vem antes, como o PostgreSQL ordena.
+    linhas = sorted(leitura.vendas(db, chave_loja, dia, dia),
+                    key=lambda l: (l.fechada_em is None, l.fechada_em or "", l.id), reverse=True)
     saida = []
     for l in linhas:
         try:
@@ -884,8 +893,7 @@ def agregar_periodo(linhas) -> dict:
 
 
 def _linhas_do_periodo(db: Session, chave_loja: str, de: str, ate: str):
-    return (db.query(PainelVenda.dia, PainelVenda.status, PainelVenda.total_cent, PainelVenda.dados)
-            .filter(PainelVenda.chave_loja == chave_loja, PainelVenda.dia >= de, PainelVenda.dia <= ate).all())
+    return [(v.dia, v.status, v.total_cent, v.dados) for v in leitura.vendas(db, chave_loja, de, ate)]
 
 
 def relatorio_periodo(db: Session, chave_loja: str, de: date, ate: date) -> dict:
@@ -910,34 +918,21 @@ def relatorio_periodo(db: Session, chave_loja: str, de: date, ate: date) -> dict
 def faturamento_do_mes(db: Session, chave_loja: str, ate: date) -> dict:
     """Do dia 1 até `ate`, comparado com o mesmo período do mês anterior."""
     inicio, fim, inicio_ant, fim_ant = faixa_mes_ate(ate)
-    atual = agregar_periodo(_linhas_do_periodo(db, chave_loja, inicio.isoformat(), fim.isoformat()))
-    anterior = agregar_periodo(_linhas_do_periodo(db, chave_loja, inicio_ant.isoformat(), fim_ant.isoformat()))
+    valor, quantas = leitura.total_fechado(db, chave_loja, inicio.isoformat(), fim.isoformat())
+    valor_ant, quantas_ant = leitura.total_fechado(db, chave_loja, inicio_ant.isoformat(), fim_ant.isoformat())
     return {
         "de": inicio.isoformat(), "ate": fim.isoformat(),
-        "faturamento_cent": atual["faturamento_cent"], "quantidade": atual["quantidade"],
+        "faturamento_cent": valor, "quantidade": quantas,
         "anterior": {"de": inicio_ant.isoformat(), "ate": fim_ant.isoformat(),
-                     "faturamento_cent": anterior["faturamento_cent"], "quantidade": anterior["quantidade"]},
-        "variacao_cent": atual["faturamento_cent"] - anterior["faturamento_cent"],
+                     "faturamento_cent": valor_ant, "quantidade": quantas_ant},
+        "variacao_cent": valor - valor_ant,
         "parcial": inicio_ant.isoformat() < _corte_das_vendas(),
     }
 
 
 def _servico_entre(db: Session, chave_loja: str, inicio: str, fim: str) -> tuple[int, bool]:
     """Soma a taxa de serviço das vendas fechadas no intervalo. O segundo valor diz se o caixa mandou o campo."""
-    linhas = (db.query(PainelVenda.dados).filter(
-        PainelVenda.chave_loja == chave_loja, PainelVenda.status == "fechada",
-        PainelVenda.dia >= inicio, PainelVenda.dia <= fim).all())
-    total = 0
-    tem = False
-    for (dados,) in linhas:
-        try:
-            v = json.loads(dados)
-        except (TypeError, ValueError):
-            continue
-        if isinstance(v, dict) and "servico_cent" in v:
-            tem = True
-            total += _int(v.get("servico_cent"))
-    return total, tem
+    return leitura.servico_fechado(db, chave_loja, inicio, fim)
 
 
 def _com_origem(itens: list[dict], origem: str) -> list[dict]:
@@ -1006,14 +1001,13 @@ def _meses_das_vendas(db: Session, chave_loja: str, ultimo: date) -> list[dict]:
     """Os meses que ainda estão nas vendas guardadas. O que a retenção já apagou fica zerado."""
     chaves = _chaves_meses(ultimo)
     primeiro = chaves[0] + "-01"
-    linhas = (db.query(PainelVenda.dia, PainelVenda.total_cent)
-              .filter(PainelVenda.chave_loja == chave_loja, PainelVenda.status == "fechada",
-                      PainelVenda.dia >= primeiro, PainelVenda.dia <= ultimo.isoformat()).all())
     somas: dict[str, dict] = defaultdict(lambda: {"faturamento_cent": 0, "quantidade": 0})
-    for dia, total in linhas:
+    for dia, status, total, quantas in leitura.totais_por_dia(db, chave_loja, primeiro, ultimo.isoformat()):
+        if status != "fechada":
+            continue
         mes = str(dia)[:7]
-        somas[mes]["faturamento_cent"] += _int(total)
-        somas[mes]["quantidade"] += 1
+        somas[mes]["faturamento_cent"] += total
+        somas[mes]["quantidade"] += quantas
     return _grade_meses(ultimo, somas)
 
 
@@ -1253,15 +1247,19 @@ def instalar(app: FastAPI, Loja, autenticar) -> APIRouter:
         batimento = dados.get("heartbeat")
         heartbeat_confirmado = False
         if isinstance(batimento, dict):
-            linha = db.query(PainelCaixa).filter_by(chave_loja=acesso.loja, terminal_id=_id_do_caixa(batimento)).first()
+            linha = (db.query(PainelCaixa).options(defer(PainelCaixa.dados))
+                     .filter_by(chave_loja=acesso.loja, terminal_id=_id_do_caixa(batimento)).first())
             if linha is not None:
                 linha.recebido_em = agora
                 linha.momento = str(dados.get("enviado_em") or agora)[:19]
-                foto = json.loads(linha.dados)
+                # O retrato que veio neste mesmo envio já está na linha; senão, vem da memória (ou do banco, se mudou).
+                so_no_banco = "dados" in inspect(linha).unloaded
+                foto = json.loads(leitura.texto_do_retrato(db, linha.id) if so_no_banco else linha.dados)
                 foto["momento"] = linha.momento
                 for campo in ("vendas_pendentes_envio", "devolucoes_pendentes_envio"):
                     foto[campo] = max(_int(batimento.get(campo)), 0)
                 linha.dados = json.dumps(foto, ensure_ascii=False)
+                leitura.lembrar_retrato(linha.dados)
                 heartbeat_confirmado = True
         db.commit()
         tarefas.add_task(limpeza_periodica)         # depois da resposta: o PDV não espera pela limpeza
@@ -1635,7 +1633,8 @@ def instalar(app: FastAPI, Loja, autenticar) -> APIRouter:
         caixas = [_caixa_publico(linha, dados_) for linha, dados_ in pares]
         dias = _dias_recentes(db, loja.chave_loja)
         dia = _dia_valido(dia) or retrato.get("dia_operacional") or (dias[0] if dias else date.today().isoformat())
-        r = resumo_do_dia(_vendas_do_dia(db, loja.chave_loja, dia))
+        do_dia = _vendas_do_dia(db, loja.chave_loja, dia)
+        r = resumo_do_dia(do_dia)
         reembolsos = devolucoes.resumo(db, loja.chave_loja, dia, dia)
         r["devolucoes"] = reembolsos
         r["vendas"].update({"bruto_cent": r["vendas"]["faturamento_cent"],
@@ -1648,7 +1647,7 @@ def instalar(app: FastAPI, Loja, autenticar) -> APIRouter:
         if gestao["faturamento_meses"] is None:
             gestao["faturamento_meses"] = _meses_das_vendas(db, loja.chave_loja, dia_op)
         pct = (gestao.get("modulos") or {}).get("comissao_garcom_pct") or 0
-        bar = indicadores_bar(_vendas_do_dia(db, loja.chave_loja, dia), pct)
+        bar = indicadores_bar(do_dia, pct)
         try:
             anterior = (date.fromisoformat(str(dia)[:10]) - timedelta(days=7)).isoformat()
         except ValueError:
@@ -1689,9 +1688,7 @@ def instalar(app: FastAPI, Loja, autenticar) -> APIRouter:
             raise HTTPException(status_code=422, detail="Informe o período como AAAA-MM-DD, com no máximo 400 dias.")
         loja = _loja(db, sessao.chave_loja)
         retrato, _, _ = _mais_recente(_ler_caixas(db, loja.chave_loja))
-        linhas = (db.query(PainelVenda).filter(
-            PainelVenda.chave_loja == loja.chave_loja, PainelVenda.dia >= inicio.isoformat(),
-            PainelVenda.dia <= fim.isoformat()).all())
+        linhas = leitura.vendas(db, loja.chave_loja, inicio.isoformat(), fim.isoformat())
         vendas = []
         for l in linhas:
             try:
@@ -1787,9 +1784,7 @@ def instalar(app: FastAPI, Loja, autenticar) -> APIRouter:
         retrato, _, _ = _retrato(db, sessao.chave_loja)
         ate = _data_segura(retrato.get("dia_operacional"), _hoje())
         de = (ate - timedelta(days=janela - 1)).isoformat()
-        linhas = (db.query(PainelVenda).filter(
-            PainelVenda.chave_loja == sessao.chave_loja, PainelVenda.status == "fechada",
-            PainelVenda.dia >= de, PainelVenda.dia <= ate.isoformat()).all())
+        linhas = [v for v in leitura.vendas(db, sessao.chave_loja, de, ate.isoformat()) if v.status == "fechada"]
         vendas = []
         for l in linhas:
             try:
@@ -1825,21 +1820,19 @@ def instalar(app: FastAPI, Loja, autenticar) -> APIRouter:
         retrato, _, _ = _retrato(db, sessao.chave_loja)
         ultimo = date.fromisoformat(retrato.get("dia_operacional") or date.today().isoformat())
         primeiro = (ultimo - timedelta(days=dias - 1)).isoformat()
-        linhas = (db.query(PainelVenda.dia, PainelVenda.status, PainelVenda.total_cent)
-                  .filter(PainelVenda.chave_loja == sessao.chave_loja, PainelVenda.dia >= primeiro,
-                          PainelVenda.dia <= ultimo.isoformat()).all())
+        linhas = leitura.totais_por_dia(db, sessao.chave_loja, primeiro, ultimo.isoformat())
         por_dia: dict[str, dict] = {}
         for n in range(dias):
             d = (ultimo - timedelta(days=dias - 1 - n)).isoformat()
             por_dia[d] = {"dia": d, "faturamento_cent": 0, "quantidade": 0, "canceladas": 0}
-        for dia_, status, total in linhas:
+        for dia_, status, total, quantas in linhas:
             if dia_ not in por_dia:
                 continue
             if status == "fechada":
-                por_dia[dia_]["faturamento_cent"] += _int(total)
-                por_dia[dia_]["quantidade"] += 1
+                por_dia[dia_]["faturamento_cent"] += total
+                por_dia[dia_]["quantidade"] += quantas
             else:
-                por_dia[dia_]["canceladas"] += 1
+                por_dia[dia_]["canceladas"] += quantas
         reembolsos = devolucoes.por_dia(db, sessao.chave_loja, primeiro, ultimo.isoformat())
         for d, registro in por_dia.items():
             registro["devolucoes_cent"] = reembolsos.get(d, 0)

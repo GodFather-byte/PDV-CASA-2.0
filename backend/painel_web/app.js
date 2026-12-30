@@ -20,6 +20,7 @@
   const REDE_ULTIMA = "willpdv.rede.ultima";            // loja (ou o resumo) que o dono da rede viu por último
   const RESUMO_DA_REDE = "";                            // valor do seletor para "Todas as lojas"
   const INTERVALO_AUTO_MS = 60000;
+  const INTERVALO_AVISOS_MS = 5 * 60000;   // bandeira 2, recado e pedidos de ajuda mudam pouco: a cada 5 min na volta automática
   const ESPERA_FLUSH_MS = 35000;
   const LIMITE_ATRASO_MIN = 10;
 
@@ -55,6 +56,7 @@
     paginaVendas: 1,
     carregando: false,
     ultimaAtualizacao: 0,
+    ultimosAvisos: 0,
     eventoInstalacao: null,
     lojas: null,           // lojas do dono (null = ainda não consultado)
   };
@@ -2239,7 +2241,7 @@
     mostrarRede();
   }
 
-  async function atualizarTudo() {
+  async function atualizarTudo(automatica) {
     if (!sessaoValida()) {
       encerrarSessao(false);
       return;
@@ -2259,7 +2261,11 @@
     try {
       await carregarResumo();
       sincronizarDatasDoAtalho();
-      const tarefas = [carregarHistorico(), carregarRanking(), carregarBandeira(), carregarRecado(), carregarPedidosAjuda()];
+      const tarefas = [carregarHistorico(), carregarRanking()];
+      if (automatica !== true || Date.now() - estado.ultimosAvisos >= INTERVALO_AVISOS_MS) {
+        estado.ultimosAvisos = Date.now();
+        tarefas.push(carregarBandeira(), carregarRecado(), carregarPedidosAjuda());
+      }
       // Dono de uma loja só consulta "Minhas lojas" uma vez; com duas ou mais, os números acompanham cada atualização.
       if (estado.lojas === null || estado.lojas.length > 1) tarefas.push(carregarLojas());
       if (estado.aba === "vendas") tarefas.push(carregarVendas());
@@ -3659,7 +3665,7 @@
     }
     async function atualizarAutomaticamente() {
       try {
-        if (document.visibilityState === "visible" && estado.token && !estado.aguardandoFlush) await atualizarTudo();
+        if (document.visibilityState === "visible" && estado.token && !estado.aguardandoFlush) await atualizarTudo(true);
       } finally {
         agendarAtualizacao();
       }

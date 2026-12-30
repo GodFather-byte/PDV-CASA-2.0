@@ -72,6 +72,7 @@ PostgreSQL fica na nuvem, sem dependência de internet para vender no caixa.
 | Custo congelado e rateio analítico de devoluções | `custos_venda.py`; fila imutável em `src/sync/devolucoes_envio.py` |
 | Envio por mudança, batimento leve e estado da fila | `src/sync/painel_ritmo.py`, `painel_status.py`; indicador em `ui_qt/estado_nuvem.py` |
 | Ledger e resumo de devoluções na nuvem | `backend/painel_devolucoes.py` |
+| Ler retratos e vendas na nuvem sem baixar de novo o que não mudou (o banco limita os dados que saem) | `backend/leitura_economica.py`; usar no lugar de `db.query(PainelCaixa)` e de ler `PainelVenda.dados`; testes `tests/test_leitura_economica.py` |
 | Verificador automático independente da sincronização | `src/atualizacao/servico.py`, iniciado por `ui_qt/app.py`; consulta HTTP padrão e trava por banco em `atualizacao/cliente.py`; testes `test_servico_atualizacao.py` |
 | Retomada e recuperação da atualização | `src/atualizacao/cliente.py`, `src/app.py`, `instalador/*.iss`; regressão em `tests/test_retomada_atualizacao.py` e execução real de cmd/descendentes no Windows em `tests/test_atualizacao_cmd_windows.py` |
 | Troca rápida da versão (preparar com o caixa vendendo, trocar em segundos, voltar) e central de atualizações | `src/atualizacao/rapida.py`, `cliente.py` (`_avancar_preparo`, `voltar_se_pedido`, regra da tela de entrada), `backend/atualizacao_remota.py` (liberação, piloto, recolher); guia `docs/ATUALIZACAO.md` |

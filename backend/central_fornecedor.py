@@ -90,12 +90,12 @@ def saude_das_lojas(db, momento: datetime | None = None) -> dict:
     Só o que a central já recebe para suporte. Nada de vendas ou valores da loja.
     """
     from backend.erros_caixa import ErroCaixa
-    from backend.painel import PainelCaixa
+    from backend.leitura_economica import retratos
     momento = momento or datetime.now()
     lojas: dict = defaultdict(lambda: {"ultimo_contato": None, "caixas": 0, "versao": None, "edicao_caixa": None,
                                        "erros_7d": 0, "chamados_abertos": 0, "atualizacao_travada": None})
     mais_nova: tuple = ()                           # a versão mais nova vista em qualquer caixa de qualquer loja
-    for c in db.query(PainelCaixa):
+    for c in retratos(db):
         s = lojas[c.chave_loja]
         s["caixas"] += 1
         if c.recebido_em and (s["ultimo_contato"] is None or c.recebido_em > s["ultimo_contato"]):
@@ -529,11 +529,12 @@ def instalar(app, Loja):
 
     @app.get("/v1/fornecedor/lojas/{chave}")
     def detalhes(chave: str, _=Depends(sessao), db=Depends(get_db)):
+        from backend.leitura_economica import retratos
         from backend.painel import PainelCaixa
         from backend.erros_caixa import listar as erros
         obter(db, chave)
         caixas = []
-        for c in db.query(PainelCaixa).filter_by(chave_loja=chave):
+        for c in retratos(db, PainelCaixa.chave_loja == chave):
             try:
                 foto = json.loads(c.dados)
             except (ValueError, TypeError):

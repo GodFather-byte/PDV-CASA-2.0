@@ -1,7 +1,10 @@
+import hashlib
 import os
+import sqlite3
 import time
 
 from sqlalchemy import create_engine, event
+from sqlalchemy.engine import Engine
 from sqlalchemy.orm import declarative_base
 from sqlalchemy.orm import sessionmaker
 
@@ -35,6 +38,15 @@ def argumentos_engine(url: str) -> dict:
 
 
 engine = create_engine(SQLALCHEMY_DATABASE_URL, **argumentos_engine(SQLALCHEMY_DATABASE_URL))
+
+
+@event.listens_for(Engine, "connect")
+def _md5_no_sqlite(conexao, _registro):
+    """O PostgreSQL já tem md5(); o SQLite (desenvolvimento e testes) ganha a mesma função. Ver leitura_economica."""
+    if isinstance(conexao, sqlite3.Connection):
+        conexao.create_function("md5", 1, lambda texto: None if texto is None else hashlib.md5(
+            str(texto).encode("utf-8"), usedforsecurity=False).hexdigest(), deterministic=True)
+
 
 # Quando este processo usou o banco pela última vez (relógio monotônico). Serve para as tarefas "de carona":
 # o Neon dorme 5 min depois da última consulta, então o que não tem pressa espera o banco já estar acordado por

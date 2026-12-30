@@ -17,6 +17,13 @@ Os cinco arquivos de geração e publicação de instaladores (`build-windows.ym
 Testes: `python -m tools.verificar`, `tests.test_ci_protecao`, `tests.test_empacotamento`,
 `tests.test_apps_desktop`, `tests.test_nuitka_build`, `tests.test_modernizacao_integracao`.
 
+## Saída de dados do banco da nuvem (30/12)
+
+O Supabase grátis limita a 5 GB por mês os dados que saem do banco. `backend/leitura_economica.py` passou a ler
+retratos e vendas pela marca (md5) e a baixar só o que mudou; totais do mês e do histórico são somados no banco.
+Leitura nova de retrato ou venda na nuvem deve passar por esse módulo. A cópia diária do banco
+continua baixando tudo todo dia.
+
 ## Continua pendente com o dono
 
 - Homologar no tablet/iPhone, na rede da loja e na impressora USB de verdade.
