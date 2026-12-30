@@ -4,7 +4,7 @@ O laço da conversa (`copiloto.conversar`) fala o formato da Anthropic: mensagen
 `tool_use` e `tool_result`. Este módulo converte isso para a API do Gemini e devolve a resposta no mesmo formato, para
 o laço não precisar saber qual IA respondeu.
 
-- A chave fica só na nuvem (GEMINI_API_KEY); o caixa nunca a vê. O modelo é GEMINI_MODELO (padrão: o Flash atual).
+- A chave fica só na nuvem (GEMINI_API_KEY); o caixa nunca a vê. O modelo é GEMINI_MODELO (padrão: o Flash-Lite).
 - Assinaturas de pensamento: os modelos 3 e 4 recusam a continuação se a resposta com chamada de função não voltar
   como veio. Por isso a resposta traz um bloco `gemini_partes` com as partes originais, que `_conteudos` devolve sem
   tocar. O laço ignora esse bloco (não é texto nem ferramenta) e só o carrega no histórico da pergunta.
@@ -21,10 +21,21 @@ from uuid import uuid4
 from fastapi import HTTPException
 
 URL_API = "https://generativelanguage.googleapis.com/v1beta/models/{modelo}:generateContent"
-MODELO_PADRAO = "gemini-3.8-flash"
+# Escolha do dono (30/12/2026): o Flash-Lite, que lê áudio, foto e PDF, chama ferramenta e custa uma fração do Flash.
+# Para mais qualidade, GEMINI_MODELO=gemini-3.8-flash na nuvem.
+MODELO_PADRAO = "gemini-3.5-flash-lite"
 PENSAMENTO_PADRAO = "low"               # pergunta de loja não precisa de raciocínio longo; "" deixa o padrão do modelo
 MAX_SAIDA = 16000                       # o pensamento conta na saída: sobra para a resposta não acabar no meio
 BLOCOS_DE_ARQUIVO = ("image", "document", "audio")
+
+
+class ErroDoGemini(HTTPException):
+    """O Gemini não respondeu. `codigo` é o do Google (429 = cota; 0 = sem conexão ou resposta vazia): o copiloto usa
+    para decidir se o Claude assume a pergunta."""
+
+    def __init__(self, detalhe: str, codigo: int = 0):
+        super().__init__(status_code=502, detail=detalhe)
+        self.codigo = codigo
 
 
 def configurado() -> bool:
@@ -118,6 +129,19 @@ def _conteudos(historico: list) -> list[dict]:
     return saida
 
 
+def sem_marcas(historico: list) -> list:
+    """A conversa sem o que só o Gemini entende (as partes originais e o id que ele deu a cada chamada), para o Claude
+    continuar a mesma pergunta de onde ela parou."""
+    limpo = []
+    for mensagem in historico:
+        blocos = mensagem.get("content")
+        if isinstance(blocos, list):
+            blocos = [{k: v for k, v in b.items() if k != "_gemini_id"} for b in blocos
+                      if isinstance(b, dict) and b.get("type") != "gemini_partes"]
+        limpo.append({**mensagem, "content": blocos})
+    return limpo
+
+
 # ------------------------------------------------------------------ chamada
 def _mensagem_de_erro(codigo: int, corpo: bytes) -> str:
     try:
@@ -157,9 +181,9 @@ def _pedir(corpo: dict, nome_modelo: str, abrir=urlopen) -> dict:
             texto = erro.read()
         except (OSError, AttributeError):
             texto = b""
-        raise HTTPException(status_code=502, detail=_mensagem_de_erro(erro.code, texto)) from None
+        raise ErroDoGemini(_mensagem_de_erro(erro.code, texto), erro.code) from None
     except (URLError, OSError, ValueError):
-        raise HTTPException(status_code=502, detail="Sem resposta do Gemini agora. Tente de novo.") from None
+        raise ErroDoGemini("Sem resposta do Gemini agora. Tente de novo.") from None
 
 
 def _uso(dados: dict) -> tuple[int, int]:
@@ -199,8 +223,8 @@ def chamar(corpo: dict, abrir=urlopen) -> dict:
     motivo = str(candidato.get("finishReason") or "")
     if not blocos:
         bloqueio = str((dados.get("promptFeedback") or {}).get("blockReason") or motivo or "sem conteúdo")
-        raise HTTPException(status_code=502, detail=f"O Gemini não devolveu resposta ({bloqueio}). Tente de novo, "
-                                                    "escreva o pedido de outro jeito ou escolha a outra IA.")
+        raise ErroDoGemini(f"O Gemini não devolveu resposta ({bloqueio}). Tente de novo, escreva o pedido de outro "
+                           "jeito ou escolha a outra IA.")
     tem_chamada = any(b["type"] == "tool_use" for b in blocos)
     blocos.append({"type": "gemini_partes", "partes": partes})
     entrada, saida = _uso(dados)

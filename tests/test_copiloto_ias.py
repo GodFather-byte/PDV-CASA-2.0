@@ -149,6 +149,14 @@ class TesteAdaptadorGemini(unittest.TestCase):
         self.assertEqual(tentativas, [True, False])
         self.assertEqual(r["content"][0]["text"], "Pronto.")
 
+    def test_modelo_padrao_e_o_flash_lite_e_a_variavel_troca(self):
+        self.assertEqual(gemini.MODELO_PADRAO, "gemini-3.5-flash-lite")
+        with mock.patch.dict(os.environ, {"GEMINI_MODELO": ""}):
+            self.assertEqual(gemini.modelo(), "gemini-3.5-flash-lite")
+        with mock.patch.dict(os.environ, {"GEMINI_MODELO": " gemini-3.8-flash "}):
+            self.assertEqual(gemini.modelo(), "gemini-3.8-flash")
+        self.assertEqual(ia.custo_nano("gemini-3.5-flash-lite", 1_000_000, 1_000_000), 300_000_000 + 2_500_000_000)
+
     def test_transcricao_do_audio(self):
         vistos = []
 
@@ -157,7 +165,7 @@ class TesteAdaptadorGemini(unittest.TestCase):
             return _Resposta(json.dumps(texto_gemini("aumente a skol para seis reais")).encode())
         texto, uso = gemini.transcrever([{"type": "audio", "source": {"media_type": "audio/wav", "data": WAV}}], abrir)
         self.assertEqual(texto, "aumente a skol para seis reais")
-        self.assertEqual(uso, ("gemini-3.8-flash", 1100, 70))
+        self.assertEqual(uso, (gemini.MODELO_PADRAO, 1100, 70))
         self.assertEqual(vistos[0]["contents"][0]["parts"][0], {"inlineData": {"mimeType": "audio/wav", "data": WAV}})
 
 
@@ -260,8 +268,8 @@ class TesteDuasIas(BaseCopiloto):
         self.assertEqual(self.banco.valor("SELECT preco_cent FROM produtos WHERE id = ?", (self.skol,)), novo)
         with nuvem.SessionLocal() as db:
             uso = db.query(ia.IaUso).filter_by(chave_loja="ADEGA-1").one()
-            self.assertEqual((uso.modelo, uso.tokens_entrada, uso.tokens_saida), ("gemini-3.8-flash", 2900, 170))
-            self.assertEqual(uso.custo_nano, 2900 * 1500 + 170 * 7500)
+            self.assertEqual((uso.modelo, uso.tokens_entrada, uso.tokens_saida), (gemini.MODELO_PADRAO, 2900, 170))
+            self.assertEqual(uso.custo_nano, 2900 * 300 + 170 * 2500)        # preço do Flash-Lite
             self.assertEqual(ia._registro(db, "ADEGA-1").usos_mes, 1)
 
     def test_audio_com_o_claude_escolhido_o_gemini_transcreve_e_conta_um_uso_so(self):
@@ -372,6 +380,120 @@ class TesteDuasIas(BaseCopiloto):
         self.assertEqual(self.http.post("/v1/painel/copiloto/conversas/apagar", json={"id": conversa["id"]},
                                         headers=self.dono).status_code, 404)
 
+    def usos(self):
+        with nuvem.SessionLocal() as db:
+            linhas = [(u.acao, u.modelo, u.tokens_entrada, u.tokens_saida, u.ok) for u in db.query(ia.IaUso).order_by(ia.IaUso.id)]
+            return linhas, ia._registro(db, "ADEGA-1").usos_mes
+
+    def test_gemini_sem_cota_o_claude_assume_a_mesma_pergunta_e_avisa(self):
+        sem_cota = gemini.ErroDoGemini("O Gemini recusou por limite de uso da chave (cota do Google).", 429)
+        with mock.patch.object(gemini, "_pedir", side_effect=sem_cota) as pedir, \
+                mock.patch.object(copiloto, "_chamar", side_effect=[falar("Vendeu R$ 500,00.")]) as claude:
+            r = self.mandar({"mensagens": [{"papel": "usuario", "texto": "quanto vendeu hoje?"}], "ia": "gemini",
+                             "conversa": None})
+        self.assertEqual(r.status_code, 200, r.text)
+        corpo = r.json()
+        self.assertEqual((corpo["ia"], corpo["texto"]), ("claude", "Vendeu R$ 500,00."))
+        self.assertEqual(corpo["aviso"], "O Gemini ficou sem cota agora, então quem respondeu foi o Claude.")
+        self.assertEqual((pedir.call_count, claude.call_count), (1, 1))
+        self.assertEqual(claude.call_args.args[0]["model"], copiloto.MODELO_PADRAO)
+        linhas, usos = self.usos()
+        self.assertEqual(linhas, [("copiloto", copiloto.MODELO_PADRAO, 1200, 80, True)])
+        self.assertEqual(usos, 1)                                                   # uma pergunta, um uso
+        aberta = self.http.get(f"/v1/painel/copiloto/conversas/{corpo['conversa']['id']}", headers=self.dono).json()
+        self.assertEqual((aberta["mensagens"][1]["ia"], aberta["mensagens"][1]["aviso"]), ("claude", corpo["aviso"]))
+
+    def test_reserva_no_meio_da_pergunta_continua_de_onde_o_gemini_parou(self):
+        novo = self.skol_preco + 100
+        do_gemini = [chamada_gemini("buscar_produtos", {"termo": "skol"}),
+                     gemini.ErroDoGemini("O Gemini recusou por limite de uso da chave (cota do Google).", 429)]
+        do_claude = [usar("propor_alterar_produtos", {"alteracoes": [{"produto_id": self.skol, "preco_cent": novo}]}, "t9"),
+                     falar("Preparei. Toque em Confirmar.")]
+        with mock.patch.object(gemini, "_pedir", side_effect=do_gemini), \
+                mock.patch.object(copiloto, "_chamar", side_effect=do_claude) as claude:
+            r = self.mandar({"mensagens": [{"papel": "usuario", "texto": "skol mais um real"}], "ia": "gemini"})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual((r.json()["ia"], len(r.json()["propostas"])), ("claude", 1))
+        recebido = claude.call_args_list[0].args[0]["messages"]
+        # O Claude recebe a consulta que o Gemini já tinha feito, sem nada que só o Gemini entende.
+        self.assertEqual([m["role"] for m in recebido[:3]], ["user", "assistant", "user"])
+        chamada = recebido[1]["content"]
+        self.assertEqual([b["type"] for b in chamada], ["tool_use"])
+        self.assertEqual(set(chamada[0]), {"type", "id", "name", "input"})
+        self.assertEqual(recebido[2]["content"][0]["tool_use_id"], chamada[0]["id"])
+        self.assertIn('"id": %d' % self.skol, recebido[2]["content"][0]["content"])   # o produto de verdade
+        self.assertNotIn("gemini_partes", json.dumps(recebido))
+        linhas, usos = self.usos()
+        self.assertEqual(linhas[0], ("copiloto", gemini.MODELO_PADRAO, 900, 50, False))   # o que o Gemini gastou
+        self.assertEqual(linhas[1][:2], ("copiloto", copiloto.MODELO_PADRAO))
+        self.assertEqual((len(linhas), usos), (2, 1))
+
+    def test_reserva_nao_vale_para_audio_sem_claude_nem_do_claude_para_o_google(self):
+        fora = gemini.ErroDoGemini("Sem resposta do Gemini agora. Tente de novo.")
+        pergunta = {"mensagens": [{"papel": "usuario", "texto": "oi"}], "ia": "gemini"}
+        falada = {"mensagens": [{"papel": "usuario", "texto": "", "arquivos": [{"tipo": "audio/wav", "dados": WAV}]}],
+                  "ia": "gemini"}
+        with mock.patch.object(gemini, "_pedir", side_effect=fora), mock.patch.object(copiloto, "_chamar") as claude:
+            r = self.mandar(falada)                                # áudio: o Claude não ouve, então o erro aparece
+            self.assertEqual((r.status_code, r.json()["detail"]), (502, "Sem resposta do Gemini agora. Tente de novo."))
+            with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": ""}):
+                self.assertEqual(self.mandar(pergunta).status_code, 502)       # sem a chave do Claude não há reserva
+            claude.assert_not_called()
+        # O contrário não existe: o que foi para o Claude não vai sozinho para o Google.
+        with mock.patch.object(copiloto, "_chamar", side_effect=copiloto.HTTPException(status_code=502, detail="A IA respondeu com erro (529). Tente de novo.")), \
+                mock.patch.object(gemini, "_pedir") as pedir:
+            r = self.mandar({"mensagens": [{"papel": "usuario", "texto": "oi"}], "ia": "claude"})
+        self.assertEqual(r.status_code, 502)
+        pedir.assert_not_called()
+        # O motivo técnico (chave, modelo) só o fornecedor lê.
+        chave_ruim = gemini.ErroDoGemini("A chave do Gemini não foi aceita pelo Google. Confira a GEMINI_API_KEY na nuvem.", 403)
+        with mock.patch.object(gemini, "_pedir", side_effect=chave_ruim), \
+                mock.patch.object(copiloto, "_chamar", side_effect=[falar("Oi."), falar("Oi.")]):
+            do_dono = self.mandar(pergunta).json()["aviso"]
+            central = TestClient(nuvem.app, base_url="https://testserver")
+            self.addCleanup(central.close)
+            entrada = central.post("/v1/fornecedor/login", json={"credencial": "token-de-teste"},
+                                   headers={"X-Central-Login": "1"})
+            do_fornecedor = central.post("/v1/fornecedor/copiloto/mensagem", json=pergunta,
+                                         headers={"X-Central-CSRF": entrada.json()["csrf"]}).json()["aviso"]
+        self.assertEqual(do_dono, "O Gemini não respondeu agora, então quem respondeu foi o Claude.")
+        self.assertIn("GEMINI_API_KEY", do_fornecedor)
+
+    def test_no_caixa_cada_operador_tem_as_suas_conversas(self):
+        caixa = {"Authorization": "Bearer " + self.banco.cfg("api_token")}
+        gerente, estoquista = {**caixa, "X-PDV-Operador": "3"}, {**caixa, "X-PDV-Operador": "8"}
+        novo = self.skol_preco + 10
+        with mock.patch.object(copiloto, "_chamar", side_effect=[
+                usar("propor_alterar_produtos", {"alteracoes": [{"produto_id": self.skol, "preco_cent": novo}]}),
+                falar("Toque em Confirmar.")]):
+            r = self.mandar({"mensagens": [{"papel": "usuario", "texto": "quanto devo aos fornecedores?"}],
+                             "conversa": None}, "/v1/copiloto/mensagem", gerente)
+        self.assertEqual(r.status_code, 200, r.text)
+        conversa, proposta = r.json()["conversa"]["id"], r.json()["propostas"][0]
+        do_gerente = self.http.get("/v1/copiloto/conversas", headers=gerente).json()["conversas"]
+        self.assertEqual([c["id"] for c in do_gerente], [conversa])
+        # Quem entra depois, com outro usuário, não lista, não abre, não apaga e não mexe no cartão do gerente.
+        self.assertEqual(self.http.get("/v1/copiloto/conversas", headers=estoquista).json()["conversas"], [])
+        self.assertEqual(self.http.get(f"/v1/copiloto/conversas/{conversa}", headers=estoquista).status_code, 404)
+        self.assertEqual(self.http.post("/v1/copiloto/conversas/apagar", json={"id": conversa},
+                                        headers=estoquista).status_code, 404)
+        self.assertFalse(self.http.post("/v1/copiloto/descartar", headers=estoquista, json={
+            "conversa": conversa, "assinatura": proposta["assinatura"]}).json()["ok"])
+        self.assertEqual(self.http.get("/v1/copiloto/conversas", headers=caixa).json()["conversas"], [])   # sem número
+        for invalido in ("abc", "3; DROP", "1234567890", " "):
+            lista = self.http.get("/v1/copiloto/conversas", headers={**caixa, "X-PDV-Operador": invalido})
+            self.assertEqual(lista.json()["conversas"], [], invalido)
+        # O gerente confirma pela conversa dele e o cartão fica marcado.
+        ok = self.http.post("/v1/copiloto/confirmar", json={"proposta": proposta, "conversa": conversa}, headers=gerente)
+        self.assertEqual(ok.status_code, 200, ok.text)
+        aberta = self.http.get(f"/v1/copiloto/conversas/{conversa}", headers=gerente).json()
+        self.assertIn("Confirmado", aberta["mensagens"][1]["propostas"][0]["situacao"])
+        with nuvem.SessionLocal() as db:
+            self.assertEqual([c.origem for c in db.query(conversas.CopilotoConversa).all()], ["caixa:3"])
+        # O número do operador não muda quem a IA acha que está falando, nem vale para o dono.
+        self.assertEqual(copiloto.gaveta_de("dono")(mock.Mock(headers={"x-pdv-operador": "3"})), "dono")
+        self.assertEqual(copiloto.gaveta_de("caixa")(mock.Mock(headers={"x-pdv-operador": "3"})), "caixa:3")
+
     def test_descartar_marca_o_cartao_e_o_historico_tem_limite(self):
         with mock.patch.object(copiloto, "_chamar", side_effect=[
                 usar("propor_ajuste_estoque", {"ajustes": [{"produto_id": self.skol, "tipo": "entrada", "quantidade": 3}]}),
@@ -410,7 +532,7 @@ class TesteChatDaWeb(unittest.TestCase):
         js = self.ler("copiloto_web/copiloto.js")
         for trecho in ('formato: "markdown"', "ia: estado.ia", "conversa: estado.conversa", 'chamar("/conversas")',
                        'chamar("/conversas/apagar"', 'chamar("/descartar"', 'chamar("/confirmar"', "audio/wav",
-                       "application/pdf", "MediaRecorder", "Tentar de novo", "Copiar", "info.recado"):
+                       "application/pdf", "MediaRecorder", "Tentar de novo", "Copiar", "info.recado", "r.aviso"):
             self.assertIn(trecho, js, trecho)
         for proibido in ("innerHTML", "insertAdjacentHTML", "outerHTML", ".style.", "eval(", "document.write"):
             self.assertNotIn(proibido, js, proibido)

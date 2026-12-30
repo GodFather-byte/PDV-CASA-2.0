@@ -21,6 +21,31 @@ MAX_LINHAS = 40
 SIM = ("s", "sim", "true", "1", "verdadeiro", "ligado", "ligar", "on")
 NAO = ("n", "nao", "false", "0", "falso", "desligado", "desligar", "off")
 SEM_RETAGUARDA = "A loja ainda não ligou a retaguarda no caixa (Configurações > Nuvem), então a nuvem não tem os cadastros."
+SEM_ACESSO = "O operador que está no caixa não tem acesso a {}. Quem tem esse acesso precisa entrar no caixa para pedir."
+
+
+# ------------------------------------------------------------------ o que o operador do caixa pode
+def limites_do_caixa(recursos) -> dict:
+    """O caixa manda em `recursos` o que o operador logado alcança: "cadastro:<entidade>", "config" e "contas". Aqui
+    vira o limite da conversa, para a IA não ler nem propor o que a tela do caixa negaria a esse operador."""
+    recursos = [str(r) for r in recursos or [] if isinstance(r, str)][:80]
+    return {"entidades": {r[len("cadastro:"):] for r in recursos if r.startswith("cadastro:")},
+            "config": "config" in recursos, "contas": "contas" in recursos}
+
+
+def _limites(loja) -> dict | None:
+    """None: dono e fornecedor, que alcançam tudo."""
+    return getattr(loja, "limites", None)
+
+
+def _pode_entidade(loja, chave: str) -> bool:
+    limites = _limites(loja)
+    return limites is None or chave in limites["entidades"]
+
+
+def _pode(loja, o_que: str) -> bool:
+    limites = _limites(loja)
+    return limites is None or bool(limites.get(o_que))
 
 
 # ------------------------------------------------------------------ leitura do espelho
@@ -42,6 +67,16 @@ def _entidade(loja, chave) -> dict | None:
     if chave in ENTIDADES_FORA:
         return None
     return next((e for e in _esquema(loja).get("entidades") or [] if e.get("chave") == chave), None)
+
+
+def _entidade_ou_erro(loja, chave) -> tuple[dict | None, dict | None]:
+    """(entidade, None) ou (None, {"erro": ...}): cadastro que não existe, fechado para a IA ou fora do alcance do operador."""
+    ent = _entidade(loja, chave)
+    if ent is None:
+        return None, {"erro": "Cadastro desconhecido ou fechado para o copiloto. Use listar_cadastros."}
+    if not _pode_entidade(loja, ent["chave"]):
+        return None, {"erro": SEM_ACESSO.format(f"cadastro de {_titulo(ent)}")}
+    return ent, None
 
 
 def _linhas(loja, chave: str) -> list[dict]:
@@ -110,20 +145,28 @@ def listar_cadastros(loja) -> dict:
     esquema = _esquema(loja)
     if not esquema:
         return {"erro": SEM_RETAGUARDA}
-    return {"cadastros": [{"entidade": e.get("chave"), "nome": _titulo(e)}
-                          for e in esquema.get("entidades") or [] if e.get("chave") not in ENTIDADES_FORA],
-            "secoes_de_configuracao": sorted({str(c.get("secao")) for c in (esquema.get("config") or {}).get("campos") or []}),
-            "contas_a_pagar": bool(esquema.get("contas")), "caderneta": bool(esquema.get("caderneta")),
-            "fica_no_caixa": "Operadores, senhas e permissões; nuvem, e-mail e integrações."}
+    abertos = [e for e in esquema.get("entidades") or [] if e.get("chave") not in ENTIDADES_FORA]
+    resposta = {"cadastros": [{"entidade": e.get("chave"), "nome": _titulo(e)} for e in abertos
+                              if _pode_entidade(loja, e.get("chave"))],
+                "secoes_de_configuracao": sorted({str(c.get("secao")) for c in (esquema.get("config") or {}).get("campos") or []})
+                if _pode(loja, "config") else [],
+                "contas_a_pagar": bool(esquema.get("contas")) and _pode(loja, "contas"),
+                "caderneta": bool(esquema.get("caderneta")),
+                "fica_no_caixa": "Operadores, senhas e permissões; nuvem, e-mail e integrações."}
+    fechados = [_titulo(e) for e in abertos if not _pode_entidade(loja, e.get("chave"))]
+    fechados += ["Configurações"] * (not _pode(loja, "config")) + ["Contas a pagar"] * (not _pode(loja, "contas"))
+    if fechados:
+        resposta["sem_acesso_para_este_operador"] = fechados
+    return resposta
 
 
 def ver_cadastro(loja, entidade, termo: str = "", registro_id=None, limite=None) -> dict:
     """Os registros de um cadastro (ou um só, completo) e os campos que dá para mudar."""
     if not _esquema(loja):
         return {"erro": SEM_RETAGUARDA}
-    ent = _entidade(loja, entidade)
-    if ent is None:
-        return {"erro": "Cadastro desconhecido ou fechado para o copiloto. Use listar_cadastros."}
+    ent, erro = _entidade_ou_erro(loja, entidade)
+    if erro:
+        return erro
     campos = _editaveis(ent)
     linhas = _linhas(loja, ent["chave"])
     total = len(linhas)
@@ -162,6 +205,8 @@ def ver_configuracoes(loja, busca: str = "", secao: str = "") -> dict:
     esquema = _esquema(loja)
     if not esquema:
         return {"erro": SEM_RETAGUARDA}
+    if not _pode(loja, "config"):
+        return {"erro": SEM_ACESSO.format("configurações")}
     config = esquema.get("config") or {}
     valores = config.get("valores") or {}
     palavras, alvo_secao = _norm(busca).split(), _norm(secao)
@@ -185,6 +230,8 @@ def ver_configuracoes(loja, busca: str = "", secao: str = "") -> dict:
 def contas_a_pagar(loja) -> dict:
     """Contas em aberto (com o id, para quitar) e as listas que uma conta nova precisa."""
     from backend.retaguarda import secao
+    if not _pode(loja, "contas"):
+        return {"erro": SEM_ACESSO.format("contas a pagar")}
     dados, quando = secao(loja.db, loja.chave, "financeiro")
     dados = dados if isinstance(dados, dict) else {}
     contas = [c for c in dados.get("contas") or [] if not c.get("dt_quitacao")]
@@ -273,9 +320,9 @@ def salvar_cadastro(grupo, entidade, registros) -> dict:
     loja = grupo.loja
     if not _esquema(loja):
         return {"erro": SEM_RETAGUARDA}
-    ent = _entidade(loja, entidade)
-    if ent is None:
-        return {"erro": "Cadastro desconhecido ou fechado para o copiloto. Use listar_cadastros."}
+    ent, erro = _entidade_ou_erro(loja, entidade)
+    if erro:
+        return erro
     if not isinstance(registros, list) or not 0 < len(registros) <= MAX_REGISTROS:
         return {"erro": f"Informe de 1 a {MAX_REGISTROS} registros."}
     campos = _editaveis(ent)
@@ -344,9 +391,9 @@ def excluir_cadastro(grupo, entidade, ids) -> dict:
     loja = grupo.loja
     if not _esquema(loja):
         return {"erro": SEM_RETAGUARDA}
-    ent = _entidade(loja, entidade)
-    if ent is None:
-        return {"erro": "Cadastro desconhecido ou fechado para o copiloto. Use listar_cadastros."}
+    ent, erro = _entidade_ou_erro(loja, entidade)
+    if erro:
+        return erro
     if not isinstance(ids, list) or not 0 < len(ids) <= MAX_EXCLUSOES:
         return {"erro": f"Informe de 1 a {MAX_EXCLUSOES} registros para excluir."}
     atuais = {l.get("id"): l for l in _linhas(loja, ent["chave"])}
@@ -366,6 +413,8 @@ def configuracoes(grupo, alteracoes) -> dict:
     config = _esquema(loja).get("config") or {}
     if not config:
         return {"erro": SEM_RETAGUARDA}
+    if not _pode(loja, "config"):
+        return {"erro": SEM_ACESSO.format("configurações")}
     campos = {c.get("chave"): c for c in config.get("campos") or []}
     valores = config.get("valores") or {}
     pares = _pares(alteracoes, "chave")
@@ -417,6 +466,8 @@ def _data(texto, rotulo: str, obrigatoria: bool = False) -> str | None:
 
 def incluir_contas(grupo, contas) -> dict:
     loja = grupo.loja
+    if not _pode(loja, "contas"):
+        return {"erro": SEM_ACESSO.format("contas a pagar")}
     if not _esquema(loja).get("contas"):
         return {"erro": "O módulo de contas a pagar está desligado nesta loja (ou a retaguarda não está ligada)."}
     if not isinstance(contas, list) or not 0 < len(contas) <= MAX_REGISTROS:
@@ -466,6 +517,8 @@ def incluir_contas(grupo, contas) -> dict:
 
 def quitar_contas(grupo, ids, data=None) -> dict:
     loja = grupo.loja
+    if not _pode(loja, "contas"):
+        return {"erro": SEM_ACESSO.format("contas a pagar")}
     from backend.retaguarda import secao
     dados, _ = secao(loja.db, loja.chave, "financeiro")
     abertas = {c.get("id"): c for c in (dados or {}).get("contas") or [] if not c.get("dt_quitacao")}

@@ -1,7 +1,7 @@
 """Histórico das conversas do copiloto, guardado na nuvem para continuar depois ou em outro aparelho.
 
 Cada conversa é de uma loja (a central usa a chave "CENTRAL") e de uma origem (caixa, dono, fornecedor): o caixa não
-vê a conversa do dono, nem o contrário. Fica só o texto, os cartões de proposta e a marca de que houve anexo; foto,
+vê a conversa do dono, nem o contrário. No caixa a origem leva o número do operador ("caixa:7"): cada um vê as suas. Fica só o texto, os cartões de proposta e a marca de que houve anexo; foto,
 PDF e áudio não são guardados. As mais antigas saem sozinhas.
 """
 from __future__ import annotations
@@ -103,7 +103,8 @@ def gravar(db: Session, chave_loja: str, origem: str, conversa_id, pergunta: dic
                       **({"anexos": pergunta["anexos"]} if pergunta.get("anexos") else {})})
     propostas = [{k: p.get(k) for k in CAMPOS_DA_PROPOSTA if k in p} for p in resposta.get("propostas") or []]
     mensagens.append({"papel": "copiloto", "texto": str(resposta.get("texto") or ""), "quando": agora,
-                      "ia": resposta.get("ia") or "", **({"propostas": propostas} if propostas else {})})
+                      "ia": resposta.get("ia") or "", **({"propostas": propostas} if propostas else {}),
+                      **({"aviso": str(resposta["aviso"])[:300]} if resposta.get("aviso") else {})})
     mensagens = mensagens[-MAX_GUARDADAS:]
     texto = json.dumps(mensagens, ensure_ascii=False, separators=(",", ":"))
     while len(texto.encode("utf-8")) > MAX_BYTES and len(mensagens) > 2:

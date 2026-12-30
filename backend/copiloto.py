@@ -27,6 +27,7 @@ from urllib.request import Request, urlopen
 from pathlib import Path
 
 from fastapi import APIRouter, Body, Depends, FastAPI, HTTPException
+from fastapi import Request as PedidoHttp          # `Request` aqui é o da urllib, usado para chamar a IA
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
 
@@ -131,6 +132,7 @@ class Loja:
     def __init__(self, db: Session, chave: str, nome: str):
         self.db, self.chave, self.nome = db, chave, nome
         self._produtos = None
+        self.limites = None                    # no caixa: o que o operador logado alcança (copiloto_cadastros)
 
     def produtos(self) -> list[dict]:
         if self._produtos is None:
@@ -794,7 +796,9 @@ def _sistema(nome: str, central: bool, origem: str, dia_da_loja: str = "", forma
         "para cada tipo de produto e proponha com propor_alterar_produtos (campo ncm). Só proponha código que veio de "
         "consultar_ncm. Se ficar em dúvida entre dois códigos, diga a dúvida e pergunte em vez de chutar. Sempre "
         "avise em uma frase que o contador da loja deve conferir, porque NCM errado muda o imposto.\n"
-        + (OUTROS_CADASTROS if completo else "") +
+        + (OUTROS_CADASTROS if completo else "")
+        + ("No caixa você alcança só o que o operador logado alcança. Se uma ferramenta disser que ele não tem acesso, "
+           "diga isso em uma frase e não tente outro caminho.\n" if completo and origem == "caixa" else "") +
         "Fotos: o usuário pode mandar foto de produto, prateleira, nota de compra ou lista escrita. Leia o que der "
         "(nome, marca, volume, código de barras, preço) e use para achar o produto, sugerir o NCM ou preparar um "
         "cadastro. Se a foto estiver ilegível, peça outra. Não descreva pessoas que apareçam na foto. PDF (nota de "
@@ -1019,16 +1023,26 @@ def _ouvir(db: Session, registro, historico: list, abrir) -> str:
     return falado
 
 
+def _tem_audio(historico: list) -> bool:
+    return any(isinstance(b, dict) and b.get("type") == "audio"
+               for m in historico if isinstance(m.get("content"), list) for b in m["content"])
+
+
 def conversar(db: Session, *, nome: str, origem: str, mensagens, abrir_loja, registro, central: bool = False,
               abrir=urlopen, ia_pedida: str = "", formato: str = "", completo: bool = True) -> dict:
-    """Uma pergunta do usuário: o modelo consulta e propõe com as ferramentas até responder em texto."""
+    """Uma pergunta do usuário: o modelo consulta e propõe com as ferramentas até responder em texto.
+
+    Reserva: se o Gemini recusar (a cota gratuita acabou, a chave caiu, o Google está fora do ar) e o Claude estiver
+    configurado, o Claude assume a mesma pergunta de onde ela parou e a resposta avisa. O contrário não acontece: o
+    que o usuário mandou para o Claude não vai sozinho para o Google."""
     provedor = _escolher_ia(ia_pedida)
     historico = _historico(mensagens)
     falado = _ouvir(db, registro, historico, abrir) if provedor == "claude" else ""
+    modelo_claude = os.environ.get("COPILOTO_MODELO") or MODELO_PADRAO
     if provedor == "gemini":
         modelo, chamar = gemini.modelo(), gemini.chamar
     else:
-        modelo, chamar = os.environ.get("COPILOTO_MODELO") or MODELO_PADRAO, _chamar
+        modelo, chamar = modelo_claude, _chamar
     ferramentas = _ferramentas(central, completo)
     dia_da_loja = ""
     if not central:
@@ -1040,10 +1054,25 @@ def conversar(db: Session, *, nome: str, origem: str, mensagens, abrir_loja, reg
     lojas: dict = {}
     propostas: dict = {}
     entrada = saida = 0
-    texto = ""
+    texto = aviso = ""
     for _ in range(MAX_RODADAS):
-        dados = chamar({"model": modelo, "max_tokens": MAX_RESPOSTA, "system": sistema, "tools": ferramentas,
-                        "messages": historico}, abrir)
+        pedido = {"model": modelo, "max_tokens": MAX_RESPOSTA, "system": sistema, "tools": ferramentas,
+                  "messages": historico}
+        try:
+            dados = chamar(pedido, abrir)
+        except gemini.ErroDoGemini as erro:
+            if not os.environ.get("ANTHROPIC_API_KEY") or _tem_audio(historico):
+                raise                              # sem reserva; e áudio só o Gemini entende
+            if entrada or saida:                   # o que o Gemini já gastou nesta pergunta fica na conta dele
+                ia._anotar(db, registro, "copiloto", (modelo, entrada, saida), False, contar=False)
+                entrada = saida = 0
+            motivo = "ficou sem cota agora" if erro.codigo == 429 else "não respondeu agora"
+            aviso = f"O Gemini {motivo}, então quem respondeu foi o Claude."
+            if origem == "fornecedor" and erro.codigo != 429:      # só o fornecedor conserta chave e modelo
+                aviso += f" Motivo: {erro.detail}"
+            provedor, modelo, chamar = "claude", modelo_claude, _chamar
+            historico = gemini.sem_marcas(historico)
+            dados = chamar({**pedido, "model": modelo, "messages": historico}, abrir)
         uso = dados.get("usage") or {}
         entrada += int(uso.get("input_tokens") or 0) + int(uso.get("cache_read_input_tokens") or 0) \
             + int(uso.get("cache_creation_input_tokens") or 0)
@@ -1070,7 +1099,8 @@ def conversar(db: Session, *, nome: str, origem: str, mensagens, abrir_loja, reg
     ia._anotar(db, registro, "copiloto", (modelo, entrada, saida), bool(texto))
     cartoes = [{k: p[k] for k in ("id", "loja", "titulo", "linhas", "comandos", "assinatura")}
                for grupo in propostas.values() for p in grupo.itens]
-    return {"texto": texto or "Pronto.", "propostas": cartoes, "ia": provedor, **({"ouvido": falado} if falado else {})}
+    return {"texto": texto or "Pronto.", "propostas": cartoes, "ia": provedor, **({"ouvido": falado} if falado else {}),
+            **({"aviso": aviso} if aviso else {})}
 
 
 def confirmar(db: Session, chave_loja: str, proposta: dict, autor: str) -> dict:
@@ -1141,50 +1171,71 @@ def _pergunta_guardada(corpo: dict, resposta: dict) -> dict:
     return {"texto": texto, "anexos": {k: v for k, v in anexos.items() if v}}
 
 
-def _responder(db: Session, corpo: dict, escopo: str, origem: str, **argumentos) -> dict:
-    """Conversa e, quando a tela manda o campo `conversa` (as telas novas mandam), guarda a pergunta e a resposta."""
+def _responder(db: Session, corpo: dict, escopo: str, origem: str, gaveta: str = "", **argumentos) -> dict:
+    """Conversa e, quando a tela manda o campo `conversa` (as telas novas mandam), guarda a pergunta e a resposta na
+    `gaveta` de quem conversa (por padrão, a própria origem)."""
     r = conversar(db, origem=origem, mensagens=corpo.get("mensagens"), ia_pedida=str(corpo.get("ia") or ""),
                   formato="markdown" if corpo.get("formato") == "markdown" else "", **argumentos)
     if "conversa" in corpo:
-        r["conversa"] = conversas.gravar(db, escopo, origem, corpo.get("conversa"), _pergunta_guardada(corpo, r), r)
+        r["conversa"] = conversas.gravar(db, escopo, gaveta or origem, corpo.get("conversa"),
+                                         _pergunta_guardada(corpo, r), r)
         db.commit()
     return r
 
 
-def _rotas_do_historico(router: APIRouter, prefixo: str, escopo_da_sessao, origem: str, ao_apagar=None) -> None:
+def gaveta_de(autor: str):
+    """Dependência que diz onde as conversas de um pedido ficam guardadas. No caixa cada operador tem a sua gaveta
+    (o caixa manda o número dele no cabeçalho X-PDV-Operador): o que o gerente perguntou não aparece para quem entra
+    depois com um acesso menor. Dono e fornecedor têm uma gaveta só."""
+    def gaveta(request: PedidoHttp) -> str:
+        operador = (request.headers.get("x-pdv-operador") or "").strip() if autor == "caixa" else ""
+        return f"{autor}:{operador}" if operador.isdigit() and len(operador) <= 9 else autor
+    return gaveta
+
+
+def _rotas_do_historico(router: APIRouter, prefixo: str, escopo_da_sessao, gaveta_da_sessao, ao_apagar=None) -> None:
     """Conversas guardadas: listar, abrir, apagar e marcar a proposta descartada. Só GET e POST (as três páginas e o
     caixa já sabem fazer esses dois). `ao_apagar(db, escopo, título)`: a central registra na auditoria."""
     @router.get(prefixo + "/conversas")
-    def listar_conversas(escopo: str = Depends(escopo_da_sessao), db: Session = Depends(get_db)):
-        return {"conversas": conversas.listar(db, escopo, origem)}
+    def listar_conversas(escopo: str = Depends(escopo_da_sessao), gaveta: str = Depends(gaveta_da_sessao),
+                         db: Session = Depends(get_db)):
+        return {"conversas": conversas.listar(db, escopo, gaveta)}
 
     @router.get(prefixo + "/conversas/{conversa_id}")
-    def abrir_conversa(conversa_id: int, escopo: str = Depends(escopo_da_sessao), db: Session = Depends(get_db)):
-        conversa = conversas.abrir(db, escopo, origem, conversa_id)
+    def abrir_conversa(conversa_id: int, escopo: str = Depends(escopo_da_sessao),
+                       gaveta: str = Depends(gaveta_da_sessao), db: Session = Depends(get_db)):
+        conversa = conversas.abrir(db, escopo, gaveta, conversa_id)
         if conversa is None:
             raise HTTPException(status_code=404, detail="Conversa não encontrada.")
         return conversa
 
     @router.post(prefixo + "/conversas/apagar")
-    def apagar_conversa(corpo: dict = Body(...), escopo: str = Depends(escopo_da_sessao), db: Session = Depends(get_db)):
-        conversa = conversas.abrir(db, escopo, origem, corpo.get("id"))
-        if conversa is None or not conversas.apagar(db, escopo, origem, corpo.get("id")):
+    def apagar_conversa(corpo: dict = Body(...), escopo: str = Depends(escopo_da_sessao),
+                        gaveta: str = Depends(gaveta_da_sessao), db: Session = Depends(get_db)):
+        conversa = conversas.abrir(db, escopo, gaveta, corpo.get("id"))
+        if conversa is None or not conversas.apagar(db, escopo, gaveta, corpo.get("id")):
             raise HTTPException(status_code=404, detail="Conversa não encontrada.")
         if ao_apagar is not None:
             ao_apagar(db, escopo, conversa["titulo"])
         return {"ok": True}
 
     @router.post(prefixo + "/descartar")
-    def descartar(corpo: dict = Body(...), escopo: str = Depends(escopo_da_sessao), db: Session = Depends(get_db)):
-        return {"ok": conversas.marcar_proposta(db, escopo, origem, corpo.get("conversa"),
+    def descartar(corpo: dict = Body(...), escopo: str = Depends(escopo_da_sessao),
+                  gaveta: str = Depends(gaveta_da_sessao), db: Session = Depends(get_db)):
+        return {"ok": conversas.marcar_proposta(db, escopo, gaveta, corpo.get("conversa"),
                                                 str(corpo.get("assinatura") or ""), "Descartado.")}
 
 
 def _rotas_da_loja(router: APIRouter, prefixo: str, loja_da_sessao, autor: str, cobrar_da_loja: bool,
                    ao_confirmar=None, ao_apagar=None) -> None:
-    def abridor(db: Session, chave_loja: str):
+    def abridor(db: Session, chave_loja: str, limites=None):
         nome = _nome_loja(db, chave_loja)
-        return lambda _=None: Loja(db, chave_loja, nome)
+
+        def abrir(_=None):
+            loja = Loja(db, chave_loja, nome)
+            loja.limites = limites                 # None: tudo (dono e fornecedor); no caixa, o que o operador alcança
+            return loja
+        return abrir
 
     @router.get(prefixo)
     def ver(chave_loja: str = Depends(loja_da_sessao), db: Session = Depends(get_db)):
@@ -1201,33 +1252,37 @@ def _rotas_da_loja(router: APIRouter, prefixo: str, loja_da_sessao, autor: str, 
         return {"nome": nome_copiloto(nome), "ativo": configurada, "restantes": None, "motivo": "",
                 **_info_das_ias()}
 
+    gaveta_da_sessao = gaveta_de(autor)
+
     @router.post(prefixo + "/mensagem")
-    def mensagem(corpo: dict = Body(...), chave_loja: str = Depends(loja_da_sessao), db: Session = Depends(get_db)):
+    def mensagem(corpo: dict = Body(...), chave_loja: str = Depends(loja_da_sessao),
+                 gaveta: str = Depends(gaveta_da_sessao), db: Session = Depends(get_db)):
         registro = ia._liberar(db, chave_loja, exigir_chave=False) if cobrar_da_loja else _liberar_central(db)
-        # O caixa novo confere a permissão do operador antes de confirmar cadastro e configuração, e avisa com
-        # `recursos`; o caixa antigo não confere, então continua só com o que já tinha.
+        # O caixa novo manda em `recursos` o que o operador logado alcança (e confere de novo antes de confirmar):
+        # a IA fica com esse limite. O caixa antigo não manda nada e continua só com o que já tinha.
         recursos = corpo.get("recursos") if isinstance(corpo.get("recursos"), list) else []
+        completo = autor != "caixa" or "cadastros" in recursos
+        limites = cadastros.limites_do_caixa(recursos) if autor == "caixa" and completo else None
         try:
-            return _responder(db, corpo, chave_loja, autor, nome=nome_copiloto(_nome_loja(db, chave_loja)),
-                              abrir_loja=abridor(db, chave_loja), registro=registro,
-                              completo=autor != "caixa" or "cadastros" in recursos)
+            return _responder(db, corpo, chave_loja, autor, gaveta, nome=nome_copiloto(_nome_loja(db, chave_loja)),
+                              abrir_loja=abridor(db, chave_loja, limites), registro=registro, completo=completo)
         except HTTPException:
             db.rollback()
             raise
 
     @router.post(prefixo + "/confirmar")
     def confirmar_rota(corpo: dict = Body(...), chave_loja: str = Depends(loja_da_sessao),
-                       db: Session = Depends(get_db)):
+                       gaveta: str = Depends(gaveta_da_sessao), db: Session = Depends(get_db)):
         r = confirmar(db, chave_loja, corpo.get("proposta"), autor)
         if ao_confirmar is not None:
             ao_confirmar(db, chave_loja, r)
         if corpo.get("conversa"):
-            conversas.marcar_proposta(db, chave_loja, autor, corpo.get("conversa"),
+            conversas.marcar_proposta(db, chave_loja, gaveta, corpo.get("conversa"),
                                       str(corpo["proposta"].get("assinatura") or ""),
                                       "Confirmado: o caixa aplica em instantes.")
         return r
 
-    _rotas_do_historico(router, prefixo, loja_da_sessao, autor, ao_apagar)
+    _rotas_do_historico(router, prefixo, loja_da_sessao, gaveta_da_sessao, ao_apagar)
 
 
 def instalar(app: FastAPI, autenticar) -> APIRouter:
@@ -1313,7 +1368,7 @@ def instalar_fornecedor(app: FastAPI, sessao, obter, auditar) -> APIRouter:
                                       str(proposta.get("assinatura") or ""), "Confirmado: o caixa aplica em instantes.")
         return r
 
-    _rotas_do_historico(router, "/v1/fornecedor/copiloto", central, "fornecedor", auditar_conversa_apagada)
+    _rotas_do_historico(router, "/v1/fornecedor/copiloto", central, gaveta_de("fornecedor"), auditar_conversa_apagada)
 
     app.include_router(router)
     return router
