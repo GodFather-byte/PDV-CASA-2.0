@@ -1,0 +1,71 @@
+# Uso único (30/12/2026), só neste branch: devolve ao repositório de downloads os MESMOS arquivos da 1.14.64 que sumiram.
+# Pega os arquivos guardados pelos builds de 29/12 e só publica se o SHA-256 for o que os caixas esperam (o pacote já
+# assinado na nuvem). Não gera versão nova, não mexe na nuvem e não apaga nada.
+name: Republicar 1.14.64 (arquivos originais)
+on:
+  push:
+    branches: ["claude/republicar-1.14.64"]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: republicar-1-14-64
+  cancel-in-progress: false
+jobs:
+  republicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Conferir e republicar
+        shell: bash
+        env:
+          TOKEN_CODIGO: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.DOWNLOADS_TOKEN || github.token }}
+          DESTINO: ${{ vars.DOWNLOADS_REPO }}
+          CODIGO: ${{ github.repository }}
+          COMMIT: d8e1e33eddbcce0c85926583c5ee54f0e05191fc
+        run: |
+          set -euo pipefail
+          [ "$DESTINO" = "GodFather-byte/willpdv-downloads" ] || { echo "Destino inesperado: $DESTINO"; exit 1; }
+          baixar() {   # artifact -> pasta
+            GH_TOKEN="$TOKEN_CODIGO" gh api "repos/$CODIGO/actions/artifacts/$1/zip" > pacote.zip
+            unzip -qo pacote.zip -d "$2"; rm pacote.zip
+          }
+          existe() { gh release view "$1" --repo "$DESTINO" >/dev/null 2>&1; }
+          # edição : programa : nome : etiqueta fixa (só as que sumiram) : sha do instalador : sha do zip : artifacts
+          ITENS=(
+            "willpdv:WillPDV:WillPDV:ultima-versao:3312c2816c0c8e81450dfbd6364d2a5c7662ccf1832e514b988e69360943eb25:8b7350ed150edce51236dd393b2c5181fa0a0d11707bc8c4a8a316441958b9f0:18149661669 18149697404 18149592877"
+            "willadega:WillAdega:Will Adega:ultima-versao-adega:d6883fd7c7643b27194ddb79652e73ef576c3743fc7cdad54551cb3b583644b0:2524911428f5f252d71375e5d5b5f5e14fec9493d0ae89c30c9b35ae1849198b:18147694654 18148109101 18150091721"
+            "willrestaurante:WillRestaurante:Will Restaurante::ca643c640653ba86a6c5d6020eeaffc664a096cbd8e07ed98d1cfe8bed022710:e120a2a1541d74ae6534aebbb8be57e2a18a2756c130ef1c899790dab27b78e7:18149672821 18149588262"
+            "willvariedades:WillVariedades:Will Variedades::0878dc13c6f99e7e8ef6c463930f22fbff8cd4cac4f6925b5df716af4f3321cb:50177ab9fc95fdb4798c65d2600e6b564704e564f6f73915a7a06d75456a9082:18149542587 18149237445"
+            "willhotel:WillHotel:Will Hotel::a9aed6f0688a509670f07ec21ffb990a78b386919eaf23954f450d300533917a:833201249bb2e2c1dec4526c0e2cc657150337a62f97229f9f828c1c55b0a5b9:18148722993 18150505255"
+          )
+          for item in "${ITENS[@]}"; do
+            IFS=":" read -r EDICAO EXE NOME FIXA SHA_EXE SHA_ZIP ARTIFACTS <<< "$item"
+            echo "=== $NOME ==="
+            mkdir -p "bruto/$EDICAO" "$EDICAO"
+            for a in $ARTIFACTS; do baixar "$a" "bruto/$EDICAO"; done
+            find "bruto/$EDICAO" -type f -name "$EXE-Setup-1.14.64.exe" -exec cp {} "$EDICAO/$EXE-Setup-1.14.64.exe" \;
+            find "bruto/$EDICAO" -type f -name "$EXE-Portatil.zip" -exec cp {} "$EDICAO/$EXE-Portatil.zip" \;
+            find "bruto/$EDICAO" -type f -name "manifesto.json" -exec cp {} "$EDICAO/manifesto.json" \;
+            (cd "$EDICAO" && printf '%s  %s\n' "$SHA_EXE" "$EXE-Setup-1.14.64.exe" "$SHA_ZIP" "$EXE-Portatil.zip" | sha256sum -c -)
+            [ "$(jq -r .sha256 "$EDICAO/manifesto.json")" = "$SHA_EXE" ]
+            cp "$EDICAO/$EXE-Setup-1.14.64.exe" "$EDICAO/$EXE-Instalador.exe"
+            if [ -n "$FIXA" ] && ! existe "$FIXA"; then
+              gh release create "$FIXA" --repo "$DESTINO" --verify-tag --prerelease \
+                --title "$NOME - última versão (1.14.64, commit ${COMMIT:0:7})" \
+                --notes "Instalador e versão portátil de $NOME 1.14.64 (commit ${COMMIT:0:7}). Arquivos originais de 29/12/2026, republicados em 30/12/2026 com o mesmo SHA-256." \
+                "$EDICAO/$EXE-Instalador.exe" "$EDICAO/$EXE-Portatil.zip"
+            fi
+            PERM="atualizacao-$EDICAO-$COMMIT"
+            if ! existe "$PERM"; then
+              gh release create "$PERM" --repo "$DESTINO" --verify-tag --latest=false --title "Pacote $EDICAO 1.14.64" \
+                --notes "Pacote permanente de atualização dos caixas. Não substituir o instalador desta publicação." \
+                "$EDICAO/$EXE-Setup-1.14.64.exe" "$EDICAO/$EXE-Portatil.zip" "$EDICAO/manifesto.json"
+            fi
+            BASE="https://github.com/$DESTINO/releases/download"
+            conferir() { curl -fsSL --retry 5 --retry-all-errors "$1" | sha256sum | grep -q "^$2 " && echo "público e igual: $1"; }
+            conferir "$BASE/$PERM/$EXE-Setup-1.14.64.exe" "$SHA_EXE"
+            conferir "$BASE/$PERM/$EXE-Portatil.zip" "$SHA_ZIP"
+            if [ -n "$FIXA" ]; then conferir "$BASE/$FIXA/$EXE-Instalador.exe" "$SHA_EXE"; fi
+          done
