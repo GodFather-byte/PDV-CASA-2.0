@@ -126,7 +126,12 @@ class JanelaConfiguracoes(QDialog):
         layout.addLayout(cabecalho)
         layout.addWidget(texto("Salve as alterações de cada aba e reabra o caixa para aplicá-las.", "suave"))
         self.abas = QTabWidget()
-        fora_da_edicao = edicao.atual().fora_das_configuracoes()
+        # O que a loja não usa não aparece: o que a edição não tem e, com as mesas desligadas, as opções das mesas.
+        fora_da_edicao = edicao.ocultas_agora(ctx.banco)
+        # Quem ligar as mesas nesta tela só vê as opções delas ao abrir a tela de novo: `salvar` avisa.
+        self._mesas_escondidas = (not ctx.banco.cfg_bool("usar_mesas", True)
+                                  and bool(edicao.CHAVES_MESAS - edicao.atual().fora_das_configuracoes()))
+        vazias = []
         for secao, titulo in (("loja", "Identificação e contatos"),
                               ("preferencias", "Preferências de venda/caixa"),
                               ("parametros", "Parâmetros e módulos"),
@@ -136,6 +141,8 @@ class JanelaConfiguracoes(QDialog):
             coluna.setSpacing(10)
             cartoes = {}
             campos = [c for c in CAMPOS[secao] if c[0] not in fora_da_edicao]   # adega: sem mesas, garotas...
+            if not campos:
+                vazias.append(secao)
             if secao == "parametros":                 # os módulos primeiro: é por eles que a instalação começa
                 campos.sort(key=lambda c: c[3] != "Módulos")
             for campo in campos:
@@ -209,9 +216,10 @@ class JanelaConfiguracoes(QDialog):
                     "Gera a folha A4 com um QR por mesa, apontando para o cardápio na nuvem.")
                 self.btn_cardapio_qr.clicked.connect(self.abrir_cardapio_qr)
                 dono.addWidget(self.btn_cardapio_qr)
+                porteiro = ("" if "porteiro" in edicao.atual().menu_oculto else
+                            "Para enviar comandas abertas ao porteiro, habilite o porteiro e defina o PIN. ")
                 dono.addWidget(texto(
-                    "Para enviar vendas, caixa e estoque, habilite também o Painel do dono. "
-                    "Para enviar comandas abertas ao porteiro, habilite o porteiro e defina o PIN. "
+                    "Para enviar vendas, caixa e estoque, habilite também o Painel do dono. " + porteiro +
                     "O envio automático funciona com o PDV aberto. Sem internet, as vendas aguardam nova tentativa; "
                     "o prazo depende da conexão e da disponibilidade da nuvem.", "suave"))
             coluna.addStretch()
@@ -241,7 +249,10 @@ class JanelaConfiguracoes(QDialog):
         for secao in SECOES:
             if permissoes[secao]:
                 self._carregar(secao)
-        self.abas.setCurrentIndex(next(i for i, s in enumerate(SECOES) if permissoes[s]))
+        for secao in vazias:                        # aba sem nenhuma opção para esta loja não aparece
+            self.abas.setTabVisible(SECOES.index(secao), False)
+        self.abas.setCurrentIndex(next((i for i, s in enumerate(SECOES) if permissoes[s] and s not in vazias),
+                                       next(i for i, s in enumerate(SECOES) if permissoes[s])))
         self.abas.currentChanged.connect(self._trocar_aba)
         self.abas.currentChanged.connect(self._filtrar)
 
@@ -457,6 +468,9 @@ class JanelaConfiguracoes(QDialog):
             self.mensagem.setText("Aba salva, mas não foi possível reler os valores. Recarregue a aba.")
             return True
         self.mensagem.setText("Configurações desta aba salvas.")
+        if alterados.get("usar_mesas") == "S" and self._mesas_escondidas:
+            self.mensagem.setText("Mesas ligadas. Feche e abra as Configurações para ajustar o número de mesas e "
+                                  "comandas, o serviço e o limite da comanda.")
         return True
 
     def mostrar_integracoes(self):

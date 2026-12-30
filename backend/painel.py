@@ -62,6 +62,8 @@ ID_CAIXA_RE = re.compile(r"[A-Za-z0-9_-]{1,40}")
 CAIXA_LEGADO = "unico"        # retrato de um PDV que ainda não manda o terminal_id
 MINUTOS_CAIXA_LEGADO = 15     # o "unico" some quando o PDV atualizado manda o seu e o antigo calou há este tempo
 MAX_CAIXAS_POR_LOJA = 20      # passando disto, o caixa parado há mais tempo sai para o novo entrar
+MINUTOS_PARADO_NA_ESTREIA = 30    # caixa que estreia ocupa o lugar do de mesmo terminal calado há este tempo
+MAX_SUBSTITUIDOS = 8          # identidades antigas que um caixa pode nomear numa estreia
 
 # Limpeza (ver limpar_antigos). A retenção cobre os 90 dias que a tela de histórico pode pedir.
 RETENCAO_VENDAS_DIAS = 120
@@ -404,6 +406,52 @@ def _guardar_retrato(db: Session, chave_loja: str, retrato: dict, enviado_em, ag
         corte = (datetime.now() - timedelta(minutes=MINUTOS_CAIXA_LEGADO)).strftime("%Y-%m-%d %H:%M:%S")
         db.query(PainelCaixa).filter(PainelCaixa.chave_loja == chave_loja, PainelCaixa.terminal_id == CAIXA_LEGADO,
                                      PainelCaixa.recebido_em < corte).delete(synchronize_session=False)
+
+
+def _computador(texto: str) -> str:
+    try:
+        dados = json.loads(texto)
+    except ValueError:
+        return ""
+    return str(dados.get("terminal_computador") or "").strip().casefold() if isinstance(dados, dict) else ""
+
+
+def _assumir_lugar(db: Session, chave_loja: str, retrato: dict, estreia: dict, agora: str) -> int:
+    """O caixa que estreia (instalação nova, banco recuperado, computador trocado ou renomeado) ocupa o lugar dos que ele
+    substitui, em vez de aparecer como mais um caixa da loja. Saem: as identidades que ele mesmo nomeia (as que o banco
+    dele já teve) e, entre os de mesmo número de terminal, os calados há MINUTOS_PARADO_NA_ESTREIA e os do mesmo
+    computador. Devolve quantos saíram.
+
+    Engano aqui não custa nada: o caixa tirado que ainda funciona manda o retrato de novo no próximo envio (o batimento
+    sem confirmação refaz o retrato) e, como não está estreando, não tira ninguém. Por isso dois caixas de verdade com o
+    mesmo número de terminal voltam a aparecer juntos."""
+    proprio = _id_do_caixa(retrato)
+    if proprio == CAIXA_LEGADO:
+        return 0
+    nomeados = estreia.get("substitui")
+    nomeados = {i for i in (nomeados if isinstance(nomeados, list) else [])[:MAX_SUBSTITUIDOS]
+                if isinstance(i, str) and ID_CAIXA_RE.fullmatch(i)} - {proprio, CAIXA_LEGADO}
+    terminal = _int(retrato.get("terminal"), 1)
+    computador = str(retrato.get("terminal_computador") or "").strip().casefold()
+    try:
+        corte = (datetime.strptime(agora[:19], "%Y-%m-%d %H:%M:%S")
+                 - timedelta(minutes=MINUTOS_PARADO_NA_ESTREIA)).strftime("%Y-%m-%d %H:%M:%S")
+    except ValueError:
+        corte = ""
+    saem = []
+    for linha in (db.query(PainelCaixa).options(defer(PainelCaixa.dados))
+                  .filter(PainelCaixa.chave_loja == chave_loja, PainelCaixa.terminal_id != proprio).all()):
+        if linha.terminal_id in nomeados:
+            saem.append(linha.id)
+        elif linha.terminal_id == CAIXA_LEGADO or (linha.terminal if linha.terminal is not None else 1) != terminal:
+            continue
+        elif (linha.recebido_em or "") < corte:
+            saem.append(linha.id)
+        elif computador and _computador(leitura.texto_do_retrato(db, linha.id)) == computador:
+            saem.append(linha.id)
+    if saem:
+        db.query(PainelCaixa).filter(PainelCaixa.id.in_(saem)).delete(synchronize_session=False)
+    return len(saem)
 
 
 def _ler_caixas(db: Session, chave_loja: str, texto_desde: str | None = None) -> list[tuple[leitura.Retrato, dict]]:
@@ -1239,8 +1287,13 @@ def instalar(app: FastAPI, Loja, autenticar) -> APIRouter:
                 if uuid and uuid not in recebidos:
                     recebidos.append(uuid)
         retrato = dados.get("retrato")
+        estreia_confirmada = False
         if isinstance(retrato, dict):
             _guardar_retrato(db, acesso.loja, retrato, dados.get("enviado_em"), agora)
+            if isinstance(dados.get("estreia"), dict):
+                db.flush()                           # o retrato de quem estreia já tem de estar na conta
+                _assumir_lugar(db, acesso.loja, retrato, dados["estreia"], agora)
+                estreia_confirmada = True
         recebidas_devolucoes = [devolucoes.guardar(db, acesso.loja, d, agora, _corte_das_vendas()) for d in retornos]
         from backend.erros_caixa import guardar as guardar_erros
         erros_aceitos = guardar_erros(db, acesso.loja, dados.get("erros") or [])
@@ -1277,6 +1330,8 @@ def instalar(app: FastAPI, Loja, autenticar) -> APIRouter:
             resposta["devolucoes_uuids"] = list(dict.fromkeys(recebidas_devolucoes))
         if "heartbeat" in dados:
             resposta["heartbeat_confirmado"] = heartbeat_confirmado
+        if estreia_confirmada:
+            resposta["estreia_confirmada"] = True    # o caixa para de se anunciar como novo
         if erros_aceitos:
             resposta["erros"] = erros_aceitos
         resposta.update(resposta_teste)

@@ -142,14 +142,33 @@ def pendentes(db: Session, chave_loja: str) -> int:
     return db.query(RetaguardaComando.id).filter_by(chave_loja=chave_loja, situacao="pendente").count()
 
 
+def config_da_edicao(esquema):
+    """O esquema só com as configurações que a loja tem (src/core/edicao.ocultas_na_loja): numa adega, nada de garotas,
+    portaria, quartos ou hotel, e sem as opções de mesa enquanto as mesas estiverem desligadas. O caixa atualizado já
+    não manda o resto; isto vale para o que ainda não se atualizou, e a página e o copiloto leem por aqui."""
+    config = esquema.get("config") if isinstance(esquema, dict) else None
+    if not isinstance(config, dict) or not isinstance(config.get("campos"), list):
+        return esquema
+    from src.core import edicao
+    valores = config.get("valores") if isinstance(config.get("valores"), dict) else {}
+    usa_mesas = str(valores.get("usar_mesas", "S")).strip().upper() != "N"
+    fora = edicao.ocultas_na_loja(str(esquema.get("edicao") or ""), usa_mesas)
+    campos = [c for c in config["campos"] if not (isinstance(c, dict) and c.get("chave") in fora)]
+    if len(campos) == len(config["campos"]):
+        return esquema
+    return {**esquema, "config": {**config, "campos": campos,
+                                  "valores": {c: v for c, v in valores.items() if c not in fora}}}
+
+
 def secao(db: Session, chave_loja: str, nome: str):
     linha = db.query(RetaguardaEspelho).filter_by(chave_loja=chave_loja, secao=nome).first()
     if linha is None:
         return None, None
     try:
-        return _ler_json(linha.dados), linha.atualizado_em
+        dados = _ler_json(linha.dados)
     except (ValueError, zlib.error):
         return None, None
+    return (config_da_edicao(dados) if nome == "esquema" else dados), linha.atualizado_em
 
 
 def _sem_senha(dados: dict) -> dict:
@@ -451,6 +470,13 @@ def criar(db: Session, chave_loja: str, corpo: dict, autor: str, *, liberar_impo
     esquema, _ = secao(db, chave_loja, "esquema")
     if esquema is None:
         raise HTTPException(status_code=409, detail="A loja ainda não ligou a retaguarda no caixa (Configurações > Nuvem).")
+    if tipo == "config.salvar" and isinstance(dados.get("valores"), dict):
+        # Só o que o esquema da loja mostra: página aberta antes de uma atualização não liga, numa adega, opção de boate.
+        conhecidas = {c.get("chave") for c in (esquema.get("config") or {}).get("campos") or [] if isinstance(c, dict)}
+        estranha = next((c for c in dados["valores"] if c not in conhecidas), None)
+        if conhecidas and estranha is not None:
+            raise HTTPException(status_code=422, detail="A retaguarda desta loja não mexe na configuração "
+                                                        f"{str(estranha)[:60]}. Recarregue a página.")
     if pendentes(db, chave_loja) >= LIMITE_PENDENTES:
         raise HTTPException(status_code=409, detail="Há alterações demais esperando o caixa. Aguarde a loja aplicar as que já estão na fila.")
     agora = _agora()

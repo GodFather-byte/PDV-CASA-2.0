@@ -146,12 +146,19 @@ class TesteTelaDeEntrada(TesteInstalarNoCaixa):
         self.assertIn("instalar loja", self.janela.btn_licenca.text())
         http = self.licenca_da_nuvem()
         with patch.object(QInputDialog, "getMultiLineText", return_value=(self.codigo, True)), \
+                patch("src.sync.backup_nuvem.para_caixa_novo", return_value=None) as oferta, \
                 patch("src.sync.licenca_nuvem.consultar_resultado",
                       side_effect=lambda u, t, _h, timeout: instalacao_nuvem.licenca_nuvem.ResultadoConsulta(
                           True, http.resposta.json()["codigo"])):
             self.janela.pedir_licenca()
         self.assertIn("conectada à nuvem", self.janela.mensagem.text())
         self.assertEqual(self.banco.cfg("chave_loja"), "ADEGA-01")
+        oferta.assert_called_once()                       # loja instalada: confere se há backup para trazer de volta
+
+    def test_codigo_recusado_nao_oferece_backup(self):
+        with patch("src.sync.backup_nuvem.para_caixa_novo") as oferta:
+            self.assertFalse(self.janela.instalar_loja("WILL1-lixo", self.licenca_da_nuvem()))
+        oferta.assert_not_called()
 
     def test_troca_de_loja_recusada_mantem_a_atual(self):
         self.banco.cfg_set("chave_loja", "BOATE-02")

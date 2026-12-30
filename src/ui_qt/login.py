@@ -327,7 +327,53 @@ class JanelaLogin(QDialog):
                 return False
             QApplication.restoreOverrideCursor()
             self.mensagem.setText(resultado["mensagem"])
+            self.oferecer_backup_da_loja(http)
             return resultado["licenca_ativa"]
+
+    def oferecer_backup_da_loja(self, http=None) -> bool:
+        """Caixa recém-instalado numa loja que já tem backup na nuvem (computador trocado, programa reinstalado): oferece
+        trazer a loja de volta agora, em vez de deixar o caixa começar vazio. Devolve True se a recuperação ficou marcada."""
+        from PySide6.QtWidgets import QMessageBox
+        from src.core import formatacao as fmt
+        from src.sync import backup_nuvem
+        oferta = backup_nuvem.para_caixa_novo(self.ctx.banco, http)
+        if oferta is None:
+            return False
+        quando = fmt.fmt_datahora(oferta.get("feito_em") or "")
+        megas = (oferta.get("tamanho_banco") or 0) / (1024 * 1024)
+        resposta = QMessageBox.question(
+            self, "Recuperar a loja pelo backup da nuvem?",
+            f"Esta loja já tem backup na nuvem, de {quando} ({megas:.1f} MB).\n\n"
+            "Recuperar agora traz de volta produtos, cadastros, vendas e configurações, como estavam nessa hora. "
+            "É o que se faz quando o computador do caixa foi trocado ou o programa foi instalado de novo.\n\n"
+            "Recuperar a loja neste computador?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes)
+        if resposta != QMessageBox.StandardButton.Yes:
+            self.mensagem.setText(self.mensagem.text() + " O backup da nuvem não foi recuperado: se precisar, entre e use "
+                                  "Utilitários > Recuperar a loja pelo backup da nuvem.")
+            return False
+        depois = "Entre e tente em Utilitários > Recuperar a loja pelo backup da nuvem."
+        try:
+            try:
+                feito = backup_nuvem.restaurar(self.ctx.banco, oferta["id"], None, http)
+            except backup_nuvem.CodigoAntigoNecessario as erro:
+                # Backup de antes de a nuvem guardar a chave: só o código de instalação daquela época abre.
+                codigo, aceito = QInputDialog.getMultiLineText(
+                    self, "Código de instalação antigo", f"{erro}\n\nCole aqui o código de instalação antigo da loja:")
+                if not aceito or not codigo.strip():
+                    self.mensagem.setText(f"{erro} Com ele em mãos, entre e use Utilitários > Recuperar a loja pelo "
+                                          "backup da nuvem.")
+                    return False
+                feito = backup_nuvem.restaurar(self.ctx.banco, oferta["id"], None, http, codigo_antigo=codigo)
+        except ErroNegocio as erro:
+            self.mensagem.setText(f"Não deu para recuperar o backup agora: {erro} {depois}")
+            return False
+        self.mensagem.setText(f"Pronto: a loja volta como estava em {fmt.fmt_datahora(feito)}. Feche e abra o programa "
+                              "para concluir.")
+        QMessageBox.information(self, "Backup recuperado",
+                                f"A loja volta como estava em {fmt.fmt_datahora(feito)}.\n\nFeche o programa e abra de "
+                                "novo para concluir.")
+        return True
 
     def cancelar_consulta(self):
         self._fechada = True

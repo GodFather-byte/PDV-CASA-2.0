@@ -37,6 +37,25 @@ dos caixas. A chave privada fica no arquivo secreto do servidor, nunca no navega
 
 Os comandos `python -m backend.lojas ...` continuam funcionando, mas não são mais necessários para o dia a dia.
 
+### Computador do caixa trocado ou programa reinstalado
+
+1. Gere o **kit de implantação** (ou um código de instalação novo) e instale o programa no computador novo.
+2. Cole o código na tela de entrada. Se a loja já tem backup na nuvem, o programa oferece na hora o mais novo:
+   aceite, feche e abra o programa. Voltam produtos, cadastros, vendas e configurações. Recusou? Fica em
+   **Utilitários > Recuperar a loja pelo backup da nuvem**.
+3. Na central a loja continua com **um** caixa: o reinstalado ocupa o lugar do que parou.
+
+**A chave do backup é da loja e fica na nuvem**: o caixa (1.14.66 em diante) pede a chave antes de cifrar e antes de
+abrir. Ela sai da chave privada da licença no servidor (`PDV_LICENCA_CHAVE`) e não muda com o código de instalação.
+Trocar esse arquivo do servidor inutiliza os backups já enviados, além de todas as licenças: não troque.
+
+**Backups em formato antigo** (caixa até a 1.14.65): a chave era o token da loja, e cada kit ou código novo troca
+o token. Eles só abrem com o código de instalação que valia na data do backup; a tela de recuperação pede esse
+código. A lista de backups da loja marca quais são, e a central avisa antes de gerar um código novo quando o backup
+mais recente ainda é desse formato. Assim que o caixa se atualiza ele reenvia o backup no formato novo.
+
+Baixar um backup pela central entrega o arquivo cifrado (`.db.gz.cifrado`), para guardar: quem abre é o caixa.
+
 **Alertas de vencimento:** o topo da lista mostra as lojas ativas vencendo em até 7 dias ou vencidas há até 30. Um
 resumo sai por e-mail uma vez por dia (Brevo ou SMTP já configurados) para `PDV_AVISOS_EMAIL`, ou para `EMAIL_FROM`.
 O botão **Enviar resumo por e-mail agora** serve também para testar o e-mail.
