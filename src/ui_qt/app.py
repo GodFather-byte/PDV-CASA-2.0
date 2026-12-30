@@ -375,7 +375,8 @@ class JanelaPrincipal(QMainWindow):
         cabecalho.addWidget(self.data_painel)
         self.btn_copiloto = QPushButton("✦ Copiloto")         # IA da loja: consulta e propõe; nada grava sem Confirmar
         self.btn_copiloto.setObjectName("primario")
-        self.btn_copiloto.setToolTip("Converse com o copiloto da loja: vendas, estoque, preços e cadastro de produtos.")
+        self.btn_copiloto.setToolTip("Converse com o copiloto da loja: vendas, estoque, preços, doses e combos, cadastros, "
+                                     "configurações e contas a pagar. Nada muda antes do Confirmar.")
         self.btn_copiloto.setAccessibleName("Abrir o copiloto da loja")
         self.btn_copiloto.clicked.connect(self.abrir_copiloto)
         cabecalho.addWidget(self.btn_copiloto)

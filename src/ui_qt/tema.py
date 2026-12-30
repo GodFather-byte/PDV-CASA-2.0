@@ -60,6 +60,21 @@ QLabel#kpi_valor, QLabel#kpi_alerta { font-size: 24px; font-weight: 700; color: 
 QLabel#kpi_alerta { color: $alerta; }
 QLabel#copiloto_meu { background: $selecao; color: $texto_selecao; border-radius: 10px; padding: 8px 10px; }
 QLabel#copiloto_dele { background: $painel; border: 1px solid $borda; border-radius: 10px; padding: 8px 10px; }
+QLabel#copiloto_erro { background: $fundo_perigo; color: $perigo; border: 1px solid $borda_perigo; border-radius: 10px;
+                       padding: 8px 10px; }
+QFrame#copiloto_cartao { background: $painel; border: 1px solid $borda; border-left: 4px solid $acao;
+                         border-radius: 10px; }
+QFrame#copiloto_barra { background: $painel; border: 1px solid $borda; border-radius: 12px; }
+QPushButton#copiloto_sugestao { background: $painel; color: $destaque; border: 1px solid $borda; border-radius: 13px;
+                                text-align: left; }
+QPushButton#copiloto_sugestao:hover { background: $sobre; border-color: $destaque; }
+QPushButton#copiloto_ia { background: transparent; color: $suave; border: 1px solid $borda; border-radius: 13px; }
+QPushButton#copiloto_ia:hover { color: $texto; border-color: $borda_forte; }
+QPushButton#copiloto_ia:checked { background: $acao; color: $texto_acao; border-color: $acao; }
+QPushButton#copiloto_anexo { background: $controle; color: $texto; border: 1px solid $borda; border-radius: 13px; }
+QPushButton#copiloto_anexo:hover { border-color: $borda_perigo; color: $perigo; }
+QListWidget#copiloto_conversas::item { padding: 8px 6px; border-bottom: 1px solid $borda; }
+QListWidget#copiloto_conversas::item:selected { background: $selecao; color: $texto_selecao; }
 QLabel#foto_titulo { color: #ffffff; font-size: 29px; font-weight: 700; }
 QLabel#foto_marca { color: #ffffff; font-size: 19px; font-weight: 800; }
 QLabel#foto_detalhe { color: #ddf6e9; font-size: 13px; font-weight: 600; }
@@ -139,6 +154,13 @@ QPushButton#primario:focus, QPushButton#tutorial_novo:focus, QPushButton#tutoria
 """)
 ESTILO = _FOLHA.substitute({chave: par[0] for chave, par in _CORES.items()})
 ESTILO_CLARO = _FOLHA.substitute({chave: par[1] for chave, par in _CORES.items()})
+_modo = {"indice": 0}                  # 0 = escuro, 1 = claro: o que `aplicar` pôs na tela
+
+
+def cor(chave: str) -> str:
+    """Hexadecimal de uma cor do tema em uso, para o texto rico (tabela dentro de um QLabel), que a folha de estilo
+    não alcança."""
+    return _CORES[chave][_modo["indice"]]
 
 
 def aplicar(aplicacao: QApplication, aparencia: str = "escuro") -> None:
@@ -152,6 +174,7 @@ def aplicar(aplicacao: QApplication, aparencia: str = "escuro") -> None:
     aplicacao.setStyle("Fusion")
     # Calendários, indicadores de seleção e ícones de controles nativos também acompanham o tema.
     indice = 1 if aparencia == "claro" else 0
+    _modo["indice"] = indice
     cores = {chave: QColor(par[indice]) for chave, par in _CORES.items()}
     paleta = aplicacao.style().standardPalette()
     papeis = QPalette.ColorRole

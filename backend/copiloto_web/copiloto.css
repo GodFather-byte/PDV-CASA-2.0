@@ -74,7 +74,8 @@
 .copiloto-tabela th, .copiloto-tabela td { padding: 5px 9px; border: 1px solid #dfe5e2; text-align: left; white-space: nowrap; }
 .copiloto-tabela th { background: #eef7f2; color: #185a3c; font-weight: 600; }
 .copiloto-tabela tr:nth-child(even) td { background: #f8faf9; }
-.copiloto-barra { align-self: flex-start; display: flex; align-items: center; gap: 12px; margin: -2px 0 4px 4px; font-size: 12px; color: #6b7570; }
+.copiloto-barra { align-self: flex-start; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: -2px 0 4px 4px; font-size: 12px; color: #6b7570; }
+.copiloto-reserva { color: #8a5a00; }
 .copiloto-barra .copiloto-link { font-size: 12px; }
 .copiloto-quem { font-weight: 600; }
 .copiloto-pensando { color: #6b7570; font-style: italic; }

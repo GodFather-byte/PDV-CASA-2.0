@@ -509,6 +509,7 @@
       const barra = el("div", null, "copiloto-barra");
       const nomeDaIa = (estado.ias.find((i) => i.id === m.ia) || {}).nome;
       if (nomeDaIa) barra.append(el("span", nomeDaIa, "copiloto-quem"));
+      if (m.aviso) barra.append(el("span", m.aviso, "copiloto-reserva"));       // o Gemini recusou e o Claude assumiu
       if (m.erro) {
         if (ultima) {
           const denovo = botao("Tentar de novo", "copiloto-link");
@@ -639,7 +640,8 @@
                                         conversa: estado.conversa })
           : await opcoes.enviar(historico);
         if (r.ouvido) nova.texto = (nova.texto ? nova.texto + "\n" : "") + "🎤 " + r.ouvido;
-        estado.mensagens.push({ papel: "copiloto", texto: r.texto || "", propostas: r.propostas || [], ia: r.ia || "" });
+        estado.mensagens.push({ papel: "copiloto", texto: r.texto || "", propostas: r.propostas || [], ia: r.ia || "",
+                                aviso: r.aviso || "" });
         if (r.conversa && r.conversa.id) estado.conversa = r.conversa.id;
         if (typeof estado.restantes === "number" && estado.restantes > 0) estado.restantes -= 1;
       } catch (erro) {

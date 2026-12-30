@@ -241,6 +241,52 @@ class TesteOutrosCadastros(BaseCopiloto):
         self.assertTrue(set(cadastros.NOMES) <= {f["name"] for f in copiloto._ferramentas(True)})
         self.assertFalse(set(cadastros.NOMES) & {f["name"] for f in copiloto._ferramentas(False, completo=False)})
 
+    def test_no_caixa_a_ia_so_alcanca_o_que_o_operador_logado_alcanca(self):
+        caixa = {"Authorization": "Bearer " + self.banco.cfg("api_token")}
+        self.banco.cfg_set("usar_contas", "S")
+        self.subir()
+        recursos = ["cadastros", "cadastro:produtos", "cadastro:grupos"]      # estoquista: sem clientes, config e contas
+        respostas = [usar("listar_cadastros", {}),
+                     usar("ver_cadastro", {"entidade": "clientes"}, "t2"),
+                     usar("propor_salvar_cadastro", {"entidade": "clientes", "registros": [
+                         {"campos": campos(nome="Fulano", numero_consulta="1")}]}, "t3"),
+                     usar("ver_configuracoes", {}, "t4"),
+                     usar("propor_configuracoes", {"alteracoes": [{"chave": "usar_mesas", "valor": "não"}]}, "t5"),
+                     usar("contas_a_pagar", {}, "t6"),
+                     usar("propor_salvar_cadastro", {"entidade": "grupos", "registros": [
+                         {"campos": campos(nome="Narguilé")}]}, "t7"),
+                     falar("Só o grupo.")]
+        with mock.patch.object(copiloto, "_chamar", side_effect=respostas) as chamar:
+            r = self.http.post("/v1/copiloto/mensagem", headers=caixa, json={
+                "mensagens": [{"papel": "usuario", "texto": "cadastre tudo"}], "recursos": recursos})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertIn("só o que o operador logado alcança", chamar.call_args_list[0].args[0]["system"])
+        lista = self.resultado(chamar, 0)
+        self.assertEqual({c["entidade"] for c in lista["cadastros"]}, {"produtos", "grupos"})
+        self.assertEqual(lista["secoes_de_configuracao"], [])
+        self.assertFalse(lista["contas_a_pagar"])
+        for fechado in ("Clientes", "Configurações", "Contas a pagar"):
+            self.assertIn(fechado, lista["sem_acesso_para_este_operador"])
+        for rodada in (1, 2, 3, 4, 5):
+            self.assertIn("não tem acesso", self.resultado(chamar, rodada)["erro"], rodada)
+        self.assertNotIn("erro", self.resultado(chamar, 6))
+        self.assertEqual([p["titulo"] for p in r.json()["propostas"]], ["Cadastrar em Grupos: Narguilé"])
+        # Gerente no mesmo caixa: tudo o que ele alcança entra.
+        tudo = recursos + ["cadastro:clientes", "config", "contas"]
+        with mock.patch.object(copiloto, "_chamar", side_effect=[usar("ver_configuracoes", {"busca": "mesas"}),
+                                                                 usar("contas_a_pagar", {}, "t2"),
+                                                                 usar("ver_cadastro", {"entidade": "clientes"}, "t3"),
+                                                                 falar("Pronto.")]) as chamar:
+            self.http.post("/v1/copiloto/mensagem", headers=caixa, json={
+                "mensagens": [{"papel": "usuario", "texto": "veja tudo"}], "recursos": tudo})
+        for rodada in (0, 1, 2):
+            self.assertNotIn("erro", self.resultado(chamar, rodada), rodada)
+        # O dono, pelo painel, continua sem limite.
+        r, chamar = self.conversar([usar("listar_cadastros", {}), falar("ok")], "o que você alcança?")
+        self.assertNotIn("sem_acesso_para_este_operador", self.resultado(chamar, 0))
+        self.assertEqual(cadastros.limites_do_caixa(["x", 5, "cadastro:grupos", "contas"]),
+                         {"entidades": {"grupos"}, "config": False, "contas": True})
+
     def test_proposta_com_tipo_fora_da_lista_nao_e_aceita(self):
         comandos = [{"tipo": "vendas.caderno", "dados": {"vendas": [{}]}, "resumo": "x"}]
         proposta = {"id": "P1", "loja": "ADEGA-1", "titulo": "x", "linhas": [], "comandos": comandos,
