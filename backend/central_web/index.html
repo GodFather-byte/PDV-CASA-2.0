@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="/copiloto/copiloto.css?v=2">
 <script src="/copiloto/copiloto.js?v=2" defer></script>
 <script src="/central/app.js" defer></script>
+<script src="/central/conector.js" defer></script>
 </head>
 <body>
 <aside>
@@ -19,6 +20,7 @@
     <button data-view="financeiro">Financeiro</button>
     <button data-view="recados">Recado às lojas</button>
     <button data-view="conversas">Conversas</button>
+    <button data-view="conector">WhatsApp e Claude</button>
     <button data-view="atualizacoes">Correções e atualizações</button>
     <button data-view="auditoria">Histórico de ações</button>
   </nav>
@@ -212,6 +214,55 @@
       </form>
     </div>
   </div>
+</section>
+
+<section id="view-conector" hidden>
+  <div class="cabecalho">
+    <div><h2>WhatsApp e Claude</h2><p>Quem pode receber mensagem do número comercial, o aviso de fechamento e o acesso do Claude.</p></div>
+  </div>
+  <p id="conectorAviso" class="erro" role="alert" hidden></p>
+  <div id="conectorPedido" class="cartao" hidden>
+    <h3>O Claude quer usar o seu WhatsApp comercial</h3>
+    <p>Ele vai poder ler as respostas dos contatos liberados e mandar mensagem só para eles, dentro dos limites desta tela. O acesso volta para <strong id="conectorDestino"></strong>.</p>
+    <p>Autorize só se foi você que acabou de adicionar o conector na sua conta do Claude.</p>
+    <div class="acoes"><button type="button" id="conectorAutorizar">Autorizar</button><button type="button" id="conectorRecusar" class="secundario">Não autorizar</button></div>
+  </div>
+  <div class="cartao">
+    <h3>Ligar e desligar</h3>
+    <label class="opcao"><input type="checkbox" id="conectorLigado"> Conector do Claude <small id="conectorEstado"></small></label>
+    <label class="opcao"><input type="checkbox" id="conectorLerTodas"> Deixar o Claude ler também quem não está nos contatos</label>
+    <label class="opcao"><input type="checkbox" id="fechamentoLigado"> Mandar o fechamento de caixa sozinho para os contatos marcados</label>
+    <div class="grade">
+      <div><label for="conectorLimiteHora">Mensagens do Claude por hora</label><input id="conectorLimiteHora" type="number" min="1" max="60"></div>
+      <div><label for="conectorLimiteDia">Mensagens do Claude por dia</label><input id="conectorLimiteDia" type="number" min="1" max="300"></div>
+    </div>
+    <label for="conectorEndereco">Endereço para colar no Claude</label>
+    <input id="conectorEndereco" readonly>
+    <div class="acoes"><button type="button" id="conectorSalvar">Salvar</button><button type="button" id="conectorCopiar" class="secundario">Copiar endereço</button><button type="button" id="conectorNumero" class="secundario">Conferir o número na Meta</button><button type="button" id="conectorDesconectar" class="secundario" hidden>Desconectar o Claude</button></div>
+    <p id="conectorNumeroResposta" class="nota" role="status" hidden></p>
+  </div>
+  <div class="cartao">
+    <h3>Contatos liberados</h3>
+    <div id="conectorContatos" class="lista"></div>
+    <form method="post" id="conectorContato">
+      <h4 id="conectorContatoTitulo">Liberar um contato</h4>
+      <div class="grade">
+        <div><label for="contatoNome">Nome</label><input id="contatoNome" required maxlength="80"></div>
+        <div><label for="contatoNumero">WhatsApp com DDD</label><input id="contatoNumero" required maxlength="24" inputmode="tel" placeholder="11 99999-9999"></div>
+      </div>
+      <fieldset><legend>Recebe o fechamento de</legend><div id="contatoLojas"></div></fieldset>
+      <label class="opcao"><input type="checkbox" id="contatoAceitou" required> Esta pessoa aceitou receber mensagens deste número</label>
+      <div class="acoes"><button>Salvar contato</button><button type="button" id="contatoCancelar" class="secundario" hidden>Cancelar</button></div>
+    </form>
+  </div>
+  <details>
+    <summary>Modelo do fechamento para cadastrar na Meta</summary>
+    <p>Categoria <strong>Utilidade</strong>, nome <strong id="modeloNome"></strong>, idioma português (Brasil). Sem o modelo aprovado, o fechamento só chega em quem escreveu para o número nas últimas 24 horas.</p>
+    <pre id="modeloTexto"></pre>
+    <div class="acoes"><button type="button" id="modeloCopiar" class="secundario">Copiar o texto</button></div>
+  </details>
+  <h3>Últimos envios</h3>
+  <div id="conectorEnvios" class="lista"></div>
 </section>
 
 <section id="view-auditoria" hidden>

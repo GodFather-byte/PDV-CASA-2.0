@@ -126,6 +126,27 @@ só o botão Enviar.
 O texto sai por `POST https://graph.facebook.com/v21.0/{WHATSAPP_PHONE_NUMBER_ID}/messages`
 com `Authorization: Bearer` do `WHATSAPP_ACCESS_TOKEN`. Se a última mensagem da pessoa tem
 mais de 24 horas, a central não chama a API e avisa que, nessa janela, o WhatsApp só aceita
-um modelo (template). Esta central não envia modelo.
+um modelo (template). Esta tela não envia modelo.
 
 `WHATSAPP_DONO_EMAIL` não é mais usada. Quem abre a central já é o fornecedor.
+
+## WhatsApp e Claude na central
+
+Menu **WhatsApp e Claude** em `/central/` (`backend/whatsapp_conector.py`, `whatsapp_envios.py`, `conector_mcp.py`).
+Tudo nasce desligado. Usa o mesmo `WHATSAPP_PHONE_NUMBER_ID` e `WHATSAPP_ACCESS_TOKEN`: não há variável nova.
+
+**Contatos liberados.** Só eles recebem mensagem pelo conector ou pelo aviso de fechamento. A Meta exige que a pessoa
+tenha aceitado receber. O Claude não acrescenta contato.
+
+**Fechamento de caixa.** Com a chave ligada, cada fechamento que chega vai para os contatos marcados naquela loja, na
+mesma tarefa do e-mail, uma vez por contato. Não sai o que chegou antes de ligar nem o que tem mais de 12 horas. Quem
+escreveu nas últimas 24 horas recebe texto comum; os outros, o modelo `fechamento_de_caixa` (categoria Utilidade,
+português do Brasil), que o fornecedor cadastra no WhatsApp Manager com o texto que a tela mostra. Recusa da Meta tenta
+até 3 vezes; sem confirmação, não repete.
+
+**Conector do Claude.** Endereço: `https://willpdv.com.br/v1/whatsapp/mcp`. Desligado, responde 404. Ligado, exige OAuth
+2.1 com PKCE; o código só sai pelo botão Autorizar da central e só volta para `https://claude.ai/api/mcp/auth_callback`.
+O acesso dura 1 hora e a renovação troca a cada uso. Desconectar, desligar ou trocar o `PDV_API_TOKEN` derruba tudo.
+Ferramentas: `listar_contatos`, `ler_mensagens` (sem marcar como lida), `enviar_mensagem` e `enviar_fechamento`. Limites
+por hora e por dia na tela. A tabela `whatsapp_envios` registra quando, para quem e o resultado, sem o texto.
+Não ligue um robô que responda clientes por este conector: a Meta cobra e limita assistente de IA de uso geral.

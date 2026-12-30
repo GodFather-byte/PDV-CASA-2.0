@@ -1,3 +1,11 @@
+# Handoff: WhatsApp pela API da Meta, fechamento e conector do Claude (só nuvem, sem versão nova do caixa)
+
+Entra desligado. Guia: seção "WhatsApp e Claude na central" de `docs/WHATSAPP_WEBHOOK.md`. Falta, com o dono: aprovar o
+texto do modelo e cadastrar na Meta, liberar os contatos, ligar as chaves na central e adicionar o conector no Claude.
+Nenhuma mensagem foi enviada. O trabalho anterior, abaixo, continua valendo.
+
+---
+
 # Handoff: versão 1.14.66, caixa reinstalado não vira outro caixa e o backup da nuvem volta no computador novo
 
 Pedido do dono em 30/12: caixa reinstalado aparecia na central como outro caixa (EA Superações 2 com 20, Casa Verde

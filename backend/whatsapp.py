@@ -508,11 +508,19 @@ def _publico(linha: WhatsappMensagem) -> dict:
 
 
 class ErroEnvio(Exception):
-    """Falha ao falar com a API da Meta. A mensagem é segura para mostrar no painel."""
+    """Falha ao falar com a API da Meta. A mensagem é segura para mostrar no painel. `codigo` é o da Meta (0 = sem)."""
+
+    def __init__(self, mensagem: str, codigo: int = 0):
+        super().__init__(mensagem)
+        self.codigo = codigo
 
 
 class ForaDaJanela(ErroEnvio):
     pass
+
+
+class EnvioIncerto(ErroEnvio):
+    """A Meta não respondeu ou não confirmou: a mensagem pode ter saído. Quem repete sozinho não repete esta."""
 
 
 class _SemRedirecionamento(urllib.request.HTTPRedirectHandler):
@@ -533,14 +541,25 @@ def _config_envio() -> tuple[str, str]:
 
 
 def enviar_texto(wa_id: str, texto: str) -> str:
-    """Manda um texto. Devolve o wamid. Não chama isto em nenhum fluxo automático."""
+    """Manda um texto. Devolve o wamid. Só chega em quem escreveu nas últimas 24 horas."""
+    return _enviar(wa_id, "text", {"preview_url": False, "body": texto})
+
+
+def enviar_modelo(wa_id: str, nome: str, idioma: str, valores: list[str]) -> str:
+    """Manda um modelo aprovado pela Meta, com os valores de {{1}}, {{2}}... na ordem. Devolve o wamid."""
+    return _enviar(wa_id, "template", {
+        "name": nome, "language": {"code": idioma},
+        "components": [{"type": "body", "parameters": [{"type": "text", "text": v} for v in valores]}]})
+
+
+def _enviar(wa_id: str, tipo: str, conteudo: dict) -> str:
     numero, token = _config_envio()
     corpo = json.dumps({
         "messaging_product": "whatsapp",
         "recipient_type": "individual",
         "to": wa_id,
-        "type": "text",
-        "text": {"preview_url": False, "body": texto},
+        "type": tipo,
+        tipo: conteudo,
     }, ensure_ascii=False).encode("utf-8")
     pedido = urllib.request.Request(
         _GRAPH + numero + "/messages", data=corpo, method="POST",
@@ -562,19 +581,19 @@ def enviar_texto(wa_id: str, texto: str) -> str:
         except (ValueError, TypeError, AttributeError):
             codigo = 0
         if codigo == 131047:
-            raise ForaDaJanela(MSG_JANELA) from None
+            raise ForaDaJanela(MSG_JANELA, codigo) from None
         log.error("WhatsApp recusou o envio (HTTP %s, código %s).", erro.code, codigo)
-        raise ErroEnvio("O WhatsApp recusou a mensagem. Nada foi gravado como enviada.") from None
+        raise ErroEnvio("O WhatsApp recusou a mensagem. Nada foi gravado como enviada.", codigo) from None
     except (urllib.error.URLError, TimeoutError, OSError):
         log.error("Não foi possível falar com a API do WhatsApp.")
-        raise ErroEnvio("Não consegui falar com o WhatsApp. Tente de novo.") from None
+        raise EnvioIncerto("Não consegui falar com o WhatsApp. Tente de novo.") from None
     try:
         dados = json.loads(bruto)
         wamid = str(dados["messages"][0]["id"])
     except (ValueError, KeyError, IndexError, TypeError):
-        raise ErroEnvio("O WhatsApp não confirmou a mensagem. Confira no celular antes de enviar de novo.") from None
+        raise EnvioIncerto("O WhatsApp não confirmou a mensagem. Confira no celular antes de enviar de novo.") from None
     if not _wamid(wamid):
-        raise ErroEnvio("O WhatsApp não confirmou a mensagem. Confira no celular antes de enviar de novo.")
+        raise EnvioIncerto("O WhatsApp não confirmou a mensagem. Confira no celular antes de enviar de novo.")
     return wamid
 
 
@@ -639,10 +658,10 @@ def abrir_conversa(db: Session, wa_id: str) -> list[dict]:
     } for m in linhas]
 
 
-def gravar_saida(db: Session, wa_id: str, texto: str, wamid: str) -> None:
+def gravar_saida(db: Session, wa_id: str, texto: str, wamid: str, tipo: str = "text") -> None:
     agora = _agora()
     db.add(WhatsappMensagem(
-        wamid=wamid, wa_id=wa_id, nome=_nome_da_conversa(db, wa_id), tipo="text", texto=texto,
+        wamid=wamid, wa_id=wa_id, nome=_nome_da_conversa(db, wa_id), tipo=tipo, texto=texto,
         media_id="", timestamp_wa="", ocorrido_em=agora, recebido_em=agora, payload="{}",
         status="sent", status_em=agora, status_erro="", sentido="saida", lida=1))
 

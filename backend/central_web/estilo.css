@@ -389,6 +389,14 @@ details[open] summary { margin-bottom: 10px; }
   .zap-conversa { flex: 1; min-height: 0; }
 }
 
+/* WhatsApp e Claude, na central do fornecedor */
+.opcao { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 400; margin: 10px 0; }
+.opcao input { width: auto; flex: none; }
+#view-conector fieldset { border: 1px solid var(--borda); border-radius: 10px; margin: 14px 0 6px; padding: 4px 14px 10px; }
+#view-conector legend { font-size: 13px; font-weight: 600; padding: 0 4px; }
+#modeloTexto { white-space: pre-wrap; }
+#conectorPedido { border-color: var(--marca); }
+
 /* ---------- Telas menores ---------- */
 
 @media (max-width: 1100px) {

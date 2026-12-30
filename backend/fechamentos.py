@@ -377,8 +377,9 @@ def guardar_do_envio(db: Session, chave_loja: str, retrato, folhas=None, vendas_
 
 
 def ha_pendentes(db: Session) -> bool:
+    from backend import whatsapp_envios
     return db.query(PainelFechamento.id).filter(
-        PainelFechamento.email_situacao.in_(NA_FILA)).first() is not None
+        PainelFechamento.email_situacao.in_(NA_FILA)).first() is not None or whatsapp_envios.ha_fechamentos(db)
 
 
 # ---------------------------------------------------------------- o e-mail
@@ -764,6 +765,7 @@ def enviar_pendentes(enviar=None) -> dict:
         from backend.main import SessionLocal
         with SessionLocal() as db:
             resultado = _enviar_fila(db, enviar)
+            _enviar_por_whatsapp(db)
             _guardar_textos(db)
             if ha_pendentes(db):
                 _agendar(OLHAR_FILA_SEG)
@@ -773,6 +775,16 @@ def enviar_pendentes(enviar=None) -> dict:
         return {"enviados": 0, "falhas": 1}
     finally:
         _trava.release()
+
+
+def _enviar_por_whatsapp(db: Session) -> None:
+    """O mesmo fechamento para quem o fornecedor liberou no WhatsApp. Erro aqui não segura o e-mail nem o texto."""
+    from backend import whatsapp_envios
+    try:
+        whatsapp_envios.enviar_fechamentos(db)
+    except Exception as erro:                              # noqa: BLE001
+        db.rollback()
+        log.error("Fechamentos por WhatsApp falharam: %s", type(erro).__name__)
 
 
 def _enviar_fila(db: Session, enviar=None) -> dict:

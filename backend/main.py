@@ -93,6 +93,8 @@ import backend.recados as _recados  # noqa: E402  (idem: recado do fornecedor à
 import backend.bandeira2 as _bandeira2  # noqa: E402  (idem: bandeira 2 pelo painel do dono)
 import backend.fechamentos as _fechamentos  # noqa: E402,F401  (idem: fechamentos de caixa guardados e por e-mail)
 import backend.whatsapp as _whatsapp  # noqa: E402  (idem: mensagens recebidas do WhatsApp)
+import backend.whatsapp_envios as _whatsapp_envios  # noqa: E402,F401  (idem: contatos e envios do WhatsApp)
+import backend.whatsapp_conector as _whatsapp_conector  # noqa: E402  (idem: acessos do conector do Claude)
 
 Base.metadata.create_all(bind=engine)
 
@@ -666,6 +668,9 @@ _recuperacao_senha.instalar(app, autenticar)
 
 # WhatsApp Business: só recebe o webhook da Meta e lista a caixa de entrada (backend/whatsapp.py).
 _whatsapp.instalar(app)
+
+# Conector do Claude para o WhatsApp comercial (backend/whatsapp_conector.py). Nasce desligado: responde 404.
+_whatsapp_conector.instalar(app)
 
 # Site de vendas na mesma API: / e /site. Rotas explícitas, sem montar arquivo na raiz.
 from backend import site as _site  # noqa: E402

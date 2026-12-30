@@ -225,6 +225,8 @@ def instalar(app, Loja):
 
     from backend.whatsapp import instalar_central
     instalar_central(app, sessao)
+    from backend.whatsapp_conector import instalar_central as instalar_conector
+    instalar_conector(app, sessao, auditar)
 
     def obter(db, chave):
         loja = db.query(Loja).filter_by(chave_loja=chave).first()
@@ -253,7 +255,7 @@ def instalar(app, Loja):
 
     @app.get("/central/{arquivo}", include_in_schema=False)
     def recurso(arquivo: str):
-        if arquivo not in ("app.js", "estilo.css"):
+        if arquivo not in ("app.js", "conector.js", "estilo.css"):
             raise HTTPException(404)
         return FileResponse(Path(__file__).with_name("central_web") / arquivo)
 
