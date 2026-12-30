@@ -316,6 +316,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # A busca do rascunho junta duas consultas (REST e GraphQL) e fica com a primeira linha. Tem de ser com
+          # "sed -n 1p", que lê tudo: o "head -1" fecha o cano na primeira linha, a segunda consulta morre com SIGPIPE
+          # e, com pipefail, a publicação inteira parava com código 141 antes de publicar qualquer edição.
           VERSAO=$(python -c "from src.versao import VERSAO; print(VERSAO)")
           CURTO="${GITHUB_SHA:0:7}"
           mkdir -p manifestos
@@ -323,7 +326,7 @@ jobs:
           # Tag v*: publica somente o instalador do WillPDV na Release da própria tag.
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             export TAG="rascunho-willpdv-$GITHUB_SHA"
-            id=$( { gh api --paginate "repos/$DESTINO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | .id'; gh api graphql -f dono="${DESTINO%%/*}" -f nome="${DESTINO#*/}" -f query='query($dono:String!,$nome:String!){repository(owner:$dono,name:$nome){releases(first:100,orderBy:{field:CREATED_AT,direction:DESC}){nodes{databaseId tagName}}}}' --jq '.data.repository.releases.nodes[] | select(.tagName == env.TAG) | .databaseId'; } | head -1)
+            id=$( { gh api --paginate "repos/$DESTINO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | .id'; gh api graphql -f dono="${DESTINO%%/*}" -f nome="${DESTINO#*/}" -f query='query($dono:String!,$nome:String!){repository(owner:$dono,name:$nome){releases(first:100,orderBy:{field:CREATED_AT,direction:DESC}){nodes{databaseId tagName}}}}' --jq '.data.repository.releases.nodes[] | select(.tagName == env.TAG) | .databaseId'; } | sed -n 1p)
             [ -n "$id" ] || { echo "Rascunho $TAG não encontrado."; exit 1; }
             mkdir -p publicar_tag
             gh api "repos/$DESTINO/releases/$id/assets" --jq '.[] | "\(.id) \(.name)"' | while read -r aid nome; do
@@ -369,7 +372,7 @@ jobs:
             fi
             echo "=== Publicando $NOME ($EDICAO) $VERSAO ==="
             export TAG="rascunho-$EDICAO-$GITHUB_SHA"
-            id=$( { gh api --paginate "repos/$DESTINO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | .id'; gh api graphql -f dono="${DESTINO%%/*}" -f nome="${DESTINO#*/}" -f query='query($dono:String!,$nome:String!){repository(owner:$dono,name:$nome){releases(first:100,orderBy:{field:CREATED_AT,direction:DESC}){nodes{databaseId tagName}}}}' --jq '.data.repository.releases.nodes[] | select(.tagName == env.TAG) | .databaseId'; } | head -1)
+            id=$( { gh api --paginate "repos/$DESTINO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | .id'; gh api graphql -f dono="${DESTINO%%/*}" -f nome="${DESTINO#*/}" -f query='query($dono:String!,$nome:String!){repository(owner:$dono,name:$nome){releases(first:100,orderBy:{field:CREATED_AT,direction:DESC}){nodes{databaseId tagName}}}}' --jq '.data.repository.releases.nodes[] | select(.tagName == env.TAG) | .databaseId'; } | sed -n 1p)
             [ -n "$id" ] || { echo "Rascunho $TAG não encontrado: o build não entregou o instalador."; exit 1; }
             PASTA="rascunhos/$EDICAO"
             rm -rf "$PASTA" && mkdir -p "$PASTA"
