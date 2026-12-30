@@ -1,70 +1,21 @@
-# Handoff: versão 1.14.66, caixa reinstalado não vira outro caixa e o backup da nuvem volta no computador novo
+# Handoff: visual novo do site willpdv.com.br (30/12/2026)
 
-Pedido do dono em 30/12: caixa reinstalado aparecia na central como outro caixa (EA Superações 2 com 20, Casa Verde
-com 3, Resenha 011 com 2), o backup da nuvem não abria depois de reinstalar, e as adegas mostravam configuração de
-boate. As três causas estavam no código; os números abaixo são do banco da nuvem em 30/12.
+Pedido do dono em 30/12: "o site está muito feio, mude totalmente o visual". Mexe só em `backend/site_web/`,
+`backend/site.py` e `tests/test_site.py`; preços, checkout, teste grátis, atendente, textos legais, links e metadados
+continuam os mesmos.
 
-## 1. Um caixa por computador (`src/sync/painel_envio.py`, `backend/painel.py`)
+- **Identidade**: a cor vem do ícone de cada programa. `data-edicao` no body (e em cada cartão de plano) comanda
+  `--cor`, `--cor-funda` e `--destaque`; `data-so` mostra a frase, o preço e a venda de exemplo da edição escolhida em
+  "Qual é o seu negócio?". Sem script fica no Will Adega.
+- **Saiu** a cena 3D (500 KB de script). Entraram capturas do painel e do cardápio com loja de exemplo (`tela-*.webp`):
+  se essas telas mudarem muito, refazer as capturas com dados fictícios, nunca com loja real.
+- **Preço de cartaz**: `site.preco_cartaz` separa R$, reais e centavos; `checkout.js` lê o texto do cartão, então o
+  texto sem as marcas precisa continuar igual ao `fmt_brl` (tem teste).
+- **Voltar atrás**: reverter o commit do visual na main (o Render publica sozinho) ou, no Render, voltar ao deploy
+  anterior.
 
-- **Defeito**: com dois caixas em rede, o adicional gravava o id e o nome do computador dele no banco do principal.
-  A cada envio um apagava o do outro e nascia uma identidade nova (reproduzido: 8 identidades em 4 rodadas). Na EA
-  Superações 2 isso encheu o limite de 20 caixas. Agora o adicional usa a identidade da ligação dele e não grava nada
-  no banco do principal (`_id_do_adicional`).
-- **Reinstalação**: toda instalação ou banco recuperado em outro computador nascia com identidade nova e a antiga
-  ficava 14 dias na lista. Agora o caixa que estreia manda `estreia` (uma vez, até a nuvem confirmar) com as
-  identidades que o banco já teve, e a nuvem tira da lista quem ele substitui (`_assumir_lugar`): as nomeadas e os
-  caixas de mesmo número de terminal calados há 30 minutos ou no mesmo computador.
-- Tirar por engano não custa nada: o caixa que ainda funciona volta no envio seguinte (o batimento sem confirmação
-  refaz o retrato) e, como não está estreando, não tira ninguém.
-- No primeiro envio depois de atualizar, todo caixa estreia: é assim que os fantasmas das lojas somem sozinhos.
-
-## 2. Backup da nuvem que abre depois de reinstalar (`backend/backup_nuvem.py`, `src/sync/backup_nuvem.py`)
-
-- **Defeito**: a chave do backup era o token da loja, e o kit de implantação (usado para reinstalar) troca o token.
-  A auditoria mostra kit novo na Casa Verde em 20/12 e na Resenha 011 em 23/12, nas trocas de computador: os
-  backups anteriores deixaram de abrir. E baixar pela central entregava o arquivo cifrado com nome de `.db.gz`.
-- **Agora**: a chave é da loja e fica na nuvem (`chave_da_loja`: HMAC da chave privada da licença com a
-  identificação da loja; não está no banco e não muda com o token). O caixa pede em `GET /v1/backup/chave` antes de
-  cifrar e antes de abrir; a nuvem marca `cifrado = 2`. Servidor sem a chave da licença responde 409 e o caixa
-  segue no token, como antes. Tropeço do servidor (5xx) não vira backup no token: o envio fica para a rodada seguinte.
-- **Backups antigos** (`cifrado = 1`): só abrem com o token da época. A tela de recuperação e a oferta da entrada
-  pedem o código de instalação antigo (`CodigoAntigoNecessario`). A central marca "formato antigo" na lista e avisa
-  antes de gerar kit ou código novo quando o backup mais recente ainda é assim.
-- Caixa atualizado reenvia na hora um backup no formato novo (`CHAVE_MODO` vazio).
-- **Oferta na instalação** (`login.oferecer_backup_da_loja`): colou o código num caixa sem vendas e a loja tem
-  backup, o programa oferece recuperar ali mesmo. `recomendado` pula o backup quase vazio que o próprio caixa novo
-  pode ter mandado.
-- A nuvem não deixa um backup apagar o do mesmo dia que tinha o dobro do tamanho (`podar`): era o que acontecia
-  quando o caixa novo, vazio, subia o backup dele no dia da troca.
-- Recuperar mantém a identidade desta instalação e anota a que veio no backup para a nuvem tirar da lista.
-
+O handoff da 1.14.66 (caixa reinstalado, backup da nuvem, adega sem configuração de boate) está no git, commit e559366.
 **Não trocar o arquivo `PDV_LICENCA_CHAVE` do servidor**: além das licenças, os backups dependem dele.
-
-## 3. Adega sem configuração de boate (`src/core/edicao.py`)
-
-- **Defeito**: o espelho que o caixa manda para a retaguarda da nuvem levava todas as configurações, sem olhar a
-  edição. Na retaguarda de uma adega apareciam 42 opções de casa noturna e hotel (garotas, portaria, quartos, shows,
-  consumação mínima). No caixa sobravam o código do consumo da garota, a ficha de dinheiro, o porteiro no menu (com
-  mesas) e, com as mesas desligadas, uma aba só com opções de mesa.
-- **Agora** uma regra só, `edicao.ocultas_na_loja(edição, usa_mesas)`: vale na tela do caixa, no espelho
-  (`_config_publica`, que também decide o que o caixa aceita) e na nuvem (`retaguarda.config_da_edicao`, que cobre o
-  caixa ainda não atualizado; a página e o copiloto leem por ela). Opção de mesa só aparece com as mesas ligadas.
-- Bandeira 2 fica na adega: é recurso dela (docs/ADEGA.md).
-- No Will Adega o porteiro saiu do menu e `porteiro_ativo` é fixo em "N" (nenhuma adega usava; só a Casa Verde).
-
-## Feito direto no banco da nuvem em 30/12
-
-Apagados os retratos de caixas que não existem mais: 19 da EA-SUPERACOES2, 2 da CASA-VERDE e 1 da RESENHA011
-(as vendas dessas lojas continuam todas lá; o retrato é só a última foto de cada caixa).
-
-## Testes
-
-`tests.test_painel_caixas`, `tests.test_rede_caixas` (identidade em rede), `tests.test_backup_nuvem`
-(`TesteCaixaReinstalado`, com o caminho inteiro da troca de computador), `tests.test_edicao`, `tests.test_retaguarda`,
-`tests.test_codigo_instalacao`.
-
-Não testado em máquina de verdade: a oferta de recuperação num Windows recém-instalado e a troca real de computador
-de uma loja. A primeira reinstalação é a prova.
 
 ## Continua pendente com o dono
 
