@@ -1,3 +1,16 @@
+# Handoff: versão 1.14.67, na adega a quantidade vem antes de lançar
+
+Pedido do dono em 30/12: escolher o produto (Enter ou mouse) leva à quantidade e só depois lança. Em `src/ui_qt/caixa.py`,
+só na adega (`_caixa_de_adega`): item da lista da busca, botão Lançar e, com o modo leitor ligado, nome e código curto.
+Direto continuam `6*código` e o código de barras lido no F3. O segundo Enter usa o produto escolhido (`_escolha_valendo`),
+sem buscar o texto de novo. Código de barras lido no campo da quantidade não vira quantidade (`_enter_quantidade`, todas
+as edições). Testes: `tests.test_qt_busca_produto`.
+
+Sugerido a ele e ainda sem resposta: botões dos mais vendidos, motivo de cancelamento com 1 tecla, venda em espera, e
+tirar da linha da tela o download da atualização (`ui_qt/atualizacoes.py: instalar_se_livre` congelou 10 s em 29/12).
+
+---
+
 # Handoff: versão 1.14.66, caixa reinstalado não vira outro caixa e o backup da nuvem volta no computador novo
 
 Pedido do dono em 30/12: caixa reinstalado aparecia na central como outro caixa (EA Superações 2 com 20, Casa Verde
