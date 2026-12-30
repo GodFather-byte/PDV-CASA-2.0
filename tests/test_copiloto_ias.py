@@ -207,6 +207,30 @@ class TesteDuasIas(BaseCopiloto):
             self.assertNotIn("recado", self.http.get("/v1/painel/copiloto", headers=self.dono).json())
             self.assertNotIn("recado", central.get("/v1/fornecedor/lojas/ADEGA-1/copiloto").json())
 
+    def test_central_guarda_a_conversa_exige_csrf_e_audita_quando_apaga(self):
+        from backend import central_fornecedor
+        central = TestClient(nuvem.app, base_url="https://testserver")
+        self.addCleanup(central.close)
+        entrada = central.post("/v1/fornecedor/login", json={"credencial": "token-de-teste"},
+                               headers={"X-Central-Login": "1"})
+        csrf = {"X-Central-CSRF": entrada.json()["csrf"]}
+        with mock.patch.object(copiloto, "_chamar", side_effect=[falar("Duas lojas.")]):
+            r = central.post("/v1/fornecedor/copiloto/mensagem", headers=csrf, json={
+                "mensagens": [{"papel": "usuario", "texto": "quantas lojas eu tenho?"}], "conversa": None})
+        self.assertEqual(r.status_code, 200, r.text)
+        guardada = r.json()["conversa"]
+        self.assertEqual(central.get("/v1/fornecedor/copiloto/conversas").json()["conversas"][0]["id"], guardada["id"])
+        # A conversa da central não aparece para o dono de loja nenhuma.
+        self.assertEqual(self.http.get("/v1/painel/copiloto/conversas", headers=self.dono).json()["conversas"], [])
+        sem_csrf = central.post("/v1/fornecedor/copiloto/conversas/apagar", json={"id": guardada["id"]})
+        self.assertEqual(sem_csrf.status_code, 403, sem_csrf.text)
+        ok = central.post("/v1/fornecedor/copiloto/conversas/apagar", json={"id": guardada["id"]}, headers=csrf)
+        self.assertEqual(ok.status_code, 200, ok.text)
+        self.assertEqual(central.get("/v1/fornecedor/copiloto/conversas").json()["conversas"], [])
+        with nuvem.SessionLocal() as db:
+            motivos = [a.motivo for a in db.query(central_fornecedor.AuditoriaFornecedor).filter_by(acao="copiloto")]
+        self.assertIn("conversa apagada: quantas lojas eu tenho?", motivos)
+
     def test_gemini_consulta_propoe_e_o_custo_fica_no_modelo_dele(self):
         novo = self.skol_preco + 100
         respostas = [chamada_gemini("buscar_produtos", {"termo": "skol"}),

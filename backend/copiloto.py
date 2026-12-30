@@ -1151,9 +1151,9 @@ def _responder(db: Session, corpo: dict, escopo: str, origem: str, **argumentos)
     return r
 
 
-def _rotas_do_historico(router: APIRouter, prefixo: str, escopo_da_sessao, origem: str) -> None:
+def _rotas_do_historico(router: APIRouter, prefixo: str, escopo_da_sessao, origem: str, ao_apagar=None) -> None:
     """Conversas guardadas: listar, abrir, apagar e marcar a proposta descartada. Só GET e POST (as três páginas e o
-    caixa já sabem fazer esses dois)."""
+    caixa já sabem fazer esses dois). `ao_apagar(db, escopo, título)`: a central registra na auditoria."""
     @router.get(prefixo + "/conversas")
     def listar_conversas(escopo: str = Depends(escopo_da_sessao), db: Session = Depends(get_db)):
         return {"conversas": conversas.listar(db, escopo, origem)}
@@ -1167,8 +1167,11 @@ def _rotas_do_historico(router: APIRouter, prefixo: str, escopo_da_sessao, orige
 
     @router.post(prefixo + "/conversas/apagar")
     def apagar_conversa(corpo: dict = Body(...), escopo: str = Depends(escopo_da_sessao), db: Session = Depends(get_db)):
-        if not conversas.apagar(db, escopo, origem, corpo.get("id")):
+        conversa = conversas.abrir(db, escopo, origem, corpo.get("id"))
+        if conversa is None or not conversas.apagar(db, escopo, origem, corpo.get("id")):
             raise HTTPException(status_code=404, detail="Conversa não encontrada.")
+        if ao_apagar is not None:
+            ao_apagar(db, escopo, conversa["titulo"])
         return {"ok": True}
 
     @router.post(prefixo + "/descartar")
@@ -1178,7 +1181,7 @@ def _rotas_do_historico(router: APIRouter, prefixo: str, escopo_da_sessao, orige
 
 
 def _rotas_da_loja(router: APIRouter, prefixo: str, loja_da_sessao, autor: str, cobrar_da_loja: bool,
-                   ao_confirmar=None) -> None:
+                   ao_confirmar=None, ao_apagar=None) -> None:
     def abridor(db: Session, chave_loja: str):
         nome = _nome_loja(db, chave_loja)
         return lambda _=None: Loja(db, chave_loja, nome)
@@ -1224,7 +1227,7 @@ def _rotas_da_loja(router: APIRouter, prefixo: str, loja_da_sessao, autor: str, 
                                       "Confirmado: o caixa aplica em instantes.")
         return r
 
-    _rotas_do_historico(router, prefixo, loja_da_sessao, autor)
+    _rotas_do_historico(router, prefixo, loja_da_sessao, autor, ao_apagar)
 
 
 def instalar(app: FastAPI, autenticar) -> APIRouter:
@@ -1262,8 +1265,12 @@ def instalar_fornecedor(app: FastAPI, sessao, obter, auditar) -> APIRouter:
             auditar(db, "copiloto", chave_loja, f"{c['tipo']}: {c['resumo']}"[:500])
         db.commit()
 
+    def auditar_conversa_apagada(db: Session, escopo: str, titulo: str) -> None:
+        auditar(db, "copiloto", escopo, f"conversa apagada: {titulo}"[:500])
+        db.commit()
+
     _rotas_da_loja(router, "/v1/fornecedor/lojas/{chave}/copiloto", loja_escolhida, "fornecedor", False,
-                   auditar_confirmacao)
+                   auditar_confirmacao, auditar_conversa_apagada)
 
     def central(_=Depends(sessao)) -> str:
         return CHAVE_CENTRAL
@@ -1306,7 +1313,7 @@ def instalar_fornecedor(app: FastAPI, sessao, obter, auditar) -> APIRouter:
                                       str(proposta.get("assinatura") or ""), "Confirmado: o caixa aplica em instantes.")
         return r
 
-    _rotas_do_historico(router, "/v1/fornecedor/copiloto", central, "fornecedor")
+    _rotas_do_historico(router, "/v1/fornecedor/copiloto", central, "fornecedor", auditar_conversa_apagada)
 
     app.include_router(router)
     return router
