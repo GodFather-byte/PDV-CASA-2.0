@@ -65,6 +65,17 @@ class TestCiProtecao(unittest.TestCase):
             self.assertIn("github.event_name != 'push'", trecho, job)
             self.assertIn("!(github.event.repository.private && vars.RUNNER_PC)", trecho, job)   # com o PC, a suíte cobre
 
+    def test_publicacao_nao_morre_de_sigpipe_ao_achar_o_rascunho(self):
+        """Com `pipefail`, cortar a saída com `head` mata a consulta que ainda está escrevendo e a publicação para com
+        código 141 (aconteceu em 29 e 30/12/2026, antes de publicar qualquer edição). A primeira linha sai com `sed`."""
+        texto = (RAIZ / "build-windows.yml").read_text(encoding="utf-8")
+        publicar = texto.split("Buscar rascunhos, atualizar Releases fixas e publicar pacotes assinados", 1)[1]
+        publicar = publicar.split("Guardar cópia dos manifestos assinados", 1)[0]
+        self.assertIn("set -euo pipefail", publicar)
+        codigo = "\n".join(linha for linha in publicar.splitlines() if not linha.strip().startswith("#"))
+        self.assertNotIn("| head", codigo)
+        self.assertEqual(codigo.count("} | sed -n 1p)"), 2)              # a publicação da tag e a da main
+
     def test_link_padrao_do_instalador_nao_depende_do_repositorio_do_codigo(self):
         from backend.central_fornecedor import INSTALADORES
         for link in INSTALADORES.values():
