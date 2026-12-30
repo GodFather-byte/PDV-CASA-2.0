@@ -79,6 +79,14 @@ O que já estava gravado no banco do computador adicional não vai para o princi
 - O número do terminal do adicional vem do arquivo `caixa_adicional.json`, na pasta de dados, e não do `config`
   (`BancoRemoto.cfg`). O principal guarda quem é dono de cada número em `config.rede_caixas_terminais`.
 - Esquema 47: `fila_impressao.terminal`. Cada caixa só imprime, lista e reenvia o que ele enfileirou.
+- Na nuvem (painel do dono e central) cada computador é um caixa: `painel_envio.id_do_caixa`. O principal guarda a
+  identidade no banco; o adicional usa a da ligação dele (`caixa_adicional.json`) e **não grava no banco do principal**.
+  Até a 1.14.65 os dois gravavam no mesmo lugar e um trocava a identidade do outro a cada envio: a nuvem via um caixa
+  novo de cada vez (uma loja com 2 computadores chegou a 20 caixas). `tests/test_rede_caixas.py` guarda a regra.
+- Caixa que estreia (instalação nova, banco recuperado ou levado para outro computador) manda `estreia` no envio e a
+  nuvem tira da lista quem ele substitui (`backend/painel.py: _assumir_lugar`): as identidades que o banco já teve e
+  os caixas de mesmo número parados há 30 minutos ou no mesmo computador. Caixa tirado que ainda funciona volta
+  sozinho no envio seguinte.
 - `CaixaController.balcao_aberto` e a trava de troca de turno filtram pelo terminal.
 - Testes: `tests/test_rede_caixas.py` (inclui dois caixas vendendo o mesmo produto ao mesmo tempo e queda no meio
   da transação) e `tests/test_qt_rede_caixas.py`.

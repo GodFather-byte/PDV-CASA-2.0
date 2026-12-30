@@ -10,8 +10,10 @@ A cada rodada da sincronização (`python -m src.app --sync`) o PDV manda, com o
     DESTE caixa na nuvem; é dele que o celular tira "atualizado às HH:MM". O faturamento mensal vai no retrato porque
     a nuvem não guarda as vendas por mais de cerca de 120 dias.
 
-Cada caixa tem o seu banco, então se identifica (`id_do_caixa`): numa loja com dois caixas a nuvem guarda um retrato de
-cada um, em vez de o último a falar apagar o do outro.
+Cada caixa se identifica (`id_do_caixa`): numa loja com dois caixas a nuvem guarda um retrato de cada um, em vez de o
+último a falar apagar o do outro. A identidade é da instalação neste computador: o caixa adicional (rede) tem a sua sem
+gravar nada no banco do principal, e quem troca de identidade (banco levado para outro computador, backup recuperado)
+avisa a nuvem uma vez (`estreia`), para o caixa antigo sair da lista em vez de ficar ao lado do novo.
 
 Nada é apagado ou alterado no banco local além da marca de enviado. Sem rede, as vendas esperam a próxima rodada. O painel
 mostra só o que já subiu: não é um espelho ao vivo do caixa.
@@ -20,6 +22,7 @@ Também daqui sai a troca da senha do painel pelo próprio PDV (`trocar_senha`):
 """
 from __future__ import annotations
 
+import hashlib
 import logging
 import json
 import socket
@@ -48,6 +51,9 @@ CHAVE_ULTIMO_ENVIO = "painel_ultimo_envio"
 CHAVE_ULTIMO_ERRO = "painel_ultimo_erro"
 CHAVE_CAIXA_ID = "painel_caixa_id"
 CHAVE_CAIXA_COMPUTADOR = "painel_caixa_computador"
+CHAVE_CAIXA_SUBSTITUI = "painel_caixa_substitui"        # identidades que este banco já teve e a nuvem ainda vai tirar
+CHAVE_CAIXA_APRESENTADO = "painel_caixa_apresentado"    # identidade cuja estreia a nuvem já confirmou
+MAX_SUBSTITUIDOS = 8
 SENHA_MINIMA = 8                # as mesmas regras da nuvem (backend/painel.py: validar_senha)
 SENHA_MAXIMA = 128
 
@@ -74,18 +80,65 @@ def url_senha(api_url: str) -> str:
     return f"{_base_nuvem(api_url)}/v1/painel/senha"
 
 
+def _adicional(banco) -> bool:
+    return bool(getattr(banco, "remoto", False))
+
+
+def _id_do_adicional(banco) -> str:
+    """Caixa adicional: o banco é o do principal, então a identidade não pode morar nele (os dois computadores trocariam
+    o id um do outro a cada envio, e a nuvem veria um caixa novo de cada vez). Vem da ligação deste computador com o
+    principal, gravada só aqui, que não muda enquanto o caixa for o mesmo."""
+    instalacao = str(getattr(getattr(banco, "conexao", None), "instalacao", "") or "")
+    semente = instalacao or f"{socket.gethostname()}|{getattr(banco, 'terminal', '')}"
+    return hashlib.sha256(f"painel-caixa|{semente}".encode("utf-8")).hexdigest()[:16]
+
+
+def _substituidos(banco) -> list[str]:
+    return [i.strip() for i in (banco.cfg(CHAVE_CAIXA_SUBSTITUI) or "").split(",") if i.strip()]
+
+
 def id_do_caixa(banco) -> str:
-    """Identidade deste caixa na nuvem, para dois caixas da mesma loja não se sobrescreverem. Nasce na primeira vez e fica no
-    banco. Se o banco foi copiado para outro computador (nome diferente), o computador novo ganha o id dele: sem isso a
-    cópia e o original dividiriam o mesmo retrato."""
+    """Identidade deste caixa na nuvem, para dois caixas da mesma loja não se sobrescreverem. No caixa adicional é a da
+    ligação dele; nos outros nasce na primeira vez e fica no banco, junto com o nome do computador. Banco que aparece em
+    outro computador (levado, copiado ou recuperado de um backup) ganha identidade nova: sem isso a cópia e o original
+    dividiriam o mesmo retrato. A antiga fica anotada para a nuvem tirar da lista de caixas (`estreia`)."""
+    if _adicional(banco):
+        return _id_do_adicional(banco)
     computador = socket.gethostname()
     atual = banco.cfg(CHAVE_CAIXA_ID).strip()
     if not atual or banco.cfg(CHAVE_CAIXA_COMPUTADOR).strip() != computador:
-        atual = uuid4().hex[:16]
+        novo = uuid4().hex[:16]
         with banco.transacao():
-            banco.cfg_set(CHAVE_CAIXA_ID, atual)
+            if atual:
+                banco.cfg_set(CHAVE_CAIXA_SUBSTITUI, ",".join([*_substituidos(banco), atual][-MAX_SUBSTITUIDOS:]))
+            banco.cfg_set(CHAVE_CAIXA_ID, novo)
             banco.cfg_set(CHAVE_CAIXA_COMPUTADOR, computador)
+        atual = novo
     return atual
+
+
+def _chave_apresentado(banco) -> str:
+    # O adicional grava no banco do principal: a marca dele leva o número do terminal para não disputar a do principal.
+    return f"{CHAVE_CAIXA_APRESENTADO}_t{getattr(banco, 'terminal', 0)}" if _adicional(banco) else CHAVE_CAIXA_APRESENTADO
+
+
+def estreia(banco) -> dict | None:
+    """O que este caixa ainda tem a dizer à nuvem, uma vez só: que a identidade dele é nova ali e quais ele substitui.
+    A nuvem tira da lista os caixas substituídos e os parados de mesmo número; confirmado, isto não vai de novo."""
+    proprio = id_do_caixa(banco)
+    substitui = [] if _adicional(banco) else [i for i in _substituidos(banco) if i != proprio]
+    if not substitui and banco.cfg(_chave_apresentado(banco)).strip() == proprio:
+        return None
+    return {"terminal_id": proprio, "substitui": substitui}
+
+
+def confirmar_estreia(banco, enviada: dict) -> None:
+    """A nuvem confirmou a estreia que foi neste envio. O que entrou na lista depois disso continua pendente."""
+    with banco.transacao():
+        banco.cfg_set(_chave_apresentado(banco), enviada["terminal_id"])
+        if not _adicional(banco):
+            banco.cfg_set(CHAVE_CAIXA_SUBSTITUI,
+                          ",".join(i for i in _substituidos(banco) if i not in enviada["substitui"]))
 
 
 def _atualizacao_travada(banco) -> dict | None:
@@ -616,9 +669,12 @@ def enviar(banco, http=None, *, foto=_FOTO_PADRAO) -> dict | None:
             senha_hash = vendas_teste.hash_para_enviar(banco)
             if senha_hash:
                 corpo["seguranca_hash"] = senha_hash      # só o hash da senha de segurança do dono
-        folhas = None
+        folhas = estreando = None
         if foto is not None:
             corpo["retrato"] = foto
+            estreando = estreia(banco)
+            if estreando:
+                corpo["estreia"] = estreando           # caixa novo ou que mudou de identidade: assume o lugar do antigo
             # A folha do fechamento (a da impressora) vai com o retrato, que é onde a nuvem conhece os fechamentos.
             from src.sync import folhas_fechamento
             try:
@@ -635,6 +691,8 @@ def enviar(banco, http=None, *, foto=_FOTO_PADRAO) -> dict | None:
                 "vezes": int(e["vezes"]), "criado_em": e["criado_em"],
             } for e in erros]
         resposta = _postar(banco, corpo, http)
+        if estreando and resposta.get("estreia_confirmada") is True:
+            confirmar_estreia(banco, estreando)
         if folhas is not None:
             try:
                 folhas_fechamento.confirmar(banco, folhas, resposta)

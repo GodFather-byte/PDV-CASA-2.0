@@ -199,6 +199,37 @@ class TesteControleDoCaixa(BaseTeste):
         self.assertEqual(r["situacao"], "aplicado", r)
         self.assertEqual((self.banco.cfg("permitir_venda_sem_estoque"), self.banco.cfg("mensagem_rodape")), ("S", "Volte sempre"))
 
+    def test_adega_nao_manda_para_a_nuvem_configuracao_de_boate_nem_de_mesa_desligada(self):
+        """30/12: a retaguarda das adegas listava garotas, portaria, quartos, hotel, shows e consumação mínima."""
+        from unittest.mock import patch
+        from src.core import edicao
+        boate = {"usar_garotas", "usar_portaria", "usar_quartos", "usar_hotel", "usar_rodizio", "usar_prepago",
+                 "codigo_comissao", "codigo_saida", "codigo_consumo_garota", "codigo_ficha_sangria", "porteiro_ativo",
+                 "consumacao_minima", "show_valores", "quartos_qtd", "hotel_checkin_hora", "controle_garcom"}
+        with patch.dict(os.environ, {edicao.VARIAVEL: "willadega"}):
+            edicao.preparar(self.banco)
+            config = self.controle.esquema()["config"]
+            chaves = {c["chave"] for c in config["campos"]}
+            self.assertFalse(chaves & boate)
+            self.assertFalse(chaves & edicao.CHAVES_MESAS)                  # adega só no balcão
+            self.assertEqual(set(config["valores"]), chaves)
+            self.assertTrue({"usar_mesas", "usar_delivery", "usar_caderneta", "bandeira2_ativa"} <= chaves)
+            for n, (chave, valor) in enumerate((("usar_garotas", "S"), ("consumacao_minima", "50"), ("num_mesas", "30")), 70):
+                r = self.aplicar(n, "config.salvar", {"valores": {chave: valor}})
+                self.assertEqual(r["situacao"], "recusado", chave)
+                self.assertIn("não usa esta configuração", r["detalhe"])
+            self.assertEqual(self.aplicar(80, "config.salvar", {"valores": {"usar_mesas": "S"}})["situacao"], "aplicado")
+            chaves = {c["chave"] for c in self.controle.esquema()["config"]["campos"]}
+            self.assertTrue(edicao.CHAVES_MESAS <= chaves)                  # ligou as mesas: as opções delas sobem
+            self.assertFalse(chaves & boate)
+            self.assertEqual(self.aplicar(81, "config.salvar", {"valores": {"num_mesas": "30"}})["situacao"], "aplicado")
+
+    def test_boate_continua_mandando_as_configuracoes_dela(self):
+        chaves = {c["chave"] for c in self.controle.esquema()["config"]["campos"]}
+        self.assertTrue({"usar_garotas", "usar_portaria", "codigo_comissao", "consumacao_minima", "num_mesas",
+                         "num_comandas", "porteiro_ativo", "codigo_ficha_sangria"} <= chaves)
+        self.assertFalse(chaves & {"usar_hotel", "hotel_checkin_hora", "pedido_online"})   # como na tela do WillPDV
+
     def test_operador_criado_pela_retaguarda_entra_com_a_senha(self):
         from src.controllers.acesso_controller import AcessoController
         r = self.aplicar(60, "cadastro.salvar", {"entidade": "operadores", "valores": {"nome": "CARLA", "senha": "abc123", "nivel": 1}})
@@ -349,6 +380,50 @@ class TestePontaAPonta(BaseNuvem):
             self.assertEqual(self.http.post("/v1/painel/retaguarda/comandos", json=corpo, headers=self.dono).status_code, 422)
         grande = self.pedir("config.salvar", {"valores": {"mensagem_rodape": "x" * nuvem_retaguarda.LIMITE_COMANDO_BYTES}})
         self.assertEqual(grande.status_code, 413)
+
+    def test_nuvem_esconde_configuracao_de_boate_da_adega_que_ainda_nao_atualizou(self):
+        """O caixa antigo manda todas as configurações. A nuvem mostra só as da edição da loja, na página e no copiloto,
+        e não aceita pedido para mexer nas outras."""
+        from unittest import mock
+        from src.core import edicao
+        self.banco.cfg_set("usar_mesas", "N")
+        antigo = lambda controle: [c for c in CAMPOS_CONFIG if c[2] != "segredo"
+                                   and c[3] not in ("Nuvem", "E-mail", "Utilitários", "Integrações")]
+        with mock.patch.object(RetaguardaController, "_config_publica", antigo), \
+                mock.patch.object(edicao, "atual", return_value=edicao.EDICOES["willadega"]):
+            self.rodada(forcar=True)
+        with nuvem.SessionLocal() as db:
+            linha = db.query(nuvem_retaguarda.RetaguardaEspelho).filter_by(chave_loja="ADEGA-1", secao="esquema").one()
+            guardado = {c["chave"] for c in nuvem_retaguarda._ler_json(linha.dados)["config"]["campos"]}
+        self.assertTrue({"usar_garotas", "quartos_qtd", "num_comandas"} <= guardado)          # é o que o caixa mandou
+        config = self.http.get("/v1/painel/retaguarda", headers=self.dono).json()["esquema"]["config"]
+        chaves = {c["chave"] for c in config["campos"]}
+        self.assertFalse(chaves & {"usar_garotas", "usar_portaria", "usar_quartos", "usar_hotel", "codigo_comissao",
+                                   "consumacao_minima", "show_valores", "quartos_qtd", "porteiro_ativo",
+                                   "codigo_consumo_garota", "codigo_ficha_sangria", "num_comandas", "limite_comanda"})
+        self.assertTrue({"usar_mesas", "usar_delivery", "bandeira2_ativa", "permitir_venda_sem_estoque"} <= chaves)
+        self.assertEqual(set(config["valores"]), chaves)
+        recusado = self.pedir("config.salvar", {"valores": {"usar_garotas": "S"}})
+        self.assertEqual(recusado.status_code, 422)
+        self.assertIn("não mexe na configuração usar_garotas", recusado.json()["detail"])
+        self.assertEqual(self.pedir("config.salvar", {"valores": {"api_token": "outro"}}).status_code, 422)
+        self.assertEqual(self.pedir("config.salvar", {"valores": {"usar_delivery": "N"}}).status_code, 200)
+
+    def test_nuvem_mostra_as_mesas_da_adega_que_ligou_as_mesas(self):
+        esquema = {"edicao": "willadega", "config": {
+            "campos": [{"chave": c} for c in ("usar_mesas", "num_mesas", "usar_garotas", "usar_delivery")],
+            "valores": {"usar_mesas": "S", "num_mesas": "12", "usar_garotas": "N", "usar_delivery": "S"}}}
+        visto = nuvem_retaguarda.config_da_edicao(esquema)["config"]
+        self.assertEqual([c["chave"] for c in visto["campos"]], ["usar_mesas", "num_mesas", "usar_delivery"])
+        self.assertEqual(visto["valores"], {"usar_mesas": "S", "num_mesas": "12", "usar_delivery": "S"})
+        esquema["config"]["valores"]["usar_mesas"] = "N"
+        self.assertEqual([c["chave"] for c in nuvem_retaguarda.config_da_edicao(esquema)["config"]["campos"]],
+                         ["usar_mesas", "usar_delivery"])
+        boate = {**esquema, "edicao": "willpdv"}
+        boate["config"] = {**esquema["config"], "valores": {**esquema["config"]["valores"], "usar_mesas": "S"}}
+        self.assertIs(nuvem_retaguarda.config_da_edicao(boate), boate)                         # nada a tirar: o mesmo
+        for torto in (None, {}, {"config": None}, {"config": {"campos": "x"}}, {"edicao": 7, "config": {"campos": []}}):
+            self.assertEqual(nuvem_retaguarda.config_da_edicao(torto), torto)
 
     def test_cada_loja_ve_e_altera_so_a_sua_e_o_caixa_nao_usa_rota_do_dono(self):
         self.rodada()

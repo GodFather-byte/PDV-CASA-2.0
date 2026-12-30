@@ -1,60 +1,70 @@
-# Handoff: versão 1.14.65, copiloto com duas IAs (Claude e Gemini) na nuvem e no caixa
+# Handoff: versão 1.14.66, caixa reinstalado não vira outro caixa e o backup da nuvem volta no computador novo
 
-Pedido do dono em 30/12: IA mais completa no caixa e na central, com Claude e Gemini no mesmo chat e seletor na tela.
-Guia: `docs/COPILOTO.md`. A parte da nuvem saiu no PR #280; este trabalho fecha o caixa.
+Pedido do dono em 30/12: caixa reinstalado aparecia na central como outro caixa (EA Superações 2 com 20, Casa Verde
+com 3, Resenha 011 com 2), o backup da nuvem não abria depois de reinstalar, e as adegas mostravam configuração de
+boate. As três causas estavam no código; os números abaixo são do banco da nuvem em 30/12.
 
-## Nuvem (no ar desde o #280)
+## 1. Um caixa por computador (`src/sync/painel_envio.py`, `backend/painel.py`)
 
-- **Duas IAs**: `backend/copiloto_gemini.py` traduz a conversa (que continua no formato da Anthropic) para o Gemini
-  e devolve as assinaturas de pensamento intactas. A tela manda `ia: "claude" | "gemini"` a cada pergunta. Áudio com
-  o Claude: o Gemini transcreve e o Claude responde (`copiloto_audio`, custo anotado sem gastar a cota).
-- **Modelo do Gemini**: `gemini-3.5-flash-lite`, escolha do dono em 30/12 (troca por `GEMINI_MODELO`).
-- **Cota gratuita e reserva**: o dono vai usar a chave gratuita do AI Studio (limite por projeto, conteúdo usado
-  pelo Google). Se o Gemini recusar, o Claude assume a mesma pergunta (`conversar`, `gemini.sem_marcas`) e a
-  resposta leva `aviso`; nunca o contrário. Falta ele decidir se o Gemini vira o padrão (`COPILOTO_IA_PADRAO`).
-- **Mais poderes** (`backend/copiloto_cadastros.py`): qualquer cadastro menos `operadores`, configurações públicas
-  da loja e contas a pagar, sempre como proposta assinada. CPF e RG de pessoa não vão para a IA.
-- **Conversas guardadas** (`backend/copiloto_conversas.py`, tabela `copiloto_conversas`): por loja e por origem; no
-  caixa, por operador (`caixa:<id>`, cabeçalho `X-PDV-Operador`). A tabela nasce pelo `create_all`, sem RLS;
-  conferido em 30/12 que `anon` e `authenticated` não têm privilégio nas tabelas do `willpdv_app`.
-- **Chat novo** (`backend/copiloto_web/`) na central, na retaguarda e no painel do dono.
+- **Defeito**: com dois caixas em rede, o adicional gravava o id e o nome do computador dele no banco do principal.
+  A cada envio um apagava o do outro e nascia uma identidade nova (reproduzido: 8 identidades em 4 rodadas). Na EA
+  Superações 2 isso encheu o limite de 20 caixas. Agora o adicional usa a identidade da ligação dele e não grava nada
+  no banco do principal (`_id_do_adicional`).
+- **Reinstalação**: toda instalação ou banco recuperado em outro computador nascia com identidade nova e a antiga
+  ficava 14 dias na lista. Agora o caixa que estreia manda `estreia` (uma vez, até a nuvem confirmar) com as
+  identidades que o banco já teve, e a nuvem tira da lista quem ele substitui (`_assumir_lugar`): as nomeadas e os
+  caixas de mesmo número de terminal calados há 30 minutos ou no mesmo computador.
+- Tirar por engano não custa nada: o caixa que ainda funciona volta no envio seguinte (o batimento sem confirmação
+  refaz o retrato) e, como não está estreando, não tira ninguém.
+- No primeiro envio depois de atualizar, todo caixa estreia: é assim que os fantasmas das lojas somem sozinhos.
 
-Variáveis no Render: `GEMINI_API_KEY` (o dono cola; até lá o seletor não aparece), `GEMINI_MODELO`,
-`COPILOTO_IA_PADRAO`, `GEMINI_PENSAMENTO`.
+## 2. Backup da nuvem que abre depois de reinstalar (`backend/backup_nuvem.py`, `src/sync/backup_nuvem.py`)
 
-## Caixa (versão 1.14.65)
+- **Defeito**: a chave do backup era o token da loja, e o kit de implantação (usado para reinstalar) troca o token.
+  A auditoria mostra kit novo na Casa Verde em 20/12 e na Resenha 011 em 23/12, nas trocas de computador: os
+  backups anteriores deixaram de abrir. E baixar pela central entregava o arquivo cifrado com nome de `.db.gz`.
+- **Agora**: a chave é da loja e fica na nuvem (`chave_da_loja`: HMAC da chave privada da licença com a
+  identificação da loja; não está no banco e não muda com o token). O caixa pede em `GET /v1/backup/chave` antes de
+  cifrar e antes de abrir; a nuvem marca `cifrado = 2`. Servidor sem a chave da licença responde 409 e o caixa
+  segue no token, como antes. Tropeço do servidor (5xx) não vira backup no token: o envio fica para a rodada seguinte.
+- **Backups antigos** (`cifrado = 1`): só abrem com o token da época. A tela de recuperação e a oferta da entrada
+  pedem o código de instalação antigo (`CodigoAntigoNecessario`). A central marca "formato antigo" na lista e avisa
+  antes de gerar kit ou código novo quando o backup mais recente ainda é assim.
+- Caixa atualizado reenvia na hora um backup no formato novo (`CHAVE_MODO` vazio).
+- **Oferta na instalação** (`login.oferecer_backup_da_loja`): colou o código num caixa sem vendas e a loja tem
+  backup, o programa oferece recuperar ali mesmo. `recomendado` pula o backup quase vazio que o próprio caixa novo
+  pode ter mandado.
+- A nuvem não deixa um backup apagar o do mesmo dia que tinha o dobro do tamanho (`podar`): era o que acontecia
+  quando o caixa novo, vazio, subia o backup dele no dia da troca.
+- Recuperar mantém a identidade desta instalação e anota a que veio no backup para a nuvem tirar da lista.
 
-- Janela nova (`src/ui_qt/copiloto.py`): seletor de IA, resposta formatada (`src/ui_qt/copiloto_texto.py`, sempre
-  com `escape`), sugestões, anexos (foto, PDF, áudio em arquivo, arrastar e Ctrl+V), conversas guardadas, copiar e
-  tentar de novo.
-- **Permissão**: a janela manda em `recursos` o que o operador logado alcança e a nuvem limita a IA a isso
-  (`limites_do_caixa`); antes do Confirmar a janela confere de novo (`exigir_para_confirmar`). Caixa antigo continua
-  só com as ferramentas antigas.
-- Não tem gravação de microfone no caixa (traria o QtMultimedia para o instalador): áudio entra como arquivo.
+**Não trocar o arquivo `PDV_LICENCA_CHAVE` do servidor**: além das licenças, os backups dependem dele.
 
-Custo medido em 52 perguntas reais de dezembro (média de 18,6 mil tokens de entrada e 1,7 mil de saída): perto de
-US$ 0,003 por pergunta no `claude-haiku-5-5`, US$ 0,01 no `gemini-3.5-flash-lite` e US$ 0,04 no `gemini-3.8-flash`.
+## 3. Adega sem configuração de boate (`src/core/edicao.py`)
 
-Nenhuma chamada real às IAs foi feita: tudo testado com a API simulada (e as páginas, em navegador com a nuvem
-local). A primeira conversa de verdade é a prova, principalmente o Gemini com ferramentas e o microfone no celular.
+- **Defeito**: o espelho que o caixa manda para a retaguarda da nuvem levava todas as configurações, sem olhar a
+  edição. Na retaguarda de uma adega apareciam 42 opções de casa noturna e hotel (garotas, portaria, quartos, shows,
+  consumação mínima). No caixa sobravam o código do consumo da garota, a ficha de dinheiro, o porteiro no menu (com
+  mesas) e, com as mesas desligadas, uma aba só com opções de mesa.
+- **Agora** uma regra só, `edicao.ocultas_na_loja(edição, usa_mesas)`: vale na tela do caixa, no espelho
+  (`_config_publica`, que também decide o que o caixa aceita) e na nuvem (`retaguarda.config_da_edicao`, que cobre o
+  caixa ainda não atualizado; a página e o copiloto leem por ela). Opção de mesa só aparece com as mesas ligadas.
+- Bandeira 2 fica na adega: é recurso dela (docs/ADEGA.md).
+- No Will Adega o porteiro saiu do menu e `porteiro_ativo` é fixo em "N" (nenhuma adega usava; só a Casa Verde).
 
-Testes: `tests.test_copiloto_janela`, `tests.test_copiloto_ias`, `tests.test_copiloto_cadastros`,
-`tests.test_copiloto`, `tests.test_copiloto_composicao`, `tests.test_copiloto_caixa`, `tests.test_seguranca_http`.
+## Feito direto no banco da nuvem em 30/12
 
-Fora da IA por decisão: vender, cancelar venda, desconto, sangria, turno e nota fiscal.
+Apagados os retratos de caixas que não existem mais: 19 da EA-SUPERACOES2, 2 da CASA-VERDE e 1 da RESENHA011
+(as vendas dessas lojas continuam todas lá; o retrato é só a última foto de cada caixa).
 
-## Saída de dados do banco da nuvem (30/12)
+## Testes
 
-O Supabase grátis limita a 5 GB por mês os dados que saem do banco. `backend/leitura_economica.py` passou a ler
-retratos e vendas pela marca (md5) e a baixar só o que mudou; totais do mês e do histórico são somados no banco.
-Leitura nova de retrato ou venda na nuvem deve passar por esse módulo. A cópia diária do banco
-continua baixando tudo todo dia.
+`tests.test_painel_caixas`, `tests.test_rede_caixas` (identidade em rede), `tests.test_backup_nuvem`
+(`TesteCaixaReinstalado`, com o caminho inteiro da troca de computador), `tests.test_edicao`, `tests.test_retaguarda`,
+`tests.test_codigo_instalacao`.
 
-## Publicação dos instaladores
-
-O `build-windows.yml` unificado (29/12) nunca tinha publicado: a busca do rascunho terminava em `| head -1` e, com
-`pipefail`, a publicação parava com código 141 (SIGPIPE) antes da primeira edição. As duas tentativas (1.14.64 em
-29/12 e 1.14.65 em 30/12) falharam igual. Trocado por `sed -n 1p`; `tests/test_ci_protecao.py` guarda a regra.
+Não testado em máquina de verdade: a oferta de recuperação num Windows recém-instalado e a troca real de computador
+de uma loja. A primeira reinstalação é a prova.
 
 ## Continua pendente com o dono
 
@@ -64,3 +74,8 @@ O `build-windows.yml` unificado (29/12) nunca tinha publicado: a busca do rascun
 - Jukebox: PR 18 em rascunho, esperando o teste dele na adega.
 - Desta leva da planilha, ficou para depois: juntar duplicados sozinho, planilha de foto e de campos fiscais, e um
   histórico de preço além dos 90 dias da fila.
+- IA: colar `GEMINI_API_KEY` no Render e decidir a IA padrão das lojas (Gemini grátis ou Claude).
+- EA-SUPERACOES2: o caixa principal não fala com a nuvem desde 27/12 01:00 e o backup dele (26/12) é do formato
+  antigo. Se o computador morreu, só o código de instalação de 10/11 abre esse backup: não gerar kit novo antes.
+- Backups antigos da Casa Verde (30/11, 4 MB) e da Resenha 011 (até 17/12): abrem só com os códigos de instalação
+  anteriores aos kits de 20/12 e 23/12, se ele ainda os tiver.

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from PySide6.QtWidgets import (
-    QAbstractItemView, QDialog, QHBoxLayout, QMessageBox, QPushButton, QTableWidgetItem, QVBoxLayout,
+    QAbstractItemView, QDialog, QHBoxLayout, QInputDialog, QMessageBox, QPushButton, QTableWidgetItem, QVBoxLayout,
 )
 
 from src.core import formatacao as fmt
@@ -15,10 +15,11 @@ from src.ui_qt.grade import Grade
 class JanelaBackupNuvem(QDialog):
     """Lista os backups da loja na nuvem e marca a recuperação do escolhido para o próximo início do programa."""
 
-    def __init__(self, ctx, parent=None, http=None, perguntar=None):
+    def __init__(self, ctx, parent=None, http=None, perguntar=None, pedir_codigo=None):
         super().__init__(parent)
         self.ctx, self._http = ctx, http
         self._perguntar = perguntar or self._perguntar_qt
+        self._pedir_codigo = pedir_codigo or self._pedir_codigo_qt
         self.backups: list[dict] = []
         self.setWindowTitle("Recuperar a loja pelo backup da nuvem")
         self.resize(640, 460)
@@ -60,13 +61,19 @@ class JanelaBackupNuvem(QDialog):
                                          str(b.get("esquema") or ""))):
                 self.tabela.setItem(i, col, QTableWidgetItem(valor))
         if self.backups:
-            self.tabela.selectRow(0)
+            # Começa no mais novo, ou no último com a loja dentro se o mais novo for o banco vazio de um caixa novo.
+            self.tabela.selectRow(self.backups.index(backup_nuvem.recomendado(self.backups) or self.backups[0]))
         elif not self.mensagem.text():
             self.mensagem.setText("Ainda não há backup desta loja na nuvem.")
         self.btn_recuperar.setEnabled(bool(self.backups))
 
     def _perguntar_qt(self, texto_pergunta: str) -> bool:
         return QMessageBox.question(self, "Recuperar backup", texto_pergunta) == QMessageBox.StandardButton.Yes
+
+    def _pedir_codigo_qt(self, motivo: str) -> str:
+        codigo, aceito = QInputDialog.getMultiLineText(
+            self, "Código de instalação antigo", f"{motivo}\n\nCole aqui o código de instalação antigo da loja:")
+        return codigo.strip() if aceito else ""
 
     def recuperar(self) -> str | None:
         linhas = self.tabela.selectionModel().selectedRows() if self.tabela.selectionModel() else []
@@ -80,6 +87,17 @@ class JanelaBackupNuvem(QDialog):
             return None
         try:
             feito = backup_nuvem.restaurar(self.ctx.banco, escolhido["id"], self.ctx.operador_id, self._http)
+        except backup_nuvem.CodigoAntigoNecessario as erro:
+            codigo = self._pedir_codigo(str(erro))
+            if not codigo:
+                self.mensagem.setText(f"{erro} Sem ele, escolha um backup mais novo da lista.")
+                return None
+            try:
+                feito = backup_nuvem.restaurar(self.ctx.banco, escolhido["id"], self.ctx.operador_id, self._http,
+                                               codigo_antigo=codigo)
+            except ErroNegocio as outro:
+                self.mensagem.setText(str(outro))
+                return None
         except ErroNegocio as erro:
             self.mensagem.setText(str(erro))
             return None

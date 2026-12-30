@@ -125,7 +125,11 @@ class RetaguardaController:
         return [e for e in ENTIDADES.values() if e.modulo not in fora]
 
     def _config_publica(self) -> list[tuple]:
-        return [c for c in CAMPOS_CONFIG if c[2] != "segredo" and c[3] not in SECOES_CONFIG_FORA]
+        """As configurações que a nuvem vê e pode mexer: as mesmas da tela do caixa nesta loja. O que a edição não tem
+        (garotas, portaria e quartos numa adega) e as opções de um módulo desligado (mesas) não sobem nem são aceitas."""
+        from src.core import edicao
+        fora = edicao.ocultas_agora(self.banco)
+        return [c for c in CAMPOS_CONFIG if c[2] != "segredo" and c[3] not in SECOES_CONFIG_FORA and c[0] not in fora]
 
     def esquema(self) -> dict:
         """Como montar as telas: campos de cada cadastro, opções das listas e as configurações que a nuvem pode mexer."""
@@ -721,6 +725,9 @@ class RetaguardaController:
         permitidas = {c[0] for c in self._config_publica()}
         fora = [c for c in valores if c not in permitidas]
         if fora:
+            from src.core import edicao
+            if fora[0] in edicao.ocultas_agora(self.banco):
+                raise ErroNegocio(f"Esta loja não usa esta configuração: {fora[0]}.")
             raise ErroNegocio(f"Esta configuração só pode ser alterada no próprio caixa: {fora[0]}.")
         ConfigController(self.banco).salvar_config({c: "" if v is None else str(v) for c, v in valores.items()})
         return None

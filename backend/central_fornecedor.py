@@ -178,6 +178,8 @@ def texto_kit(loja, edicao_loja: str, codigo: str, base: str, senha: str) -> str
               f"2. Abra o {nome}. Na tela de entrada, clique em \"Ativar licença ou instalar loja\" e cole o código",
               "   abaixo (ou leia o QR com o leitor 2D). A nuvem, o painel do dono e a licença ficam configurados.",
               f"   {codigo}",
+              "   Computador trocado ou programa instalado de novo? Logo depois do código o programa oferece recuperar",
+              "   o backup da nuvem: aceite, feche e abra o programa. A loja volta com produtos, vendas e configurações.",
               "3. Painel do dono no celular:",
               f"   Endereço: {base}/painel/",
               f"   Loja: {loja.chave_loja}",

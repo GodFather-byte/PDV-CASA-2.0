@@ -332,6 +332,56 @@ class TesteDoisCaixasVendendo(BaseRede):
         self.assertEqual([i["nome"] for i in fila2.listar()], ["cupom do caixa 2"])
 
 
+class TesteIdentidadeNaNuvem(BaseRede):
+    """Na central e no painel do dono, o principal e o adicional são dois caixas e continuam sendo os mesmos dois."""
+
+    def ids(self, principal, adicional):
+        from unittest import mock
+        from src.sync import painel_envio
+        with mock.patch.object(painel_envio.socket, "gethostname", return_value="PC-PRINCIPAL"):
+            do_principal = painel_envio.id_do_caixa(principal)
+        with mock.patch.object(painel_envio.socket, "gethostname", return_value="PC-CAIXA2"):
+            do_adicional = painel_envio.id_do_caixa(adicional)
+        return do_principal, do_adicional
+
+    def test_os_dois_caixas_nao_trocam_a_identidade_um_do_outro(self):
+        """Antes o adicional gravava o id e o nome do computador dele no banco do principal: a cada envio um apagava o
+        do outro e a nuvem via um caixa novo (a loja com 2 computadores chegou a 20 caixas na central)."""
+        from src.sync import painel_envio
+        adicional = self.adicional()
+        primeira = self.ids(self.principal, adicional)
+        self.assertNotEqual(*primeira)
+        for _ in range(3):
+            self.assertEqual(self.ids(self.principal, adicional), primeira)
+        self.assertEqual(self.principal.cfg(painel_envio.CHAVE_CAIXA_ID), primeira[0])
+        self.assertEqual(self.principal.cfg(painel_envio.CHAVE_CAIXA_COMPUTADOR), "PC-PRINCIPAL")
+        self.assertEqual(self.principal.cfg(painel_envio.CHAVE_CAIXA_SUBSTITUI), "")     # ninguém trocou de identidade
+
+    def test_identidade_do_adicional_e_da_ligacao_dele(self):
+        from src.sync import painel_envio
+        dois = painel_envio.id_do_caixa(self.adicional(terminal=2, instalacao="pc-dois"))
+        tres = painel_envio.id_do_caixa(self.adicional(terminal=3, instalacao="pc-tres"))
+        self.assertRegex(dois, r"^[0-9a-f]{16}$")
+        self.assertNotEqual(dois, tres)
+        self.assertNotIn("pc-dois", dois)
+        rede.esquecer_ligacao(self.url)
+        outra_vez = self.adicional(terminal=2, instalacao="pc-dois")              # o programa foi fechado e aberto
+        self.assertEqual(painel_envio.id_do_caixa(outra_vez), dois)
+
+    def test_estreia_do_adicional_nao_mexe_na_do_principal(self):
+        from src.sync import painel_envio
+        adicional = self.adicional()
+        do_principal, do_adicional = self.ids(self.principal, adicional)
+        from unittest import mock
+        with mock.patch.object(painel_envio.socket, "gethostname", return_value="PC-CAIXA2"):
+            estreia = painel_envio.estreia(adicional)
+            self.assertEqual(estreia, {"terminal_id": do_adicional, "substitui": []})
+            painel_envio.confirmar_estreia(adicional, estreia)
+            self.assertIsNone(painel_envio.estreia(adicional))
+        with mock.patch.object(painel_envio.socket, "gethostname", return_value="PC-PRINCIPAL"):
+            self.assertEqual(painel_envio.estreia(self.principal), {"terminal_id": do_principal, "substitui": []})
+
+
 class TesteMigracaoV47(unittest.TestCase):
     def test_fila_antiga_fica_com_o_caixa_que_existia(self):
         from src.database.esquema import VERSAO_ESQUEMA

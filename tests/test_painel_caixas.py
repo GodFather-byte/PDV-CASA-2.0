@@ -90,6 +90,35 @@ class TesteIdentidadeDoCaixa(BasePainel):
             self.assertNotEqual(copia, original)
             self.assertEqual(painel_envio.id_do_caixa(self.banco), copia)         # e fica estável nele
 
+    def test_caixa_novo_se_apresenta_a_nuvem_uma_vez(self):
+        proprio = painel_envio.id_do_caixa(self.banco)
+        estreia = painel_envio.estreia(self.banco)
+        self.assertEqual(estreia, {"terminal_id": proprio, "substitui": []})
+        painel_envio.confirmar_estreia(self.banco, estreia)
+        self.assertIsNone(painel_envio.estreia(self.banco))
+
+    def test_banco_em_outro_computador_avisa_qual_identidade_ele_substitui(self):
+        original = painel_envio.id_do_caixa(self.banco)
+        painel_envio.confirmar_estreia(self.banco, painel_envio.estreia(self.banco))
+        with mock.patch.object(painel_envio.socket, "gethostname", return_value="OUTRO-COMPUTADOR"):
+            novo = painel_envio.id_do_caixa(self.banco)
+            estreia = painel_envio.estreia(self.banco)
+            self.assertEqual(estreia, {"terminal_id": novo, "substitui": [original]})
+            with mock.patch.object(painel_envio.socket, "gethostname", return_value="MAIS-UM"):
+                terceiro = painel_envio.id_do_caixa(self.banco)             # trocou de novo antes de a nuvem saber
+                self.assertEqual(painel_envio.estreia(self.banco),
+                                 {"terminal_id": terceiro, "substitui": [original, novo]})
+                painel_envio.confirmar_estreia(self.banco, estreia)          # confirmou só a primeira troca
+                self.assertEqual(painel_envio.estreia(self.banco), {"terminal_id": terceiro, "substitui": [novo]})
+
+    def test_lista_do_que_substitui_tem_limite(self):
+        ids = [painel_envio.id_do_caixa(self.banco)]
+        for n in range(painel_envio.MAX_SUBSTITUIDOS + 3):
+            with mock.patch.object(painel_envio.socket, "gethostname", return_value=f"PC-{n}"):
+                ids.append(painel_envio.id_do_caixa(self.banco))
+                estreia = painel_envio.estreia(self.banco)
+        self.assertEqual(estreia["substitui"], ids[-1 - painel_envio.MAX_SUBSTITUIDOS:-1])
+
     def test_retrato_e_vendas_carregam_a_identidade(self):
         self.venda_fechada((self.skol, 1))
         r = painel_envio.retrato(self.banco)
@@ -125,6 +154,108 @@ class TesteVariosCaixasNaNuvem(BaseNuvem):
 
     def resumo(self, loja="ADEGA-1", senha="senha-forte-1"):
         return self.http.get("/v1/painel/resumo", headers=self.entrar(loja, senha)).json()
+
+    def estrear(self, retrato, substitui=(), loja="ADEGA-1"):
+        """O retrato de um caixa que acabou de ser instalado (ou mudou de identidade)."""
+        r = self.http.post("/v1/painel/envio", headers=cabecalho(loja), json={
+            "vendas": [], "retrato": retrato, "enviado_em": "2026-10-03 21:00:00",
+            "estreia": {"terminal_id": retrato["terminal_id"], "substitui": list(substitui)}})
+        self.assertEqual(r.status_code, 200, r.text)
+        return r.json()
+
+    def calar(self, terminal_id, minutos, loja="ADEGA-1"):
+        """Faz de conta que o caixa não fala com a nuvem há tantos minutos."""
+        db = nuvem.SessionLocal()
+        try:
+            db.query(painel.PainelCaixa).filter_by(chave_loja=loja, terminal_id=terminal_id).update(
+                {"recebido_em": (datetime.now() - timedelta(minutes=minutos)).strftime("%Y-%m-%d %H:%M:%S")})
+            db.commit()
+        finally:
+            db.close()
+
+    # ---- caixa reinstalado, recuperado ou trocado de computador
+    def test_caixa_reinstalado_assume_o_lugar_do_que_parou(self):
+        self.enviar_manual(retrato_manual("velho", computador="PC-QUEIMADO"))
+        self.calar("velho", painel.MINUTOS_PARADO_NA_ESTREIA + 5)
+        r = self.estrear(retrato_manual("novo", computador="PC-NOVO"))
+        self.assertIs(r["estreia_confirmada"], True)
+        self.assertEqual(self.caixas_na_nuvem(), [("novo", 1)])            # um caixa, não dois
+        self.assertEqual([c["id"] for c in self.resumo()["caixas"]], ["novo"])
+
+    def test_estreia_nao_tira_o_caixa_de_mesmo_numero_que_ainda_fala(self):
+        self.enviar_manual(retrato_manual("a", computador="PC-A"))
+        self.calar("a", painel.MINUTOS_PARADO_NA_ESTREIA - 5)
+        self.estrear(retrato_manual("b", computador="PC-B"))
+        self.assertEqual(self.caixas_na_nuvem(), [("a", 1), ("b", 1)])     # dois caixas de verdade com o nº 1
+
+    def test_estreia_no_mesmo_computador_tira_o_anterior_mesmo_recente(self):
+        """Programa desinstalado e instalado de novo no mesmo computador: o banco novo não sabe quem ele substitui."""
+        self.enviar_manual(retrato_manual("antes", computador="Caixa-Frente"))
+        self.estrear(retrato_manual("depois", computador="CAIXA-FRENTE"))
+        self.assertEqual(self.caixas_na_nuvem(), [("depois", 1)])
+
+    def test_estreia_tira_as_identidades_que_o_caixa_nomeia(self):
+        """Backup recuperado ou banco levado para outro computador: o caixa diz qual identidade o banco tinha."""
+        self.enviar_manual(retrato_manual("antigo", computador="PC-A"))
+        self.enviar_manual(retrato_manual("bar", terminal=2, computador="PC-BAR"))
+        self.enviar_manual(retrato_manual("antigo", computador="PC-OUTRA-LOJA"), loja="ADEGA-2")
+        self.estrear(retrato_manual("novo", computador="PC-B"), substitui=["antigo", "novo", "não é id", 7, "unico"])
+        self.assertEqual(self.caixas_na_nuvem(), [("bar", 2), ("novo", 1)])     # nem ele mesmo, nem o outro terminal
+        self.assertEqual(self.caixas_na_nuvem("ADEGA-2"), [("antigo", 1)])       # outra loja não é com ele
+
+    def test_estreia_nao_mexe_em_outro_terminal_nem_no_pdv_sem_identificacao(self):
+        antigo = retrato_manual("x")
+        antigo.pop("terminal_id")
+        self.enviar_manual(antigo)
+        self.enviar_manual(retrato_manual("bar", terminal=2, computador="PC-BAR"))
+        self.calar("bar", 600)
+        self.estrear(retrato_manual("novo", computador="PC-BAR"))
+        self.assertEqual(self.caixas_na_nuvem(), [("bar", 2), ("novo", 1), ("unico", 1)])
+
+    def test_caixa_que_volta_sem_estrear_nao_tira_ninguem(self):
+        self.enviar_manual(retrato_manual("a", computador="PC-A"))
+        self.calar("a", 600)
+        self.enviar_manual(retrato_manual("b", computador="PC-B"))             # já conhecido: não é estreia
+        self.assertEqual(self.caixas_na_nuvem(), [("a", 1), ("b", 1)])
+
+    def test_caixa_tirado_por_engano_volta_sozinho_e_os_dois_ficam(self):
+        """Dois caixas independentes com o mesmo número, um deles parado na hora em que o outro foi instalado."""
+        self.enviar_manual(retrato_manual("a", computador="PC-A"))
+        self.calar("a", 600)
+        self.estrear(retrato_manual("b", computador="PC-B"))
+        self.assertEqual(self.caixas_na_nuvem(), [("b", 1)])
+        batida = self.http.post("/v1/painel/envio", headers=cabecalho(), json={
+            "vendas": [], "heartbeat": {"terminal_id": "a"}, "enviado_em": "2026-10-03 22:00:00"}).json()
+        self.assertIs(batida["heartbeat_confirmado"], False)                   # o PDV refaz o retrato quando vê isto
+        self.calar("b", 600)
+        self.enviar_manual(retrato_manual("a", computador="PC-A"))             # volta sem estrear: não tira o "b"
+        self.assertEqual(self.caixas_na_nuvem(), [("a", 1), ("b", 1)])
+
+    def test_estreia_sem_retrato_ou_malformada_nao_faz_nada(self):
+        self.enviar_manual(retrato_manual("a", computador="PC-A"))
+        self.calar("a", 600)
+        r = self.http.post("/v1/painel/envio", headers=cabecalho(), json={
+            "vendas": [], "estreia": {"terminal_id": "b", "substitui": ["a"]}, "enviado_em": "2026-10-03 21:00:00"})
+        self.assertNotIn("estreia_confirmada", r.json())
+        r = self.http.post("/v1/painel/envio", headers=cabecalho(), json={
+            "vendas": [], "retrato": retrato_manual("b", computador="PC-A", terminal=2), "estreia": "sim",
+            "enviado_em": "2026-10-03 21:00:00"})
+        self.assertNotIn("estreia_confirmada", r.json())
+        self.assertEqual(self.caixas_na_nuvem(), [("a", 1), ("b", 2)])
+
+    def test_pdv_de_verdade_estreia_uma_vez_e_troca_de_computador_sem_duplicar(self):
+        self.venda_fechada((self.skol, 1))
+        self.subir()
+        primeiro = painel_envio.id_do_caixa(self.banco)
+        self.assertEqual([c[0] for c in self.caixas_na_nuvem()], [primeiro])
+        self.assertIsNone(painel_envio.estreia(self.banco))                    # a nuvem confirmou: não repete
+        with mock.patch.object(painel_envio.socket, "gethostname", return_value="COMPUTADOR-NOVO"):
+            self.subir()                                                       # o mesmo banco, em outro computador
+            segundo = painel_envio.id_do_caixa(self.banco)
+            self.assertNotEqual(segundo, primeiro)
+            self.assertEqual([c[0] for c in self.caixas_na_nuvem()], [segundo])   # o antigo saiu na mesma hora
+            self.assertIsNone(painel_envio.estreia(self.banco))
+            self.assertEqual(self.banco.cfg(painel_envio.CHAVE_CAIXA_SUBSTITUI), "")
 
     # ---- dois PDVs de verdade
     def test_dois_caixas_nao_se_sobrescrevem(self):

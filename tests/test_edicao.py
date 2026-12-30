@@ -153,6 +153,48 @@ class TestePrepararBanco(unittest.TestCase):
         self.assertTrue(self.banco.cfg_bool("usar_garotas"))
 
 
+class TesteConfiguracoesQueALojaNaoTem(unittest.TestCase):
+    """O que a loja não usa não aparece nas configurações: nem no caixa, nem na retaguarda da nuvem, nem no copiloto."""
+    BOATE = {"usar_garotas", "usar_portaria", "usar_quartos", "usar_rodizio", "usar_prepago", "codigo_comissao",
+             "codigo_saida", "codigo_consumo_garota", "codigo_ficha_sangria", "porteiro_ativo", "porteiro_porta",
+             "consumacao_minima", "show_valores", "comissao_em_pontos", "quartos_qtd", "usar_hotel", "hotel_checkin_hora"}
+
+    def test_adega_nao_tem_configuracao_de_casa_noturna(self):
+        for usa_mesas in (True, False):
+            self.assertFalse(self.BOATE - edicao.ocultas_na_loja("willadega", usa_mesas), usa_mesas)
+
+    def test_opcoes_das_mesas_so_existem_com_as_mesas_ligadas(self):
+        self.assertFalse(edicao.CHAVES_MESAS & edicao.ocultas_na_loja("willadega", True))
+        self.assertTrue(edicao.CHAVES_MESAS <= edicao.ocultas_na_loja("willadega", False))
+        self.assertTrue(edicao.CHAVES_MESAS <= edicao.ocultas_na_loja("willpdv", False))     # boate só no balcão: idem
+        for chave in ("willadega", "willpdv", "willrestaurante"):
+            self.assertNotIn("usar_mesas", edicao.ocultas_na_loja(chave, False), chave)      # a chave de ligar fica
+
+    def test_boate_continua_com_tudo_que_e_dela(self):
+        fora = edicao.ocultas_na_loja("willpdv", True)
+        self.assertFalse(fora & (self.BOATE - {"usar_hotel", "hotel_checkin_hora"}))
+        self.assertEqual(edicao.ocultas_na_loja("edição que não existe", True), fora)       # desconhecida: WillPDV
+        self.assertEqual(edicao.ocultas_na_loja("", True), fora)
+
+    def test_edicoes_sem_garotas_nao_mostram_o_codigo_do_consumo_delas(self):
+        for chave, ed in edicao.EDICOES.items():
+            if ed.fixas.get("usar_garotas") == "N":
+                self.assertIn("codigo_consumo_garota", ed.fora_das_configuracoes(), chave)
+
+    def test_regra_segue_o_banco_do_caixa(self):
+        banco = BancoDados(":memory:")
+        self.addCleanup(banco.fechar)
+        with patch.dict(os.environ, ADEGA):
+            edicao.preparar(banco)
+            self.assertIn("num_mesas", edicao.ocultas_agora(banco))
+            self.assertFalse(banco.cfg_bool("porteiro_ativo"))
+            banco.cfg_set("usar_mesas", "S")
+            self.assertNotIn("num_mesas", edicao.ocultas_agora(banco))
+            self.assertIn("porteiro_ativo", edicao.ocultas_agora(banco))
+            with self.assertRaises(ErroNegocio):
+                ConfigController(banco).salvar_config({"porteiro_ativo": "S"})     # portaria é da casa noturna
+
+
 class TesteLicencaPorEdicao(unittest.TestCase):
     """Cada edição tem a sua licença: a edição vai dentro do código assinado."""
     SEMENTE = bytes(range(32))
@@ -278,12 +320,58 @@ if BaseQt is not None:
                 edicao.preparar(self.banco)
                 janela = self.janela(JanelaConfiguracoes(self.ctx))
                 campos = {chave for secao in janela.campos.values() for chave in secao}
-                for chave in ("usar_garotas", "codigo_comissao", "codigo_saida", "controle_garcom", "consumacao_minima"):
+                for chave in ("usar_garotas", "codigo_comissao", "codigo_saida", "controle_garcom", "consumacao_minima",
+                              "codigo_consumo_garota", "codigo_ficha_sangria", "porteiro_ativo"):
                     self.assertNotIn(chave, campos)
                 for chave in ("usar_caderneta", "usar_delivery", "agrupar_itens_balcao", "tema_visual", "usar_mesas",
-                              "num_mesas", "limite_comanda"):
+                              "bandeira2_ativa"):
                     self.assertIn(chave, campos)
                 self.ctx.config.salvar_config(janela._valores("parametros"))     # gravar a aba não esbarra nos fixos
+
+        def test_adega_so_no_balcao_nao_ve_opcao_de_mesa_nem_aba_vazia(self):
+            """Antes a adega sem mesas via 10000 comandas, limite da comanda e uma aba inteira só com opções de mesa."""
+            from PySide6.QtWidgets import QLabel
+            from src.ui_qt.configuracoes import SECOES
+            self.admin()
+            with patch.dict(os.environ, ADEGA):
+                edicao.preparar(self.banco)
+                janela = self.janela(JanelaConfiguracoes(self.ctx))
+                campos = {chave for secao in janela.campos.values() for chave in secao}
+                self.assertFalse(campos & edicao.CHAVES_MESAS)
+                self.assertFalse(janela.abas.isTabVisible(SECOES.index("preferencias")))
+                self.assertTrue(janela.abas.isTabVisible(SECOES.index("parametros")))
+                self.assertEqual(janela.abas.currentIndex(), SECOES.index("loja"))
+                textos = " ".join(r.text() for r in janela.findChildren(QLabel)).lower()
+                for palavra in ("garota", "porteiro", "portaria", "ficha na comanda", "quarto", "consumação"):
+                    self.assertNotIn(palavra, textos)
+                janela.abas.setCurrentIndex(SECOES.index("parametros"))
+                janela.campos["parametros"]["usar_mesas"].setChecked(True)
+                self.assertTrue(janela.salvar())
+                self.assertIn("Feche e abra as Configurações", janela.mensagem.text())
+                self.assertTrue(self.banco.cfg_bool("usar_mesas"))
+                com_mesas = self.janela(JanelaConfiguracoes(self.ctx))
+                campos = {chave for secao in com_mesas.campos.values() for chave in secao}
+                self.assertTrue(edicao.CHAVES_MESAS <= campos)                     # a adega com mesas ajusta as mesas
+                self.assertTrue(com_mesas.abas.isTabVisible(SECOES.index("preferencias")))
+                com_mesas.abas.setCurrentIndex(SECOES.index("parametros"))
+                com_mesas.campos["parametros"]["num_mesas"].setText("12")
+                self.assertTrue(com_mesas.salvar())
+                self.assertEqual(com_mesas.mensagem.text(), "Configurações desta aba salvas.")
+                self.assertEqual(self.banco.cfg("num_mesas"), "12")
+
+        def test_adega_com_mesas_nao_tem_porteiro_no_menu(self):
+            with patch.dict(os.environ, ADEGA):
+                edicao.preparar(self.banco)
+                self.banco.cfg_set("usar_mesas", "S")
+                janela = self.principal()
+                janela.show()
+                janela.filtrar_modulos("porteiro")
+                self.assertFalse(janela.botoes["porteiro"].isVisible())
+            with sem_variavel():
+                boate = self.principal()
+                boate.show()
+                boate.filtrar_modulos("porteiro")
+                self.assertTrue(boate.botoes["porteiro"].isVisible())               # na boate continua
 
         def test_caixa_da_adega_so_balcao_e_sem_comissoes(self):
             from src.ui_qt.caixa import JanelaCaixa

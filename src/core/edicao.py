@@ -31,6 +31,8 @@ CHAVES_CASA_NOTURNA = frozenset({
     "show_valores", "valor_rodizio_pessoa", "porteiro_ativo", "porteiro_porta",
     "quartos_qtd", "quartos_minutos_bloco", "quartos_valor_bloco", "quartos_alerta_min", "quartos_campainhas",
     "quartos_garota_minimo", "quartos_codigo_show", "quartos_pela_comanda", "quartos_tolerancia_min",
+    "codigo_consumo_garota",       # a bebida que a garota consumiu, lançada na comanda dela
+    "codigo_ficha_sangria",        # dinheiro entregue como ficha na comanda (docs/FICHA_DINHEIRO.md)
 })
 
 
@@ -90,10 +92,12 @@ EDICOES = {
     "willadega": Edicao(
         "willadega", "Will Adega", "WILL ADEGA", "willadega.ico", "willadega-logo.png",
         "WILL-ADEGA", perfil="adega",
-        fixas={"usar_garotas": "N", "usar_portaria": "N", "usar_rodizio": "N", "usar_prepago": "N", "usar_quartos": "N"},
+        fixas={"usar_garotas": "N", "usar_portaria": "N", "usar_rodizio": "N", "usar_prepago": "N", "usar_quartos": "N",
+               "porteiro_ativo": "N"},
         ocultas=(CHAVES_CASA_NOTURNA - CHAVES_MESAS) | CHAVES_HOTEL,
-        # A tela da cozinha só aparece na adega que serve lanche e porção: com o módulo Cozinha/Bar ligado.
-        menu_oculto=frozenset({"quartos", "hotel"}), menu_se_ligado={"cozinha": "util_cozinha"},
+        # A tela da cozinha só aparece na adega que serve lanche e porção: com o módulo Cozinha/Bar ligado. O porteiro
+        # (conferir na saída se a comanda foi paga) é da casa noturna: a adega com mesas não tem portaria.
+        menu_oculto=frozenset({"quartos", "hotel", "porteiro"}), menu_se_ligado={"cozinha": "util_cozinha"},
         recebimento_direto=True,
         executavel="WillAdega", script_instalador="WillAdega.iss"),
     "willvariedades": Edicao(
@@ -114,7 +118,7 @@ EDICOES = {
                "painel_mostra_garotas": "N"},
         ocultas=frozenset(c for c in CHAVES_CASA_NOTURNA if c.startswith(("quartos_", "comissao_", "porteiro_"))
                          or c in {"exigir_senha_comissao", "codigo_comissao", "imprimir_via_comissao",
-                                  "show_valores", "codigo_saida", "imprimir_saida_ao_pagar",
+                                  "show_valores", "codigo_saida", "imprimir_saida_ao_pagar", "codigo_consumo_garota",
                                   "consumacao_minima", "consumacao_minima_de", "consumacao_minima_ate"})
         | CHAVES_HOTEL,
         menu_oculto=frozenset({"quartos", "porteiro", "hotel"}),
@@ -132,7 +136,7 @@ EDICOES = {
                                                                              "consumacao_minima"))
                           or c in {"exigir_senha_comissao", "codigo_comissao", "imprimir_via_comissao", "show_valores",
                                    "codigo_saida", "imprimir_saida_ao_pagar", "limite_comanda", "tempo_inatividade_min",
-                                   "posicao_padrao"}),
+                                   "posicao_padrao", "codigo_consumo_garota"}),
         # O hotel vê só o que é de hotel: a recepção abre sozinha e o caixa fica para receber a conta (cupom, NFC-e, turno).
         menu_oculto=frozenset({"quartos", "porteiro", "cozinha", "retornaveis", "promocoes", "composicao",
                                "importar_produtos", "devolucoes", "contagem", "alertas", "tutorial_venda"}),
@@ -161,6 +165,20 @@ def atual() -> Edicao:
     if chave not in EDICOES:
         raise ValueError(f"Edição desconhecida: {chave!r}. Use uma de: {', '.join(EDICOES)}.")
     return EDICOES[chave]
+
+
+def ocultas_na_loja(chave: str, usa_mesas: bool = True) -> frozenset:
+    """As configurações que não existem para uma loja: as que a edição dela não tem e, com as mesas desligadas, as das
+    mesas (número de mesas e comandas, serviço, limite da comanda). É a mesma lista no caixa, na retaguarda da nuvem e
+    no copiloto: o que a loja não usa não aparece em lugar nenhum. Edição desconhecida vale como o WillPDV."""
+    ed = EDICOES.get((chave or "").strip().lower(), EDICOES[PADRAO])
+    fora = ed.fora_das_configuracoes()
+    return fora if usa_mesas else fora | CHAVES_MESAS
+
+
+def ocultas_agora(banco) -> frozenset:
+    """`ocultas_na_loja` para a edição em uso e o banco deste caixa."""
+    return ocultas_na_loja(atual().chave, banco.cfg_bool("usar_mesas", True))
 
 
 def pasta_recursos() -> Path:
