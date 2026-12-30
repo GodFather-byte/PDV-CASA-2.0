@@ -72,8 +72,12 @@ def instalar(app: FastAPI) -> None:
             resposta.headers["Referrer-Policy"] = "no-referrer"
         if "permissions-policy" not in resposta.headers:
             # A câmera só é liberada na retaguarda, e só para a própria página: a contagem de estoque lê o código de barras.
-            camera = "camera=(self)" if request.url.path.startswith("/retaguarda/") else "camera=()"
-            resposta.headers["Permissions-Policy"] = camera + ", microphone=(), geolocation=(), payment=()"
+            caminho = request.url.path
+            camera = "camera=(self)" if caminho.startswith("/retaguarda/") else "camera=()"
+            # O microfone só nas três páginas que têm o copiloto (pedido falado), e só para a própria página.
+            microfone = ("microphone=(self)" if caminho.startswith(("/painel/", "/retaguarda/", "/central"))
+                         else "microphone=()")
+            resposta.headers["Permissions-Policy"] = f"{camera}, {microfone}, geolocation=(), payment=()"
         if "content-security-policy" not in resposta.headers:
             resposta.headers["Content-Security-Policy"] = _CSP
         seguro = request.url.scheme == "https" or _proto(request) == "https"

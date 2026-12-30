@@ -46,7 +46,7 @@ let desafioCentral='';
 function avisoDoisFatores(ligada){$('avisoDoisFatores').hidden=!!ligada;}
 async function entrouNaCentral(r){csrf=r.csrf;desafioCentral='';$('login').hidden=false;$('formCodigo').hidden=true;geracao++;await vista('lojas');avisoDoisFatores(r.dois_fatores);montarCopiloto();aviso('Bem-vindo à sua central.');}
 /* Copiloto da central: enxerga todas as lojas; alteração só vai ao caixa depois do Confirmar. */
-function montarCopiloto(){if(!window.CopilotoWill)return;window.CopilotoWill.montar({chave:'central',info:()=>api('/copiloto'),enviar:mensagens=>api('/copiloto/mensagem',{mensagens}),confirmar:proposta=>api('/copiloto/confirmar',{proposta})});}
+function montarCopiloto(){if(!window.CopilotoWill)return;window.CopilotoWill.montar({chave:'central',api:(caminho,corpo)=>api('/copiloto'+caminho,corpo)});}
 $('login').onsubmit=e=>{e.preventDefault();const credencial=$('credencial').value;$('credencial').value='';executar(e.submitter,async()=>{const r=await api('/login',{credencial});if(r.precisa_codigo){desafioCentral=r.desafio;$('emailCodigo').textContent=r.email;$('login').hidden=true;$('formCodigo').hidden=false;$('codigoCentral').value='';$('codigoCentral').focus();aviso('Mandamos um código para '+r.email+'.');return;}await entrouNaCentral(r);});};
 $('formCodigo').onsubmit=e=>{e.preventDefault();const codigo=$('codigoCentral').value;executar(e.submitter,async()=>{const r=await api('/login/codigo',{desafio:desafioCentral,codigo});await entrouNaCentral(r);});};
 $('voltarLogin').onclick=()=>{desafioCentral='';$('formCodigo').hidden=true;$('login').hidden=false;$('credencial').focus();};
