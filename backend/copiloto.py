@@ -55,6 +55,9 @@ TIPOS_PERMITIDOS = ("cadastro.salvar", "estoque.movimento", "produtos.importar",
 CAMPOS_PRODUTO = {"nome": str, "preco_cent": int, "custo_medio_cent": int, "preco_gelada_cent": int,
                   "estoque_minimo": float, "cbarra": str, "ativo": int, "controla_estoque": int, "ncm": str,
                   "texto_sugestao": str}          # a descrição do produto ("Acompanha gelo e copo")
+NOME_DO_CAMPO = {"nome": "nome", "preco_cent": "preço", "custo_medio_cent": "custo", "preco_gelada_cent": "preço gelada",
+                 "estoque_minimo": "estoque mínimo", "cbarra": "código de barras", "ativo": "ativo",
+                 "controla_estoque": "controla estoque"}        # como o campo aparece no cartão
 MAX_ITENS_FICHA, MAX_PERGUNTAS, MAX_OPCOES = 40, 12, 20
 MAX_IMAGENS = 3                        # fotos por mensagem (só a última mensagem do usuário leva foto)
 MAX_IMAGEM_BYTES = 1_500_000           # depois de reduzida no caixa/navegador uma foto fica bem abaixo disso
@@ -92,8 +95,8 @@ def ias_disponiveis() -> list[dict]:
     lista = []
     if os.environ.get("ANTHROPIC_API_KEY"):
         lista.append({"id": "claude", "nome": "Claude", "audio": tem_gemini, "pdf": True,
-                      "descricao": "Mais preciso com números e alterações. Lê foto e PDF"
-                                   + ("; o áudio é transcrito pelo Gemini." if tem_gemini else ".")})
+                      "descricao": "Mais preciso em números e alterações."
+                                   + (" O áudio passa pelo Gemini." if tem_gemini else " Lê foto e PDF.")})
     if tem_gemini:
         lista.append({"id": "gemini", "nome": "Gemini", "audio": True, "pdf": True,
                       "descricao": "Entende áudio direto, além de foto e PDF."})
@@ -297,15 +300,15 @@ class Propostas:
                     valor = 1 if valor else 0
                 valores[campo] = valor
                 antes = p.get(campo)
+                rotulo = NOME_DO_CAMPO.get(campo, campo.replace("_", " "))
                 if campo.endswith("_cent"):
-                    partes.append(f"{campo.replace('_cent', '').replace('_medio', '').replace('_', ' ')}: "
-                                  f"{reais(antes)} → {reais(valor)}")
+                    partes.append(f"{rotulo}: {reais(antes)} → {reais(valor)}")
                 elif campo in ("ativo", "controla_estoque"):
-                    partes.append(f"{campo.replace('_', ' ')}: {'sim' if valor else 'não'}")
+                    partes.append(f"{rotulo}: {'sim' if valor else 'não'}")
                 elif campo == "texto_sugestao":
                     partes.append(f"descrição: {antes or '—'} → {valor or '—'}")
                 else:
-                    partes.append(f"{campo.replace('_', ' ')}: {antes or '—'} → {valor}")
+                    partes.append(f"{rotulo}: {antes or '—'} → {valor}")
             if not valores:
                 continue
             comandos.append({"tipo": "cadastro.salvar",
@@ -737,8 +740,10 @@ OUTROS_CADASTROS = (
     "propor_salvar_cadastro com a entidade produtos. Configurações da loja (módulos, caixa, mesas e serviço, "
     "estoque, impressão, aparência): ver_configuracoes e propor_configuracoes; antes de propor, diga em uma frase o "
     "que muda no dia a dia do caixa. Contas a pagar: contas_a_pagar mostra as abertas com o id e as listas de plano, "
-    "forma e fornecedor; propor_contas_a_pagar lança e propor_quitar_contas dá baixa. Operadores, senhas, "
-    "permissões, nuvem, e-mail e integrações você não mexe: diga que é no próprio caixa.\n")
+    "forma e fornecedor; propor_contas_a_pagar lança e propor_quitar_contas dá baixa. CPF e RG de pessoa "
+    "você não vê (só se está preenchido): para conferir, é no cadastro; para gravar, use o número que o usuário "
+    "informar. Operadores, senhas, permissões, nuvem, e-mail e integrações você não mexe: diga que é no próprio "
+    "caixa.\n")
 
 
 def _sistema(nome: str, central: bool, origem: str, dia_da_loja: str = "", formato: str = "",
@@ -1265,10 +1270,13 @@ def instalar_fornecedor(app: FastAPI, sessao, obter, auditar) -> APIRouter:
 
     @router.get("/v1/fornecedor/copiloto")
     def ver(_=Depends(sessao)):
-        configurada = bool(ias_disponiveis())
-        return {"nome": "Copiloto WB Sistemas", "ativo": configurada, "restantes": None,
-                "motivo": "" if configurada else "Falta a chave ANTHROPIC_API_KEY ou GEMINI_API_KEY no Render.",
-                **_info_das_ias()}
+        ids = [i["id"] for i in ias_disponiveis()]
+        # Só o fornecedor lê este recado: é ele quem cola as chaves na nuvem.
+        falta = {"claude": "ANTHROPIC_API_KEY", "gemini": "GEMINI_API_KEY"}
+        recado = " ".join(f"{NOMES_DAS_IAS[i]} desligado: falta {falta[i]} no Render." for i in falta if i not in ids)
+        return {"nome": "Copiloto WB Sistemas", "ativo": bool(ids), "restantes": None,
+                "motivo": "" if ids else "Falta a chave ANTHROPIC_API_KEY ou GEMINI_API_KEY no Render.",
+                "recado": recado if ids else "", **_info_das_ias()}
 
     @router.post("/v1/fornecedor/copiloto/mensagem")
     def mensagem(corpo: dict = Body(...), _=Depends(sessao), db: Session = Depends(get_db)):

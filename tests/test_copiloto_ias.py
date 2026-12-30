@@ -193,6 +193,20 @@ class TesteDuasIas(BaseCopiloto):
             self.assertEqual(so_gemini["ia_padrao"], "gemini")
         self.assertEqual(self.mandar({"mensagens": [{"papel": "usuario", "texto": "oi"}], "ia": "gpt"}).status_code, 422)
 
+    def test_central_diz_ao_fornecedor_qual_chave_falta_e_a_loja_nao_ve_esse_recado(self):
+        central = TestClient(nuvem.app, base_url="https://testserver")            # a central só aceita HTTPS
+        self.addCleanup(central.close)
+        entrada = central.post("/v1/fornecedor/login", json={"credencial": "token-de-teste"},
+                               headers={"X-Central-Login": "1"})
+        self.assertEqual(entrada.status_code, 200, entrada.text)
+        self.assertEqual(central.get("/v1/fornecedor/copiloto").json()["recado"], "")         # as duas ligadas
+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": ""}):
+            info = central.get("/v1/fornecedor/copiloto").json()
+            self.assertEqual(info["recado"], "Gemini desligado: falta GEMINI_API_KEY no Render.")
+            self.assertTrue(info["ativo"])
+            self.assertNotIn("recado", self.http.get("/v1/painel/copiloto", headers=self.dono).json())
+            self.assertNotIn("recado", central.get("/v1/fornecedor/lojas/ADEGA-1/copiloto").json())
+
     def test_gemini_consulta_propoe_e_o_custo_fica_no_modelo_dele(self):
         novo = self.skol_preco + 100
         respostas = [chamada_gemini("buscar_produtos", {"termo": "skol"}),
@@ -372,7 +386,7 @@ class TesteChatDaWeb(unittest.TestCase):
         js = self.ler("copiloto_web/copiloto.js")
         for trecho in ('formato: "markdown"', "ia: estado.ia", "conversa: estado.conversa", 'chamar("/conversas")',
                        'chamar("/conversas/apagar"', 'chamar("/descartar"', 'chamar("/confirmar"', "audio/wav",
-                       "application/pdf", "MediaRecorder", "Tentar de novo", "Copiar"):
+                       "application/pdf", "MediaRecorder", "Tentar de novo", "Copiar", "info.recado"):
             self.assertIn(trecho, js, trecho)
         for proibido in ("innerHTML", "insertAdjacentHTML", "outerHTML", ".style.", "eval(", "document.write"):
             self.assertNotIn(proibido, js, proibido)

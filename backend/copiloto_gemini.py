@@ -215,8 +215,10 @@ def transcrever(audios: list[dict], abrir=urlopen) -> tuple[str, tuple]:
                               "data": (a.get("source") or {}).get("data")}} for a in audios]
     partes.append({"text": "Transcreva em português exatamente o que a pessoa fala neste áudio. Devolva só a "
                            "transcrição, sem comentário. Se não der para entender nada, devolva: (áudio inaudível)."})
-    dados = _pedir({"contents": [{"role": "user", "parts": partes}],
-                    "generationConfig": {"maxOutputTokens": 4000}}, nome_modelo, abrir)
+    geracao: dict = {"maxOutputTokens": 4000}
+    if os.environ.get("GEMINI_PENSAMENTO", PENSAMENTO_PADRAO).strip():
+        geracao["thinkingConfig"] = {"thinkingLevel": "low"}        # transcrever não pede raciocínio
+    dados = _pedir({"contents": [{"role": "user", "parts": partes}], "generationConfig": geracao}, nome_modelo, abrir)
     candidato = next((c for c in dados.get("candidates") or [] if isinstance(c, dict)), {})
     texto = " ".join(str(p.get("text") or "") for p in (candidato.get("content") or {}).get("parts") or []
                      if isinstance(p, dict) and not p.get("thought")).strip()

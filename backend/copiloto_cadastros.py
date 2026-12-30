@@ -12,6 +12,8 @@ from __future__ import annotations
 from backend.copiloto_caixa import norm as _norm, reais
 
 ENTIDADES_FORA = ("operadores",)        # senha e nível de acesso: só no caixa
+DOCUMENTOS = ("cpf", "rg")              # documento de pessoa não vai para a IA: ela só sabe se está preenchido
+OCULTO = "preenchido (oculto para a IA; veja no cadastro)"
 MAX_REGISTROS = 60
 MAX_EXCLUSOES = 30
 MAX_CONFIGS = 40
@@ -134,7 +136,7 @@ def ver_cadastro(loja, entidade, termo: str = "", registro_id=None, limite=None)
             valor = linha.get(nome)
             if not completa and (not c.get("na_grade") or valor in (None, "")):
                 continue
-            saida[nome] = valor
+            saida[nome] = OCULTO if nome in DOCUMENTOS and valor not in (None, "") else valor
             if c.get("tipo") == "lookup" and valor is not None:
                 saida[nome.removesuffix("_id") + "_nome"] = _rotulo_da_lista(loja, c.get("lookup"), valor)
         return saida
@@ -278,7 +280,7 @@ def salvar_cadastro(grupo, entidade, registros) -> dict:
         return {"erro": f"Informe de 1 a {MAX_REGISTROS} registros."}
     campos = _editaveis(ent)
     atuais = {l.get("id"): l for l in _linhas(loja, ent["chave"])}
-    comandos, linhas, erros, novos = [], [], [], 0
+    comandos, linhas, erros, nomes, novos = [], [], [], [], 0
     for registro in registros:
         if not isinstance(registro, dict):
             continue
@@ -303,7 +305,14 @@ def salvar_cadastro(grupo, entidade, registros) -> dict:
                 falhou = True
                 continue
             prontos[nome] = pronto
-            partes.append(f"{campo.get('rotulo')}: {_mostrar(loja, campo, atual.get(nome))} → {mostrado}" if atual
+            if pronto == OCULTO:
+                erros.append(f"{campo.get('rotulo')}: você não vê o valor atual; só mande esse campo com o número "
+                             "que o usuário informou")
+                falhou = True
+                continue
+            antes = "" if not atual else ("já preenchido" if atual.get(nome) not in (None, "") else "—") \
+                if nome in DOCUMENTOS else _mostrar(loja, campo, atual.get(nome))
+            partes.append(f"{campo.get('rotulo')}: {antes} → {mostrado}" if atual
                           else f"{campo.get('rotulo')}: {mostrado}")
         if falhou or not prontos:
             continue
@@ -314,15 +323,17 @@ def salvar_cadastro(grupo, entidade, registros) -> dict:
                 erros.append("registro novo sem: " + ", ".join(str(f) for f in faltando))
                 continue
             novos += 1
-        quem = _nome_da_linha(ent, atual) if atual else "Novo: " + _nome_da_linha(ent, prontos)
+        nome_do_registro = _nome_da_linha(ent, atual or prontos)
+        quem = nome_do_registro if atual else "Novo: " + nome_do_registro
         dados = {"entidade": ent["chave"], "valores": prontos, **({"id": ident} if atual else {})}
         comandos.append({"tipo": "cadastro.salvar", "dados": dados,
                          "resumo": f"Copiloto: {_titulo(ent)}, {quem}"[:200]})
         linhas.append(f"{quem}: " + "; ".join(partes))
+        nomes.append(nome_do_registro)
     if not comandos:
         return {"erro": "Nada para gravar. " + "; ".join(erros[:6])}
     acao = "Cadastrar" if novos == len(comandos) else "Alterar"
-    titulo = f"{acao} em {_titulo(ent)}: " + (linhas[0].split(":")[0] if len(linhas) == 1 else f"{len(linhas)} registros")
+    titulo = f"{acao} em {_titulo(ent)}: " + (nomes[0] if len(nomes) == 1 else f"{len(nomes)} registros")
     resposta = grupo._nova(titulo, linhas, comandos)
     if erros:
         resposta["ignorados"] = erros[:10]

@@ -110,9 +110,14 @@
 .copiloto-tirar { width: 24px; height: 24px; border: 0; border-radius: 50%; background: transparent; color: #4b5651; cursor: pointer; font-size: 12px; }
 .copiloto-tirar:hover, .copiloto-tirar:focus-visible { background: #e8f4ee; }
 .copiloto-aviso { color: #8a1f11; }
-.copiloto-rodape { display: flex; align-items: center; gap: 10px; padding: 0 10px 10px; background: #fff; color: #6b7570; font-size: 12px; }
-.copiloto-dica { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.copiloto-resto { flex: none; }
+/* Embaixo do campo: quem responde e quantas perguntas restam; na linha de baixo, o que a IA escolhida faz. */
+.copiloto-rodape { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 0 10px 10px; background: #fff; color: #6b7570; font-size: 12px; }
+.copiloto-resto { flex: none; margin-left: auto; }
+.copiloto-dica { order: 3; flex: 1 0 100%; min-width: 0; line-height: 1.35; }
+.copiloto-dica:empty { display: none; }
+/* Na tela grande cabe tudo numa linha só. */
+.copiloto-grande .copiloto-dica { order: 0; flex: 1 1 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.copiloto-grande .copiloto-resto { margin-left: 0; }
 .copiloto-exemplos { display: flex; flex-wrap: wrap; gap: 6px; }
 .copiloto-exemplo { padding: 7px 10px; border: 1px solid #b9d9c8; border-radius: 999px; background: #fff; color: #185a3c;
   font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
@@ -138,6 +143,8 @@
     padding-bottom: max(env(safe-area-inset-bottom, 0px), env(keyboard-inset-height, 0px));
   }
   .copiloto-topo-botao[title^="Aumentar"] { display: none; }
+  .copiloto-grande .copiloto-dica { order: 3; flex: 1 0 100%; white-space: normal; }
+  .copiloto-grande .copiloto-resto { margin-left: auto; }
   .copiloto-botao:not(.copiloto-na-barra) {
     right: max(12px, env(safe-area-inset-right, 0px));
     bottom: max(12px, env(safe-area-inset-bottom, 0px));

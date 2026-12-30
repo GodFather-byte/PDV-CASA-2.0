@@ -323,7 +323,7 @@
       const ia = iaAtual();
       dica.textContent = estado.gravando
         ? "Gravando… " + minutos((Date.now() - estado.gravando.inicio) / 1000) + " (toque em ■ para terminar)"
-        : (ia ? (estado.ias.length > 1 ? "" : ia.nome + ". ") + (ia.descricao || "") : "");
+        : (ia ? (estado.ias.length > 1 ? "" : ia.nome + ". ") + (ia.descricao || "") : "") + (estado.recado ? " " + estado.recado : "");
       dica.title = dica.textContent;
       dica.classList.toggle("copiloto-aviso", !!estado.gravando);
       resto.textContent = typeof estado.restantes === "number" ? estado.restantes + " restantes no mês" : "";
@@ -585,6 +585,7 @@
         estado.restantes = info.restantes;
         estado.ias = Array.isArray(info.ias) ? info.ias : [];
         if (info.anexos) estado.limites = info.anexos;
+        estado.recado = typeof info.recado === "string" ? info.recado : "";      // só a central manda: o que falta ligar
         const lembrada = preferida();
         estado.ia = estado.ias.some((i) => i.id === lembrada) ? lembrada : (info.ia_padrao || (estado.ias[0] || {}).id || "");
       } catch (erro) {

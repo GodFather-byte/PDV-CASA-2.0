@@ -63,7 +63,8 @@ class TesteOutrosCadastros(BaseCopiloto):
         self.assertIn("centavos inteiros", campos_cliente["limite_cent"])
         self.assertIn("obrigatório", campos_cliente["nome"])
         cartoes = r.json()["propostas"]
-        self.assertEqual([c["titulo"] for c in cartoes], ["Cadastrar em Grupos: Novo", "Cadastrar em Clientes: Novo"])
+        self.assertEqual([c["titulo"] for c in cartoes],
+                         ["Cadastrar em Grupos: Narguilé", "Cadastrar em Clientes: João da Silva"])
         self.assertIn("Limite", cartoes[1]["linhas"][0])
         self.assertIn("R$ 150,00", cartoes[1]["linhas"][0])
         self.assertIsNone(self.banco.um("SELECT 1 FROM clientes WHERE nome LIKE 'JO%O DA SILVA'"))     # nada antes
@@ -82,6 +83,28 @@ class TesteOutrosCadastros(BaseCopiloto):
         self.confirmar(r)
         depois = self.banco.um("SELECT limite_cent, numero_consulta FROM clientes WHERE id = ?", (cliente["id"],))
         self.assertEqual((depois["limite_cent"], depois["numero_consulta"]), (20000, "11999990000"))
+
+    def test_cpf_e_rg_do_cliente_nao_vao_para_a_ia_mas_o_que_o_usuario_dita_e_gravado(self):
+        cad = CadastroController(self.banco)
+        cliente = cad.salvar("clientes", {"nome": "MARIA SOUZA", "numero_consulta": "11988887777",
+                                          "cpf": "123.456.789-09", "rg": "12.345.678-9", "telefone": "11988887777"})
+        self.subir()
+        loja, propostas = self.loja()
+        visto = cadastros.ver_cadastro(loja, "clientes", registro_id=cliente)["registro"]
+        self.assertEqual((visto["cpf"], visto["rg"]), (cadastros.OCULTO, cadastros.OCULTO))
+        self.assertEqual(visto["telefone"], "11988887777")
+        tudo = json.dumps(cadastros.ver_cadastro(loja, "clientes"), ensure_ascii=False) + json.dumps(visto)
+        self.assertNotIn("123.456", tudo)
+        self.assertNotIn("12.345", tudo)
+        # Devolver o texto "oculto" como se fosse o CPF não vira proposta; o número que o usuário informou, sim.
+        r = cadastros.salvar_cadastro(propostas, "clientes", [{"id": cliente, "campos": campos(cpf=cadastros.OCULTO)}])
+        self.assertIn("erro", r)
+        r = cadastros.salvar_cadastro(propostas, "clientes", [{"id": cliente, "campos": campos(cpf="987.654.321-00")}])
+        self.assertNotIn("erro", r)
+        linha = propostas.itens[0]["linhas"][0]
+        self.assertIn("987.654.321-00", linha)
+        self.assertNotIn("123.456", linha)                              # o cartão também não mostra o documento antigo
+        self.assertEqual(propostas.itens[0]["comandos"][0]["dados"]["valores"], {"cpf": "987.654.321-00"})
 
     def test_campo_de_produto_fora_da_lista_curta_muda_pelo_cadastro_generico(self):
         cad = CadastroController(self.banco)
