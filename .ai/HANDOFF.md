@@ -50,6 +50,12 @@ retratos e vendas pela marca (md5) e a baixar só o que mudou; totais do mês e 
 Leitura nova de retrato ou venda na nuvem deve passar por esse módulo. A cópia diária do banco
 continua baixando tudo todo dia.
 
+## Publicação dos instaladores
+
+O `build-windows.yml` unificado (29/12) nunca tinha publicado: a busca do rascunho terminava em `| head -1` e, com
+`pipefail`, a publicação parava com código 141 (SIGPIPE) antes da primeira edição. As duas tentativas (1.14.64 em
+29/12 e 1.14.65 em 30/12) falharam igual. Trocado por `sed -n 1p`; `tests/test_ci_protecao.py` guarda a regra.
+
 ## Continua pendente com o dono
 
 - Homologar no tablet/iPhone, na rede da loja e na impressora USB de verdade.
