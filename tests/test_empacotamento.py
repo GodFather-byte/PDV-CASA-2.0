@@ -58,8 +58,13 @@ class TesteWorkflowDeBuild(unittest.TestCase):
         self.assertIn("github.ref == 'refs/heads/main'", trecho)
         self.assertIn("needs: build", trecho)
         self.assertNotIn("WillLicencas", trecho)                     # a Release é pública: o programa do fornecedor fica de fora
-        for esperado in ("--prerelease", "--cleanup-tag", "tools.publicar_atualizacao", "--liberar"):
+        for esperado in ("--prerelease", "gh release edit", "--clobber", "tools.publicar_atualizacao", "--liberar"):
             self.assertIn(esperado, trecho)
+        # O link do site não pode ficar sem arquivo: a Release fixa é editada no lugar, nunca apagada e recriada.
+        self.assertNotIn("gh release delete", trecho)
+        # Com pipefail, `| head -1` derruba a publicação com código 141 quando a busca devolve o rascunho duas vezes.
+        self.assertIn("set -euo pipefail", trecho)
+        self.assertNotIn("| head -1", trecho)
         for edicao, exe, tag in (
             ("willpdv", "WillPDV", "ultima-versao"),
             ("willadega", "WillAdega", "ultima-versao-adega"),

@@ -323,7 +323,7 @@ jobs:
           # Tag v*: publica somente o instalador do WillPDV na Release da própria tag.
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             export TAG="rascunho-willpdv-$GITHUB_SHA"
-            id=$( { gh api --paginate "repos/$DESTINO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | .id'; gh api graphql -f dono="${DESTINO%%/*}" -f nome="${DESTINO#*/}" -f query='query($dono:String!,$nome:String!){repository(owner:$dono,name:$nome){releases(first:100,orderBy:{field:CREATED_AT,direction:DESC}){nodes{databaseId tagName}}}}' --jq '.data.repository.releases.nodes[] | select(.tagName == env.TAG) | .databaseId'; } | head -1)
+            id=$( { gh api --paginate "repos/$DESTINO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | .id'; gh api graphql -f dono="${DESTINO%%/*}" -f nome="${DESTINO#*/}" -f query='query($dono:String!,$nome:String!){repository(owner:$dono,name:$nome){releases(first:100,orderBy:{field:CREATED_AT,direction:DESC}){nodes{databaseId tagName}}}}' --jq '.data.repository.releases.nodes[] | select(.tagName == env.TAG) | .databaseId'; } | awk 'NR == 1')
             [ -n "$id" ] || { echo "Rascunho $TAG não encontrado."; exit 1; }
             mkdir -p publicar_tag
             gh api "repos/$DESTINO/releases/$id/assets" --jq '.[] | "\(.id) \(.name)"' | while read -r aid nome; do
@@ -369,7 +369,7 @@ jobs:
             fi
             echo "=== Publicando $NOME ($EDICAO) $VERSAO ==="
             export TAG="rascunho-$EDICAO-$GITHUB_SHA"
-            id=$( { gh api --paginate "repos/$DESTINO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | .id'; gh api graphql -f dono="${DESTINO%%/*}" -f nome="${DESTINO#*/}" -f query='query($dono:String!,$nome:String!){repository(owner:$dono,name:$nome){releases(first:100,orderBy:{field:CREATED_AT,direction:DESC}){nodes{databaseId tagName}}}}' --jq '.data.repository.releases.nodes[] | select(.tagName == env.TAG) | .databaseId'; } | head -1)
+            id=$( { gh api --paginate "repos/$DESTINO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | .id'; gh api graphql -f dono="${DESTINO%%/*}" -f nome="${DESTINO#*/}" -f query='query($dono:String!,$nome:String!){repository(owner:$dono,name:$nome){releases(first:100,orderBy:{field:CREATED_AT,direction:DESC}){nodes{databaseId tagName}}}}' --jq '.data.repository.releases.nodes[] | select(.tagName == env.TAG) | .databaseId'; } | awk 'NR == 1')
             [ -n "$id" ] || { echo "Rascunho $TAG não encontrado: o build não entregou o instalador."; exit 1; }
             PASTA="rascunhos/$EDICAO"
             rm -rf "$PASTA" && mkdir -p "$PASTA"
@@ -382,11 +382,15 @@ jobs:
 
             # 1) Release fixa de instalação manual (ultima-versao*).
             alvo=(); [ "$DESTINO" = "$CODIGO_REPO" ] && alvo=(--target "$GITHUB_SHA")
-            gh release delete "$TAG_ULTIMA" --repo "$DESTINO" --cleanup-tag --yes || true
-            gh release create "$TAG_ULTIMA" --repo "$DESTINO" "${alvo[@]}" --prerelease \
-              --title "$NOME - última versão ($VERSAO, commit $CURTO)" \
-              --notes "Instalador e versão portátil de $NOME gerados a partir da main (versão $VERSAO, commit $CURTO), homologados nos autotestes e na atualização silenciosa." \
-              "$PASTA/$EXE-Instalador.exe" "$ZIP"
+            # Edita no lugar (sem apagar e recriar): o link do site não fica sem arquivo se a publicação parar no meio.
+            TITULO="$NOME - última versão ($VERSAO, commit $CURTO)"
+            NOTAS="Instalador e versão portátil de $NOME gerados a partir da main (versão $VERSAO, commit $CURTO), homologados nos autotestes e na atualização silenciosa."
+            if gh release view "$TAG_ULTIMA" --repo "$DESTINO" >/dev/null 2>&1; then
+              gh release edit "$TAG_ULTIMA" --repo "$DESTINO" --title "$TITULO" --notes "$NOTAS" --latest=false
+            else
+              gh release create "$TAG_ULTIMA" --repo "$DESTINO" "${alvo[@]}" --prerelease --title "$TITULO" --notes "$NOTAS"
+            fi
+            gh release upload "$TAG_ULTIMA" --repo "$DESTINO" "$PASTA/$EXE-Instalador.exe" "$ZIP" --clobber
 
             # 2) Release permanente + manifesto assinado registrado na nuvem.
             TAG_PERM="atualizacao-$EDICAO-$GITHUB_SHA"
