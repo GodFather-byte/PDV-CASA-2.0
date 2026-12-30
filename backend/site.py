@@ -2,10 +2,10 @@
 
 Páginas: `/`, `/site`, `/site/`, `/site/termos`, `/site/privacidade` e os retornos
 do checkout (`/site/obrigado`, `/site/pagamento-pendente`, `/site/pagamento-falhou`).
-O CSS fica em `/site/estilo.css`. A cena 3D (`/site/cena.js`, que só então
-busca `/site/cena-webgl.js`) e o movimento (`/site/movimento.js`) são arquivos
-da própria origem: o CSP não deixa script, fonte, conexão de fora nem `style=""`.
-O CSS, os scripts e as fotos da cena saem com `?v=` (ver `versao_arquivos`): o
+O CSS fica em `/site/estilo.css`. O movimento (`/site/movimento.js`) e as telas do
+sistema (`/site/tela-painel.webp`, `/site/tela-cardapio.webp`) são arquivos da
+própria origem: o CSP não deixa script, fonte, conexão de fora nem `style=""`.
+O CSS, os scripts e as telas saem com `?v=` (ver `versao_arquivos`): o
 navegador guarda por uma hora, mas troca na hora quando o arquivo muda.
 Também publica `/robots.txt` e `/sitemap.xml`.
 Não monta arquivo estático na raiz, para não encobrir `/v1`, `/porteiro`,
@@ -118,6 +118,14 @@ def _preco_html(cent: int, prefixo: str, periodo: str) -> str:
     miudo = f'<small class="prefixo">{html.escape(prefixo)}</small> ' if prefixo else ""
     sufixo = f"<small>/{html.escape(periodo)}</small>" if periodo else ""
     return f"{miudo}{valor}{sufixo}"
+
+
+def preco_cartaz(cent: int) -> str:
+    """Preço em letra de cartaz: R$ e centavos pequenos, reais grandes. O texto lido continua sendo o do fmt_brl."""
+    simbolo, valor = fmt_brl(cent).split(" ", 1)
+    reais, centavos = valor.rsplit(",", 1)
+    return (f'<span class="rs">{html.escape(simbolo)}</span> <span class="reais">{html.escape(reais)}</span>'
+            f'<span class="cent">,{html.escape(centavos)}</span>')
 
 
 def faixa_cidades() -> str:
@@ -242,6 +250,16 @@ def _trocas() -> dict[str, str]:
         "{{json_ld}}": json_ld(),
         "{{grade_servicos}}": grade_servicos(),
         "{{cidades_faixa}}": faixa_cidades(),
+        "{{cartaz_adega}}": preco_cartaz(precos.ADEGA_MENSAL_CENT),
+        "{{cartaz_adega_ano}}": preco_cartaz(precos.anual_cent(precos.ADEGA_MENSAL_CENT)),
+        "{{cartaz_restaurante}}": preco_cartaz(precos.RESTAURANTE_MENSAL_CENT),
+        "{{cartaz_restaurante_ano}}": preco_cartaz(precos.anual_cent(precos.RESTAURANTE_MENSAL_CENT)),
+        "{{cartaz_variedades}}": preco_cartaz(precos.VARIEDADES_MENSAL_CENT),
+        "{{cartaz_variedades_ano}}": preco_cartaz(precos.anual_cent(precos.VARIEDADES_MENSAL_CENT)),
+        "{{cartaz_hotel}}": preco_cartaz(precos.HOTEL_MENSAL_CENT),
+        "{{cartaz_hotel_ano}}": preco_cartaz(precos.anual_cent(precos.HOTEL_MENSAL_CENT)),
+        "{{cartaz_boate}}": preco_cartaz(precos.BOATE_MENSAL_CENT),
+        "{{cartaz_boate_ano}}": preco_cartaz(precos.anual_cent(precos.BOATE_MENSAL_CENT)),
         "{{adega_mensal}}": adega,
         "{{adega_anual}}": adega_ano,
         "{{boate_mensal}}": boate,
@@ -463,13 +481,11 @@ def instalar(app: FastAPI) -> None:
         return FileResponse(PASTA / "checkout.js", media_type="text/javascript", headers=cabecalho_html)
 
     extras = {
-        "cena.js": "text/javascript; charset=utf-8",
-        "cena-webgl.js": "text/javascript; charset=utf-8",
         "movimento.js": "text/javascript; charset=utf-8",
-        "cena-alta.webp": "image/webp",
-        "cena-larga.webp": "image/webp",
-        "fontes/bricolage-88-800.woff2": "font/woff2",
-        "fontes/instrument-sans.woff2": "font/woff2",
+        "tela-painel.webp": "image/webp",
+        "tela-cardapio.webp": "image/webp",
+        "fontes/archivo-cartaz.woff2": "font/woff2",
+        "fontes/archivo-texto.woff2": "font/woff2",
         "fontes/inconsolata-88.woff2": "font/woff2",
     }
 

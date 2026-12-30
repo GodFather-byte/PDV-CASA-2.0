@@ -1,3 +1,21 @@
+# Handoff: visual novo do site willpdv.com.br (30/12/2026)
+
+Pedido do dono em 30/12: "o site está muito feio, mude totalmente o visual". Mexe só em `backend/site_web/`,
+`backend/site.py` e `tests/test_site.py`; preços, checkout, teste grátis, atendente, textos legais, links e metadados
+continuam os mesmos.
+
+- **Identidade**: a cor vem do ícone de cada programa. `data-edicao` no body (e em cada cartão de plano) comanda
+  `--cor`, `--cor-funda` e `--destaque`; `data-so` mostra a frase, o preço e a venda de exemplo da edição escolhida em
+  "Qual é o seu negócio?". Sem script fica no Will Adega.
+- **Saiu** a cena 3D (500 KB de script). Entraram capturas do painel e do cardápio com loja de exemplo (`tela-*.webp`):
+  se essas telas mudarem muito, refazer as capturas com dados fictícios, nunca com loja real.
+- **Preço de cartaz**: `site.preco_cartaz` separa R$, reais e centavos; `checkout.js` lê o texto do cartão, então o
+  texto sem as marcas precisa continuar igual ao `fmt_brl` (tem teste).
+- **Voltar atrás**: reverter o commit do visual na main (o Render publica sozinho) ou, no Render, voltar ao deploy
+  anterior.
+
+---
+
 # Handoff: versão 1.14.67, na adega a quantidade vem antes de lançar
 
 Pedido do dono em 30/12: escolher o produto (Enter ou mouse) leva à quantidade e só depois lança. Em `src/ui_qt/caixa.py`,

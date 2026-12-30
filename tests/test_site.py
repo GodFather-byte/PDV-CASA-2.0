@@ -196,7 +196,7 @@ class TesteSite(unittest.TestCase):
             texto = self.http.get("/").text
         self.assertIn("Internet caiu?", texto)
         for trecho in ('id="novidades"', "Copiloto com IA", "Venda por peso", "CPF ou CNPJ na nota",
-                       "A rede caiu.", 'class="faixa-grande clara"',
+                       "A rede caiu.", 'id="queda-chave"',
                        'id="trocar"', "Mensal sem fidelidade", "Instalação grátis na sua loja"):
             self.assertIn(trecho, texto)
         for casa in ("Casa Verde", "DeliciOz", "EA Superações"):              # lojas que o dono autorizou citar
@@ -207,42 +207,52 @@ class TesteSite(unittest.TestCase):
         for proibido in ("SEFAZ", "NFC-e", "nota fiscal"):
             self.assertNotIn(proibido, texto)
 
-    def test_landing_carrega_cena_local_e_a_foto_de_reserva(self):
+    def test_landing_so_carrega_arquivo_local_e_leve(self):
         with _sem_whatsapp_no_ambiente():
             texto = self.http.get("/").text
-        self.assertIn('id="hero-canvas"', texto)
-        # A foto de espera é a própria cena parada: alta no celular, larga no computador. Fica se não houver WebGL.
-        self.assertIn('class="foto-balcao"', texto)
-        self.assertIn("Terminal de caixa do WillPDV com uma venda em andamento", texto)
-        self.assertRegex(texto, r'src="/site/cena-alta\.webp\?v=[0-9a-f]{10}"')
-        self.assertRegex(texto, r'srcset="/site/cena-larga\.webp\?v=[0-9a-f]{10}"')
-        for script in ("cena", "movimento", "teste", "checkout", "atendente"):
+        for script in ("movimento", "teste", "checkout", "atendente"):
             self.assertRegex(texto, rf'src="/site/{script}\.js\?v=[0-9a-f]{{10}}"')
+        # As telas do painel e do cardápio só baixam quando chegam perto, e a página avisa que os valores são de exemplo.
+        for tela in ("tela-painel", "tela-cardapio"):
+            self.assertRegex(texto, rf'<img src="/site/{tela}\.webp\?v=[0-9a-f]{{10}}"[^>]* loading="lazy"')
+        self.assertIn("loja e valores de exemplo", texto)
         self.assertIn("prefers-reduced-motion", self.http.get("/site/estilo.css").text)
-        carregador = self.http.get("/site/cena.js").text
-        self.assertNotIn("deviceMemory", carregador)
-        self.assertNotIn("hardwareConcurrency", carregador)
-        self.assertIn("webgl2", carregador)
-        self.assertIn("cena-webgl.js", carregador)
-        self.assertIn("currentScript", carregador)            # a cena pesada herda o ?v= do carregador
-        self.assertNotIn("gsap", self.http.get("/site/movimento.js").text.lower())
+        self.assertNotIn("webgl", texto.lower())
         for proibido in ("fonts.googleapis.com", "fonts.gstatic.com", "cdn.jsdelivr.net",
                          "unpkg.com", "cdnjs.cloudflare.com", "googletagmanager", "google-analytics"):
             self.assertNotIn(proibido, texto)
         for caminho, tipo in (
-                ("/site/cena.js", "javascript"),
-                ("/site/cena-webgl.js", "javascript"),
                 ("/site/movimento.js", "javascript"),
-                ("/site/cena-alta.webp", "image/webp"),
-                ("/site/cena-larga.webp", "image/webp"),
-                ("/site/fontes/bricolage-88-800.woff2", "font/woff2"),
-                ("/site/fontes/instrument-sans.woff2", "font/woff2"),
+                ("/site/tela-painel.webp", "image/webp"),
+                ("/site/tela-cardapio.webp", "image/webp"),
+                ("/site/fontes/archivo-cartaz.woff2", "font/woff2"),
+                ("/site/fontes/archivo-texto.woff2", "font/woff2"),
                 ("/site/fontes/inconsolata-88.woff2", "font/woff2")):
             resposta = self.http.get(caminho)
             self.assertEqual(resposta.status_code, 200, caminho)
             self.assertIn(tipo, resposta.headers["content-type"])
-        for caminho in ("/site/cena.js", "/site/cena-webgl.js", "/site/movimento.js"):
-            self.assertNotIn("fonts.googleapis.com", self.http.get(caminho).text)
+            self.assertLess(len(resposta.content), 120_000, caminho)          # celular barato em 4G
+
+    def test_escolha_do_negocio_troca_preco_e_exemplo_dos_cinco_programas(self):
+        with _sem_whatsapp_no_ambiente():
+            texto = self.http.get("/").text
+        css = self.http.get("/site/estilo.css").text
+        self.assertIn('<body class="vitrine" data-edicao="adega">', texto)      # sem script, abre no Will Adega
+        for edicao, mensal in (("adega", site_precos.ADEGA_MENSAL_CENT),
+                               ("restaurante", site_precos.RESTAURANTE_MENSAL_CENT),
+                               ("variedades", site_precos.VARIEDADES_MENSAL_CENT),
+                               ("hotel", site_precos.HOTEL_MENSAL_CENT),
+                               ("boate", site_precos.BOATE_MENSAL_CENT)):
+            self.assertEqual(texto.count(f'data-escolher="{edicao}"'), 1)
+            self.assertIn(f'[data-edicao="{edicao}"]', css)
+            self.assertEqual(texto.count(f'data-so="{edicao}"'), 3)             # frase, preço e venda de exemplo
+            etiqueta = texto[texto.index(f'class="etiqueta" data-so="{edicao}"'):]
+            self.assertIn(site.preco_cartaz(mensal), etiqueta[:400])
+            cartao = texto[texto.index(f'class="cartao {edicao}"'):]
+            self.assertIn(site.preco_cartaz(mensal), cartao[:1200])
+            self.assertIn(site.preco_cartaz(site_precos.anual_cent(mensal)), cartao[:1200])
+        # O preço de cartaz, sem as marcas, é o mesmo texto do fmt_brl: é ele que o checkout mostra.
+        self.assertEqual(re.sub(r"<[^>]+>", "", site.preco_cartaz(249_990)), fmt_brl(249_990))
 
     def test_arquivos_saem_com_versao_para_furar_o_cache(self):
         with _sem_whatsapp_no_ambiente():
@@ -250,9 +260,9 @@ class TesteSite(unittest.TestCase):
         versao = site.versao_arquivos()
         self.assertRegex(versao, r"^[0-9a-f]{10}$")
         self.assertIn(f'href="/site/estilo.css?v={versao}"', texto)
-        self.assertIn(f'src="/site/cena.js?v={versao}"', texto)
+        self.assertIn(f'src="/site/movimento.js?v={versao}"', texto)
         self.assertEqual(self.http.get(f"/site/estilo.css?v={versao}").status_code, 200)
-        self.assertEqual(self.http.get(f"/site/cena-webgl.js?v={versao}").status_code, 200)
+        self.assertEqual(self.http.get(f"/site/tela-painel.webp?v={versao}").status_code, 200)
         # Todo arquivo que o CSS pede existe e tem rota (fonte renomeada sem rota some em silêncio no navegador).
         css = self.http.get("/site/estilo.css").text
         pedidos = re.findall(r'url\("(/site/[^"]+)"\)', css)
@@ -273,9 +283,9 @@ class TesteSite(unittest.TestCase):
             self.assertIn('class="botao doca-teste"', barra)
         inicio = paginas[0]
         self.assertIn('id="atendente"', inicio[inicio.index('<div class="doca">'):])
-        # O palco 3D vem depois do texto e dos botões do topo, nunca por baixo deles.
-        self.assertLess(inicio.index('class="hero-fatos"'), inicio.index('class="palco"'))
-        self.assertLess(inicio.index('class="palco"'), inicio.index('id="clientes"'))
+        # A tela do caixa vem depois do texto e dos botões do topo, nunca por baixo deles.
+        self.assertLess(inicio.index('class="botao grande"'), inicio.index('class="caixa"'))
+        self.assertLess(inicio.index('class="caixa"'), inicio.index('id="clientes"'))
         self.assertIn('id="planos"', inicio)
         self.assertEqual(inicio.count('class="cartao '), 5)          # um programa por linha, sem repetir em "planos"
 
@@ -368,8 +378,8 @@ class TesteSite(unittest.TestCase):
                 volta.headers["location"],
                 "https://willpdv.com.br/site/obrigado?payment_id=42&collection_id=99&status=approved")
             for caminho in ("/site/estilo.css", "/site/balcao.webp", "/site/teste.js", "/site/checkout.js",
-                            "/site/cena.js", "/site/cena-webgl.js", "/site/movimento.js",
-                            "/site/cena-alta.webp", "/site/fontes/instrument-sans.woff2"):
+                            "/site/movimento.js", "/site/tela-painel.webp",
+                            "/site/fontes/archivo-texto.woff2"):
                 self.assertEqual(antigo.get(caminho, follow_redirects=False).status_code, 200, caminho)
             for caminho in ("/health", "/v1/saude"):
                 self.assertEqual(antigo.get(caminho, follow_redirects=False).json(), {"status": "ok"})
