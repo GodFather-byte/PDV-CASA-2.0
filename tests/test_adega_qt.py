@@ -23,6 +23,12 @@ class TestAdegaQt(BaseCaixaQt):
         self.subgrupo = self.banco.valor("SELECT subgrupo_id FROM produtos WHERE id=?", (self.produto,))
         self.j = self.janela()
 
+    def lancar(self, janela, codigo, qtd="1"):
+        """Na adega o Lançar leva à quantidade primeiro; o Enter nela é que lança."""
+        super().lancar(janela, codigo, qtd)
+        if janela._achado is not None:
+            janela.ent_qtd.returnPressed.emit()
+
     def itens(self):
         return self.ctx.caixa.itens(self.j.venda_id) if self.j.venda_id else []
 

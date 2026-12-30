@@ -321,6 +321,7 @@ class JanelaCaixa(QMainWindow):
         self._divisao: tuple[int, list[int], int] | None = None    # (venda, partes, parte atual) do "Dividir conta"
         self.janela_comissoes = None
         self.janela_fila = None
+        self._quantidade_antes = self._caixa_de_adega()
         self.leitor = self._leitor_da_maquina()     # modo leitor óptico (F3): item sem fração entra com quantidade 1
         self.setWindowTitle(f"Caixa - {self._nome_loja()}")
         self.setAttribute(Qt.WA_DeleteOnClose, False)
@@ -331,6 +332,12 @@ class JanelaCaixa(QMainWindow):
         self.estado_nuvem = EstadoNuvem(ctx.banco, self)
         self.statusBar().addWidget(self.estado_nuvem, 1)
         self.recarregar_tudo()
+
+    def _caixa_de_adega(self) -> bool:
+        """Na adega todo produto escolhido no teclado ou no mouse passa pela quantidade antes de lançar, também o da lista
+        da busca e com o modo leitor ligado (pedido do dono em 30/12). O código de barras lido continua direto no F3."""
+        from src.core import edicao
+        return edicao.atual().chave == "willadega" or self.ctx.banco.cfg("perfil_operacao") == "adega"
 
     def _leitor_da_maquina(self) -> bool:
         try:
@@ -572,7 +579,7 @@ class JanelaCaixa(QMainWindow):
         self.lbl_qtd_titulo.setBuddy(self.ent_qtd)
         self.ent_qtd.setAlignment(Qt.AlignCenter)
         self.ent_qtd.setMaximumWidth(80)
-        self.ent_qtd.returnPressed.connect(self.lancar_item)
+        self.ent_qtd.returnPressed.connect(self._enter_quantidade)
         self.ent_qtd.textEdited.connect(self._atualizar_achado)
         self.ent_qtd.installEventFilter(self)           # letra ou Backspace no campo vazio: volta para a busca
         linha_qtd = QHBoxLayout()
@@ -590,7 +597,7 @@ class JanelaCaixa(QMainWindow):
         entrada.addLayout(linha_qtd, 1, 1)
         self.btn_lancar = QPushButton("Lançar")
         self.btn_lancar.setObjectName("primario")
-        self.btn_lancar.clicked.connect(lambda _=False: self.lancar_item())
+        self.btn_lancar.clicked.connect(lambda _=False: self._clicar_lancar())
         entrada.addWidget(self.btn_lancar, 1, 2)
         self.lbl_comissao_nome = _rotulo("", "alerta")    # no modo comissão: quem é a garota do número digitado
         self.lbl_comissao_nome.hide()
@@ -598,13 +605,15 @@ class JanelaCaixa(QMainWindow):
         entrada.setColumnStretch(0, 1)
         c_cen.addLayout(entrada)
         self._achado: dict | None = None              # o produto escolhido, mostrado antes do Enter que lança
+        self._achado_texto = ""                       # o que estava no campo do código quando ele foi escolhido
         self.lbl_achado = _rotulo("", "achado")
         self.lbl_achado.hide()
         c_cen.addWidget(self.lbl_achado)
         # Sugestões sobre a lista de itens: não empurram pagamento nem quartos.
         self.lista_produtos = QListWidget(self)
         self.lista_produtos.setWindowFlags(Qt.Popup)
-        self.lista_produtos.itemActivated.connect(lambda _item: self.lancar_item())
+        self.lista_produtos.itemActivated.connect(
+            lambda _item: self.lancar_item(pedir_quantidade=self._quantidade_antes))
         self.lista_produtos.hide()
         self.lista_produtos.installEventFilter(self)     # digitar na lista volta para o campo da busca
         self.tabela = Grade(0, 6)
@@ -2080,6 +2089,7 @@ class JanelaCaixa(QMainWindow):
     def _mostrar_achado(self, p: dict) -> None:
         """O produto escolhido pelo código, antes do Enter que lança: nome, estoque (se controla) e quantidade x preço."""
         self._achado = p
+        self._achado_texto = self.ent_codigo.text().strip()
         self._achado_extra = self._acompanha(p)
         self._atualizar_achado()
 
@@ -2274,6 +2284,40 @@ class JanelaCaixa(QMainWindow):
         else:
             self.lancar_item(pedir_quantidade=True)
 
+    def _clicar_lancar(self) -> None:
+        """Botão Lançar. Na adega, com o produto ainda não conferido e a quantidade intocada, leva à quantidade primeiro."""
+        intocada = self.ent_qtd.text().strip() in ("", "1")
+        self.lancar_item(pedir_quantidade=self._quantidade_antes and not self._escolha_valendo() and intocada)
+
+    def _escolha_valendo(self) -> bool:
+        """O produto mostrado ainda é o do campo do código (ninguém trocou o texto depois da escolha)."""
+        return self._achado is not None and self.ent_codigo.text().strip() == self._achado_texto
+
+    def _enter_quantidade(self) -> None:
+        """Enter na quantidade: lança. Se o que entrou ali foi um código de barras (o operador passou o produto seguinte
+        no leitor sem confirmar este), lança o que esperava e segue com o que foi lido, em vez de vender milhões."""
+        texto = self.ent_qtd.text().strip()
+        if self.modo_comissao or not self._escolha_valendo() or not (texto.isdecimal() and len(texto) >= 8):
+            self.lancar_item()
+            return
+        quantidade, codigo = "1", texto
+        if self.ctx.produtos.buscar_codigo(texto) is None and len(texto) > 13 \
+                and self.ctx.produtos.buscar_codigo(texto[-13:]) is not None:
+            quantidade, codigo = texto[:-13], texto[-13:]         # digitou 3 e passou o leitor em seguida
+        elif self.ctx.produtos.buscar_codigo(texto) is None:
+            self.ent_qtd.setText("1")
+            self.ent_qtd.selectAll()
+            self._atualizar_achado()
+            self.avisar(f"O código {texto} não está cadastrado e entrou na quantidade. Confirme a quantidade de "
+                        f"{self._achado['nome']} e passe o produto de novo.", VERMELHO)
+            return
+        self.ent_qtd.setText(quantidade)
+        self.lancar_item()
+        if self._achado is not None:                  # desistiu numa pergunta do lançamento: o seguinte espera
+            return
+        self.ent_codigo.setText(codigo)
+        self._enter_codigo()
+
     def ir_para_pagamento(self) -> None:
         """Enter com o código vazio, como no caixa clássico, leva ao pagamento pelo teclado: forma (setas, número ou inicial)
         -> Enter -> valor -> Enter -> Enter fecha. Conta já paga por inteiro: o Enter fecha direto."""
@@ -2406,7 +2450,8 @@ class JanelaCaixa(QMainWindow):
     def lancar_item(self, pedir_quantidade: bool = False) -> None:
         """Lança o produto do campo do código. Com `pedir_quantidade` (Enter no código), como no caixa clássico: o código só
         escolhe o produto e o Enter leva ao campo da quantidade; um segundo Enter (ou o botão Lançar) lança. Não pergunta com o
-        modo leitor ligado (F3), com "6*código" ou em produto de balança (que pesa direto)."""
+        modo leitor ligado (F3), com "6*código" ou em produto de balança (que pesa direto). Na adega, o modo leitor só
+        dispensa a pergunta no código de barras lido: nome, código curto e item da lista passam pela quantidade."""
         if not self._pronto() or self._ocupado:
             return
         if self.modo_comissao:                        # Enter na quantidade (o valor) ou botão Lançar: grava a comissão
@@ -2432,7 +2477,12 @@ class JanelaCaixa(QMainWindow):
         if quantidade_codigo:
             self.ent_qtd.setText(quantidade_codigo.group(1))
             texto = quantidade_codigo.group(2).strip()
-        p = self._produto_digitado(texto, somente_produto=quantidade_codigo is not None)
+        da_lista = self.lista_produtos.isVisible() and self.lista_produtos.currentItem() is not None
+        conferido = not pedir_quantidade and not da_lista and self._escolha_valendo()
+        if conferido:              # veio da quantidade: é o produto escolhido, não uma busca nova pelo mesmo texto
+            p = self.ctx.produtos.por_id(self._achado["id"])
+        else:
+            p = self._produto_digitado(texto, somente_produto=quantidade_codigo is not None)
         if p is False:
             return
         if p is None or not p["ativo"]:
@@ -2440,12 +2490,15 @@ class JanelaCaixa(QMainWindow):
             return
         if self._fechamento_trava_a_venda():
             return
-        if pedir_quantidade and not quantidade_codigo and not self.leitor:
+        lido = not da_lista and texto.isdecimal() and len(texto) >= 8
+        if pedir_quantidade and not quantidade_codigo and (not self.leitor or (self._quantidade_antes and not lido)):
             if p.get("balanca"):
                 # Produto de balança: pesa direto. Com o peso lido da balança, lança sem pedir outro Enter (desliga em
                 # `balanca_lanca_direto`); peso digitado à mão ainda espera a conferência.
                 if self.balanca() and self.ctx.banco.cfg_bool("balanca_lanca_direto", True):
                     self.lancar_item()
+                elif self._quantidade_antes:
+                    self._mostrar_achado(p)           # o Enter (ou o Lançar) seguinte lança este peso, sem pesar de novo
                 return
             self.ent_qtd.setText("1")
             self._mostrar_achado(p)
@@ -2466,7 +2519,7 @@ class JanelaCaixa(QMainWindow):
             self.ent_qtd.setFocus()
             self.ent_qtd.selectAll()
             return
-        if self.leitor and not quantidade_codigo and not p["aceita_decimal"] and p["partes"] <= 1:
+        if self.leitor and not conferido and not quantidade_codigo and not p["aceita_decimal"] and p["partes"] <= 1:
             qtd = 1                                   # modo leitor: cada leitura é uma unidade (6*código continua valendo)
         partes = None
         if p["partes"] > 1 and (p["composto"] or self.ctx.banco.valor(

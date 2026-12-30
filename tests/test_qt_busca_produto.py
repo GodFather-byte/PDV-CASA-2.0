@@ -100,5 +100,108 @@ class TesteBuscaDeNovo(BaseCaixaQt):
         self.j.lista_produtos.setCurrentRow(1)                       # CERVEJA LATA (ordem por nome)
         QTest.keyClick(self.j.lista_produtos, Qt.Key_Return)
         self.aplicacao.processEvents()
+        QTest.keyClick(self.j.ent_qtd, Qt.Key_Return)                # na adega a quantidade vem antes
         self.assertEqual(lista_aberta_na_pergunta, [False])
         self.assertEqual([i["produto_id"] for i in self.itens()], [self.cerveja_lata])
+
+
+class TesteQuantidadeAntesNaAdega(TesteBuscaDeNovo):
+    """Adega (pedido do dono em 30/12): escolher o produto, no teclado ou no mouse, leva à quantidade; só depois lança."""
+
+    def setUp(self):
+        super().setUp()
+        self.ean, self.outro_ean = "7891234567895", "7899999999990"
+        self.vinho = self.novo_produto("VINHO", 3000, codigo=self.ean)
+        self.gin = self.novo_produto("GIN", 9000, codigo=self.outro_ean)
+
+    def lancados(self):
+        return [(i["produto_id"], i["quantidade"]) for i in self.itens()]
+
+    def na_quantidade(self, produto):
+        self.aplicacao.processEvents()
+        self.assertEqual(self.itens(), [])
+        self.assertFalse(self.j.lista_produtos.isVisible())
+        self.assertEqual(self.j._achado["id"], produto)
+        self.assertIs(self.aplicacao.focusWidget(), self.j.ent_qtd)
+        self.assertEqual(self.j.ent_qtd.selectedText(), "1")
+
+    def test_enter_na_lista_vai_para_a_quantidade_do_produto_escolhido(self):
+        for leitor in (False, True):
+            with self.subTest(leitor=leitor):
+                self.j.leitor = leitor
+                antes = len(self.itens())
+                self.buscar("cerv")
+                QTest.keyClick(self.j.lista_produtos, Qt.Key_Down)
+                QTest.keyClick(self.j.lista_produtos, Qt.Key_Return)
+                self.aplicacao.processEvents()
+                self.assertEqual(len(self.itens()), antes)
+                self.assertIs(self.aplicacao.focusWidget(), self.j.ent_qtd)
+                QTest.keyClicks(self.j.ent_qtd, "4")
+                QTest.keyClick(self.j.ent_qtd, Qt.Key_Return)          # "cerv" não é buscado de novo
+                self.assertEqual(self.lancados()[-1], (self.cerveja_lata, 4))
+                self.assertIs(self.aplicacao.focusWidget(), self.j.ent_codigo)
+
+    def test_mouse_na_lista_vai_para_a_quantidade_e_o_botao_lanca(self):
+        self.buscar("cerv")
+        lista = self.j.lista_produtos
+        ponto = lista.visualItemRect(lista.item(1)).center()
+        QTest.mouseClick(lista.viewport(), Qt.LeftButton, pos=ponto)
+        QTest.mouseDClick(lista.viewport(), Qt.LeftButton, pos=ponto)
+        self.na_quantidade(self.cerveja_lata)
+        self.j.btn_qtd_mais.click()
+        self.j.btn_lancar.click()
+        self.assertEqual(self.lancados(), [(self.cerveja_lata, 2)])
+
+    def test_botao_lancar_pergunta_uma_vez_e_respeita_quantidade_ja_posta(self):
+        self.j.ent_codigo.setText("10")
+        self.j.btn_lancar.click()
+        self.na_quantidade(self.cerveja)
+        self.j.btn_lancar.click()
+        self.assertEqual(self.lancados(), [(self.cerveja, 1)])
+        self.j.ent_codigo.setText("20")
+        self.j.ent_qtd.setText("5")
+        self.j.btn_lancar.click()
+        self.assertEqual(self.lancados()[-1], (self.refri, 5))
+
+    def test_modo_leitor_lanca_direto_so_o_codigo_de_barras(self):
+        self.j.leitor = True
+        self.buscar(self.ean)
+        self.assertEqual(self.lancados(), [(self.vinho, 1)])
+        self.buscar("10")
+        self.assertEqual(len(self.itens()), 1)
+        QTest.keyClicks(self.j.ent_qtd, "3")
+        QTest.keyClick(self.j.ent_qtd, Qt.Key_Return)
+        self.assertEqual(self.lancados()[-1], (self.cerveja, 3))     # antes o modo leitor trocava por 1
+
+    def test_leitor_passado_na_quantidade_nao_vira_quantidade(self):
+        self.buscar(self.ean)
+        self.na_quantidade(self.vinho)
+        QTest.keyClicks(self.j.ent_qtd, self.outro_ean)
+        QTest.keyClick(self.j.ent_qtd, Qt.Key_Return)
+        self.assertEqual(self.lancados(), [(self.vinho, 1)])
+        self.assertEqual(self.j._achado["id"], self.gin)
+        QTest.keyClicks(self.j.ent_qtd, "3" + self.ean)              # digitou 3 e já passou o próximo
+        QTest.keyClick(self.j.ent_qtd, Qt.Key_Return)
+        self.assertEqual(self.lancados(), [(self.vinho, 1), (self.gin, 3)])
+        QTest.keyClicks(self.j.ent_qtd, "7890000000001")             # não cadastrado: não lança nada
+        QTest.keyClick(self.j.ent_qtd, Qt.Key_Return)
+        self.assertEqual(len(self.itens()), 2)
+        self.assertIn("não está cadastrado", self.j.lbl_status.text())
+        self.assertEqual(self.j.ent_qtd.text(), "1")
+
+    def test_seis_asterisco_continua_direto(self):
+        self.buscar("6*10")
+        self.assertEqual(self.lancados(), [(self.cerveja, 6)])
+
+    def test_boate_continua_como_era(self):
+        self.banco.cfg_set("perfil_operacao", "boate")
+        self.j = self.janela()
+        self.j.ent_codigo.setText("cerv")
+        self.j.lancar_item()
+        self.j.lista_produtos.itemActivated.emit(self.j.lista_produtos.item(0))
+        self.assertEqual(len(self.itens()), 1)
+
+
+for _nome in [n for n in dir(TesteBuscaDeNovo) if n.startswith("test_")]:
+    if _nome not in TesteQuantidadeAntesNaAdega.__dict__:
+        setattr(TesteQuantidadeAntesNaAdega, _nome, None)            # já rodam na classe delas
