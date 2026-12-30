@@ -16,7 +16,8 @@ if TestClient is not None:
     from backend import relatorio_horario
     from backend.database import engine
 
-TEXTO_INTEIRO = re.compile(r"painel_(caixas|vendas)\.dados(?: AS \w+)?\s*(?:,|FROM)")
+# A coluna do texto pedida inteira. Como argumento de função (md5, JSON_EXTRACT do SQLite) o texto não sai do banco.
+TEXTO_INTEIRO = re.compile(r"(?<!\()painel_(caixas|vendas)\.dados(?: AS \w+)?\s*(?:,|FROM)")
 
 
 @unittest.skipIf(TestClient is None, "fastapi/httpx não instalados")
