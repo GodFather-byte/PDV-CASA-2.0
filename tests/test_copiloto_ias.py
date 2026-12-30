@@ -425,6 +425,12 @@ class TesteChatDaWeb(unittest.TestCase):
             js = self.ler(pasta + "/app.js")
             self.assertRegex(js, r"CopilotoWill\.montar\(\{[^}]*api:", pasta)
         self.assertIn("aoConfirmar", self.ler("retaguarda_web/app.js"))
+        # O widget fica fora do cache do app do painel: sem o número na URL, o navegador poderia juntar a página
+        # nova com o copiloto.js antigo. Ao mudar o jeito de montar (`CopilotoWill.montar`), aumente o número.
+        for pasta in ("central_web", "retaguarda_web", "painel_web"):
+            html = self.ler(pasta + "/index.html")
+            self.assertIn('/copiloto/copiloto.js?v=2"', html, pasta)
+            self.assertIn('/copiloto/copiloto.css?v=2"', html, pasta)
         self.assertIn('const VERSAO = "painel-v33";', self.ler("painel_web/sw.js"))
 
 
