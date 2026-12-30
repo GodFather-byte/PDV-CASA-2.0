@@ -1,21 +1,43 @@
-# Handoff: versão 1.14.64 liberada para todas as lojas e CI de instaladores enxugado
+# Handoff: copiloto com duas IAs (Claude e Gemini), chat novo na web e mais poderes
 
-A versão `1.14.64` foi gerada, publicada com pacote rápido (`.zip`) e liberada na nuvem para todas as
-lojas nas cinco edições (`WillPDV`, `Will Adega`, `Will Restaurante`, `Will Variedades` e `Will Hotel`).
+Pedido do dono em 30/12: IA mais completa no caixa e na central, com Claude e Gemini no mesmo chat e seletor na tela.
+Guia: `docs/COPILOTO.md`.
 
-Os cinco arquivos de geração e publicação de instaladores (`build-windows.yml`, `will-restaurante.yml`,
-`will-variedades.yml`, `will-hotel.yml` e `publicar-pacote.yml`, 1.354 linhas) foram unificados num
-único `.github/workflows/build-windows.yml` (~335 linhas):
+## Feito na nuvem (não muda a versão do caixa)
 
-- Um só botão em Actions com seletor `edicao` (`todas` ou uma edição individual), `liberar_todas`
-  (`--liberar` em `tools/publicar_atualizacao.py` e `"liberar": 1` em `POST /v1/admin/atualizacao`) e
-  `gerar_licenciador` (`false` por padrão, evitando subir máquina Windows à toa).
-- Todas as cinco edições passam pela mesma homologação no Windows (`--autoteste`, `--autoteste-qt`,
-  tarefa agendada do SISTEMA acionada por usuário comum, consulta automática e atualização com `--sync`
-  aberto), um único job Linux publica as Releases e apaga os rascunhos com `if: always()`.
+- **Duas IAs**: `backend/copiloto_gemini.py` traduz a conversa (que continua no formato da Anthropic) para o Gemini
+  e devolve as assinaturas de pensamento intactas. A tela manda `ia: "claude" | "gemini"` a cada pergunta. Áudio com
+  o Claude: o Gemini transcreve e o Claude responde (`copiloto_audio`, custo anotado sem gastar a cota).
+- **Anexos**: além das fotos, `arquivos` com PDF e áudio (até 4 MB cada).
+- **Mais poderes** (`backend/copiloto_cadastros.py`): qualquer cadastro menos `operadores`, configurações públicas
+  da loja e contas a pagar, sempre como proposta assinada. Para o caixa, só entram quando ele manda
+  `recursos: ["cadastros"]`.
+- **Conversas guardadas** (`backend/copiloto_conversas.py`, tabela `copiloto_conversas`): por loja e por origem,
+  40 conversas, 80 mensagens, sem anexo. A tabela nasce pelo `create_all`, sem RLS; conferido em 30/12 que `anon` e
+  `authenticated` não têm privilégio nas tabelas do `willpdv_app`.
+- **Chat novo** (`backend/copiloto_web/`): seletor de IA embaixo do campo, negrito, lista e tabela sem `innerHTML`,
+  anexar foto, PDF e áudio, gravar pelo microfone (liberado no cabeçalho só em `/painel/`, `/retaguarda/` e
+  `/central`), copiar, tentar de novo, tela grande e gaveta de conversas. As três páginas montam com
+  `CopilotoWill.montar({chave, api})`.
 
-Testes: `python -m tools.verificar`, `tests.test_ci_protecao`, `tests.test_empacotamento`,
-`tests.test_apps_desktop`, `tests.test_nuitka_build`, `tests.test_modernizacao_integracao`.
+Variáveis no Render: `GEMINI_API_KEY` (o dono cola), `GEMINI_MODELO`, `COPILOTO_IA_PADRAO`, `GEMINI_PENSAMENTO`.
+Sem a chave do Gemini nada muda: o seletor nem aparece.
+
+Custo medido em 52 perguntas reais de dezembro (média de 18,6 mil tokens de entrada e 1,7 mil de saída): cerca de
+US$ 0,003 por pergunta no `claude-haiku-5-5` e US$ 0,04 no `gemini-3.8-flash` com o preço de 2027.
+
+Nenhuma chamada real às IAs foi feita: tudo testado com a API simulada. A primeira conversa de verdade é a prova,
+principalmente o Gemini com ferramentas e a gravação do microfone em celular.
+
+Testes: `tests.test_copiloto_ias`, `tests.test_copiloto_cadastros`, `tests.test_copiloto`,
+`tests.test_copiloto_composicao`, `tests.test_copiloto_caixa`, `tests.test_seguranca_http`.
+
+## Falta desta entrega
+
+- Janela nova do copiloto no caixa (`src/ui_qt/copiloto.py`): seletor de IA, texto formatado, anexos, conversas
+  guardadas e `recursos: ["cadastros"]` com a permissão do operador conferida antes do Confirmar. Sai numa versão
+  nova do caixa.
+- Fora da IA por decisão: vender, cancelar venda, desconto, sangria, turno e nota fiscal.
 
 ## Saída de dados do banco da nuvem (30/12)
 

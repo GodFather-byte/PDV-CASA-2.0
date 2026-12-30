@@ -2907,13 +2907,9 @@
     if (!window.CopilotoWill) return;
     window.CopilotoWill.montar({
       chave: estado.base,
-      info: () => apiCopiloto(""),
-      enviar: (mensagens) => apiCopiloto("/mensagem", "POST", { mensagens: mensagens }),
-      confirmar: async (proposta) => {
-        const r = await apiCopiloto("/confirmar", "POST", { proposta: proposta });
-        recado("Alteração do copiloto enviada. O caixa aplica na próxima sincronização.");
-        return r;
-      },
+      // Sem corpo é consulta (GET); com corpo é pedido (POST). A conversa, as conversas guardadas e o Confirmar usam a mesma função.
+      api: (caminho, corpo) => apiCopiloto(caminho, corpo === undefined ? undefined : "POST", corpo),
+      aoConfirmar: () => recado("Alteração do copiloto enviada. O caixa aplica na próxima sincronização."),
     });
   }
   function apiCentral(caminho, metodo, corpo) {

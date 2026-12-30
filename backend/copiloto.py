@@ -7,7 +7,12 @@
 - Fica de fora de propósito o que mexe com dinheiro e fisco no balcão: vender, cancelar, turno, sangria e NFC-e.
 - Custo: cada pergunta conta um uso na cota de IA da loja (central do fornecedor). O uso do fornecedor na central
   conta numa cota própria, "CENTRAL".
-- A chave da Anthropic fica só na nuvem (ANTHROPIC_API_KEY). O modelo é COPILOTO_MODELO (padrão: o mais barato).
+- Duas IAs, escolhidas na tela a cada pergunta: Claude (ANTHROPIC_API_KEY, modelo COPILOTO_MODELO) e Gemini
+  (GEMINI_API_KEY, modelo GEMINI_MODELO; `copiloto_gemini.py`). As chaves ficam só na nuvem. O laço da conversa é um
+  só, no formato da Anthropic; o Gemini entra por um adaptador. Áudio só o Gemini entende: com o Claude escolhido, o
+  Gemini transcreve e o Claude responde.
+- Os outros cadastros, as configurações e as contas a pagar ficam em `copiloto_cadastros.py`; o histórico das
+  conversas, em `copiloto_conversas.py`.
 """
 from __future__ import annotations
 
@@ -25,7 +30,10 @@ from fastapi import APIRouter, Body, Depends, FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
 
+from backend import copiloto_cadastros as cadastros
 from backend import copiloto_caixa as caixa
+from backend import copiloto_conversas as conversas
+from backend import copiloto_gemini as gemini
 from backend import ia
 from backend.copiloto_caixa import norm as _norm, qtd as _qtd, reais
 from backend.database import get_db
@@ -42,14 +50,27 @@ MAX_RESPOSTA = 6000                    # tokens: hora a hora com os produtos de 
 #                                        mais que isto não cabe nos 90 s da chamada (o caixa espera 120 s)
 MAX_ALTERACOES = 60
 TIPOS_PERMITIDOS = ("cadastro.salvar", "estoque.movimento", "produtos.importar", "produto.ficha", "produto.dose",
-                    "produto.combo", "produto.copiar_ficha")
+                    "produto.combo", "produto.copiar_ficha", "cadastro.excluir", "config.salvar", "conta.incluir",
+                    "conta.quitar")
 CAMPOS_PRODUTO = {"nome": str, "preco_cent": int, "custo_medio_cent": int, "preco_gelada_cent": int,
                   "estoque_minimo": float, "cbarra": str, "ativo": int, "controla_estoque": int, "ncm": str,
                   "texto_sugestao": str}          # a descrição do produto ("Acompanha gelo e copo")
+NOME_DO_CAMPO = {"nome": "nome", "preco_cent": "preço", "custo_medio_cent": "custo", "preco_gelada_cent": "preço gelada",
+                 "estoque_minimo": "estoque mínimo", "cbarra": "código de barras", "ativo": "ativo",
+                 "controla_estoque": "controla estoque"}        # como o campo aparece no cartão
 MAX_ITENS_FICHA, MAX_PERGUNTAS, MAX_OPCOES = 40, 12, 20
 MAX_IMAGENS = 3                        # fotos por mensagem (só a última mensagem do usuário leva foto)
 MAX_IMAGEM_BYTES = 1_500_000           # depois de reduzida no caixa/navegador uma foto fica bem abaixo disso
 TIPOS_IMAGEM = ("image/jpeg", "image/png", "image/webp")
+MAX_ARQUIVOS = 2                       # PDF e áudio por mensagem, além das fotos
+MAX_PDF_BYTES = 4_000_000
+MAX_AUDIO_BYTES = 4_000_000            # um pedido falado de 2 minutos em WAV de 16 kHz cabe com folga
+TIPO_PDF = "application/pdf"
+TIPOS_AUDIO = {"audio/wav": "audio/wav", "audio/x-wav": "audio/wav", "audio/wave": "audio/wav", "audio/mp3": "audio/mp3",
+               "audio/mpeg": "audio/mp3", "audio/ogg": "audio/ogg", "audio/flac": "audio/flac", "audio/aac": "audio/aac",
+               "audio/m4a": "audio/m4a", "audio/x-m4a": "audio/m4a", "audio/mp4": "audio/mp4", "audio/webm": "audio/webm",
+               "audio/aiff": "audio/aiff"}
+NOMES_DAS_IAS = {"claude": "Claude", "gemini": "Gemini"}
 TIPOS_ESTOQUE = ("entrada", "saida", "contagem", "quebra", "descarte")
 PERIODO = ("Datas AAAA-MM-DD, 'hoje' ou 'ontem'; sem datas = hoje (o dia de trabalho da loja); só 'de' = um dia. "
            "Máximo 62 dias.")
@@ -65,6 +86,42 @@ def assinar(chave_loja: str, comandos: list) -> str:
     corpo = json.dumps({"loja": chave_loja, "comandos": comandos}, ensure_ascii=False, sort_keys=True,
                        separators=(",", ":"))
     return hmac.new(_segredo(), corpo.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+# ------------------------------------------------------------------ as duas IAs
+def ias_disponiveis() -> list[dict]:
+    """As IAs com chave configurada na nuvem, na ordem em que a tela mostra."""
+    tem_gemini = gemini.configurado()
+    lista = []
+    if os.environ.get("ANTHROPIC_API_KEY"):
+        lista.append({"id": "claude", "nome": "Claude", "audio": tem_gemini, "pdf": True,
+                      "descricao": "Mais preciso em números e alterações."
+                                   + (" O áudio passa pelo Gemini." if tem_gemini else " Lê foto e PDF.")})
+    if tem_gemini:
+        lista.append({"id": "gemini", "nome": "Gemini", "audio": True, "pdf": True,
+                      "descricao": "Entende áudio direto, além de foto e PDF."})
+    return lista
+
+
+def ia_padrao() -> str:
+    ids = [i["id"] for i in ias_disponiveis()]
+    preferida = (os.environ.get("COPILOTO_IA_PADRAO") or "claude").strip().lower()
+    return preferida if preferida in ids else (ids[0] if ids else "")
+
+
+def _escolher_ia(pedida) -> str:
+    ids = [i["id"] for i in ias_disponiveis()]
+    if not ids:
+        raise HTTPException(status_code=503, detail="A IA ainda não foi configurada na nuvem.")
+    pedida = str(pedida or "").strip().lower()
+    if not pedida:
+        return ia_padrao()
+    if pedida not in NOMES_DAS_IAS:
+        raise HTTPException(status_code=422, detail="IA desconhecida. Escolha Claude ou Gemini.")
+    if pedida not in ids:
+        raise HTTPException(status_code=503, detail=f"O {NOMES_DAS_IAS[pedida]} ainda não foi configurado na nuvem. "
+                                                    "Escolha a outra IA.")
+    return pedida
 
 
 # ------------------------------------------------------------------ o que o copiloto lê da loja
@@ -177,17 +234,7 @@ def consultar_ncm(termo: str = "", produto: str = "") -> dict:
     return resposta
 
 
-def contas_a_pagar(loja: Loja) -> dict:
-    from backend.retaguarda import secao
-    dados, quando = secao(loja.db, loja.chave, "financeiro")
-    contas = [c for c in (dados or {}).get("contas") or [] if not c.get("dt_quitacao")]
-    contas.sort(key=lambda c: str(c.get("dt_vencimento") or "9999"))
-    return {"atualizado_em": quando, "em_aberto": len(contas),
-            "total": reais(sum(int(c.get("valor_cent") or 0) for c in contas)),
-            "contas": [{"descricao": c.get("descricao"), "valor": reais(c.get("valor_cent")),
-                        "vencimento": c.get("dt_vencimento")} for c in contas[:40]],
-            "devedores_caderneta": [{"nome": d.get("nome"), "deve": reais(-int(d.get("saldo_cent") or 0))}
-                                    for d in ((dados or {}).get("devedores") or [])[:40]]}
+contas_a_pagar = cadastros.contas_a_pagar
 
 
 def alteracoes_recentes(loja: Loja) -> dict:
@@ -253,15 +300,15 @@ class Propostas:
                     valor = 1 if valor else 0
                 valores[campo] = valor
                 antes = p.get(campo)
+                rotulo = NOME_DO_CAMPO.get(campo, campo.replace("_", " "))
                 if campo.endswith("_cent"):
-                    partes.append(f"{campo.replace('_cent', '').replace('_medio', '').replace('_', ' ')}: "
-                                  f"{reais(antes)} → {reais(valor)}")
+                    partes.append(f"{rotulo}: {reais(antes)} → {reais(valor)}")
                 elif campo in ("ativo", "controla_estoque"):
-                    partes.append(f"{campo.replace('_', ' ')}: {'sim' if valor else 'não'}")
+                    partes.append(f"{rotulo}: {'sim' if valor else 'não'}")
                 elif campo == "texto_sugestao":
                     partes.append(f"descrição: {antes or '—'} → {valor or '—'}")
                 else:
-                    partes.append(f"{campo.replace('_', ' ')}: {antes or '—'} → {valor}")
+                    partes.append(f"{rotulo}: {antes or '—'} → {valor}")
             if not valores:
                 continue
             comandos.append({"tipo": "cadastro.salvar",
@@ -528,7 +575,8 @@ class Propostas:
 
 
 # ------------------------------------------------------------------ ferramentas que o modelo enxerga
-def _ferramentas(central: bool) -> list[dict]:
+def _ferramentas(central: bool, completo: bool = True) -> list[dict]:
+    """`completo=False`: caixa antigo, que não confere a permissão do operador para cadastros e configurações."""
     loja = {"loja": {"type": "string", "description": "Chave da loja (veja listar_lojas)."}} if central else {}
     req = ["loja"] if central else []
 
@@ -586,7 +634,8 @@ def _ferramentas(central: bool) -> list[dict]:
                                     "Datas AAAA-MM-DD, 'hoje' ou 'ontem'.", datas),
         f("comandas_abertas", "Comandas e mesas abertas agora (bares e restaurantes): total, pago, quanto falta "
                               "pagar, há quanto tempo está aberta e os itens."),
-        f("contas_a_pagar", "Contas a pagar em aberto e quem deve na caderneta."),
+        f("contas_a_pagar", "Contas a pagar em aberto (com o id de cada uma) e quem deve na caderneta. Traz também as "
+                            "listas de plano de contas, forma de pagamento e fornecedor para lançar conta nova."),
         f("alteracoes_recentes", "Últimas alterações pedidas pela retaguarda/copiloto e se o caixa já aplicou."),
         f("consultar_ncm", "Procura o NCM (classificação fiscal, 8 números) na tabela oficial que vem no programa. "
                            "'termo': palavras da descrição oficial ou o começo do código (ex.: '2202'); 'produto': "
@@ -668,6 +717,8 @@ def _ferramentas(central: bool) -> list[dict]:
           {"origem_id": numero_produto, "destinos": {"type": "array", "items": {"type": "integer"}},
            "perguntas": {"type": "boolean"}, "itens": {"type": "boolean"}}, ["origem_id", "destinos"]),
     ]
+    if completo:
+        lista += cadastros.ferramentas(f)
     if central:
         lista.insert(0, {"name": "listar_lojas", "description": "Todas as lojas do fornecedor: chave, nome, programa, "
                                                                 "licença, versão e último contato dos caixas.",
@@ -675,7 +726,28 @@ def _ferramentas(central: bool) -> list[dict]:
     return lista
 
 
-def _sistema(nome: str, central: bool, origem: str, dia_da_loja: str = "") -> str:
+TEXTO_SIMPLES = ("Escreva em texto simples: a tela não mostra negrito, título nem tabela. Não use asterisco, cerquilha nem "
+                 "barra vertical; ponha um item por linha e uma linha em branco entre os blocos.\n")
+TEXTO_FORMATADO = ("Formate com Markdown simples, que a tela mostra: negrito (dois asteriscos) para totais e nomes "
+                   "importantes, lista com hífen e, quando comparar números em colunas (vendas por hora, produtos "
+                   "vendidos, formas de pagamento, lista de preços), tabela com barras verticais. Não use título com "
+                   "cerquilha nem HTML. Resposta curta continua simples, sem enfeite.\n")
+OUTROS_CADASTROS = (
+    "Outros cadastros (grupos, subgrupos, clientes, fornecedores, formas de pagamento, bairros de entrega, unidades, "
+    "observações, plano de contas): listar_cadastros mostra quais a loja tem, ver_cadastro consulta e diz os campos, "
+    "propor_salvar_cadastro cria ou altera e propor_excluir_cadastro apaga (prefira desativar). Para um campo de "
+    "produto que não está em propor_alterar_produtos (grupo, comissão, atacado, cardápio), use ver_cadastro e "
+    "propor_salvar_cadastro com a entidade produtos. Configurações da loja (módulos, caixa, mesas e serviço, "
+    "estoque, impressão, aparência): ver_configuracoes e propor_configuracoes; antes de propor, diga em uma frase o "
+    "que muda no dia a dia do caixa. Contas a pagar: contas_a_pagar mostra as abertas com o id e as listas de plano, "
+    "forma e fornecedor; propor_contas_a_pagar lança e propor_quitar_contas dá baixa. CPF e RG de pessoa "
+    "você não vê (só se está preenchido): para conferir, é no cadastro; para gravar, use o número que o usuário "
+    "informar. Operadores, senhas, permissões, nuvem, e-mail e integrações você não mexe: diga que é no próprio "
+    "caixa.\n")
+
+
+def _sistema(nome: str, central: bool, origem: str, dia_da_loja: str = "", formato: str = "",
+             completo: bool = True) -> str:
     hoje = datetime.now().strftime("%Y-%m-%d (%A) %H:%M")
     dia = dia_da_loja or ("Cada loja tem o seu dia de trabalho, que vira de madrugada: nas ferramentas use 'hoje' e "
                           "'ontem' e confira o período que elas devolvem.")
@@ -699,8 +771,7 @@ def _sistema(nome: str, central: bool, origem: str, dia_da_loja: str = "") -> st
         "Comandas e mesas abertas: comandas_abertas. Diga sempre o período consultado e, quando a ferramenta "
         "informar, até que horas a nuvem está em dia. Se a ferramenta avisar que encurtou uma lista, diga o que ficou "
         "de fora e como pedir. Pergunta simples continua com resposta curta.\n"
-        "Escreva em texto simples: a tela não mostra negrito, título nem tabela. Não use asterisco, cerquilha nem "
-        "barra vertical; ponha um item por linha e uma linha em branco entre os blocos.\n"
+        + (TEXTO_FORMATADO if formato == "markdown" else TEXTO_SIMPLES) +
         "Para mudar algo (preço, custo, nome, descrição, estoque, cadastro novo, composição, pergunta do caixa, dose, "
         "combo) use as ferramentas propor_*: elas NÃO gravam, "
         "só preparam. Depois de propor, diga em uma frase o que vai mudar e peça para o usuário tocar em Confirmar no "
@@ -723,9 +794,12 @@ def _sistema(nome: str, central: bool, origem: str, dia_da_loja: str = "") -> st
         "para cada tipo de produto e proponha com propor_alterar_produtos (campo ncm). Só proponha código que veio de "
         "consultar_ncm. Se ficar em dúvida entre dois códigos, diga a dúvida e pergunte em vez de chutar. Sempre "
         "avise em uma frase que o contador da loja deve conferir, porque NCM errado muda o imposto.\n"
+        + (OUTROS_CADASTROS if completo else "") +
         "Fotos: o usuário pode mandar foto de produto, prateleira, nota de compra ou lista escrita. Leia o que der "
         "(nome, marca, volume, código de barras, preço) e use para achar o produto, sugerir o NCM ou preparar um "
-        "cadastro. Se a foto estiver ilegível, peça outra. Não descreva pessoas que apareçam na foto.\n"
+        "cadastro. Se a foto estiver ilegível, peça outra. Não descreva pessoas que apareçam na foto. PDF (nota de "
+        "compra, lista de preços do fornecedor, cardápio) você lê do mesmo jeito. Áudio: o pedido pode vir falado; "
+        "atenda como se estivesse escrito e, se não der para entender, peça para repetir.\n"
         "Vendas, turno, fechamento e sangria você consulta e explica, mas não executa: você não vende, não cancela "
         "venda, não abre nem fecha turno, não faz sangria, não emite nota fiscal e não mexe em senhas e permissões; "
         "diga que isso é feito no próprio caixa. Os dados da nuvem podem estar alguns "
@@ -734,7 +808,7 @@ def _sistema(nome: str, central: bool, origem: str, dia_da_loja: str = "") -> st
 
 
 def _executar(db: Session, nome: str, entrada: dict, lojas: dict, propostas: dict, abrir_loja, central: bool,
-              origem: str = "") -> dict:
+              origem: str = "", completo: bool = True) -> dict:
     entrada = entrada if isinstance(entrada, dict) else {}
     if nome == "listar_lojas":
         return {"lojas": listar_lojas(db)} if central else {"erro": "Ferramenta desconhecida."}
@@ -774,6 +848,8 @@ def _executar(db: Session, nome: str, entrada: dict, lojas: dict, propostas: dic
             return caixa.comandas_abertas(loja)
         if nome == "contas_a_pagar":
             return contas_a_pagar(loja)
+        if nome in cadastros.NOMES:
+            return cadastros.executar(nome, entrada, loja, grupo) if completo else {"erro": "Ferramenta desconhecida."}
         if nome == "alteracoes_recentes":
             return alteracoes_recentes(loja)
         if nome == "propor_alterar_produtos":
@@ -856,6 +932,38 @@ def _imagens(mensagem: dict) -> list[dict]:
     return blocos
 
 
+def _arquivos(mensagem: dict) -> list[dict]:
+    """PDF e áudio da mensagem ([{tipo, dados em base64}]) -> blocos `document` e `audio`. Recusa o resto."""
+    import base64
+    import binascii
+    arquivos = mensagem.get("arquivos")
+    if not arquivos:
+        return []
+    if not isinstance(arquivos, list) or len(arquivos) > MAX_ARQUIVOS:
+        raise HTTPException(status_code=422, detail=f"Mande no máximo {MAX_ARQUIVOS} arquivos (PDF ou áudio) por "
+                                                    "mensagem.")
+    blocos = []
+    for arquivo in arquivos:
+        tipo = str((arquivo or {}).get("tipo") or "").split(";")[0].strip().lower() if isinstance(arquivo, dict) else ""
+        dados = "".join(str((arquivo or {}).get("dados") or "").split()) if isinstance(arquivo, dict) else ""
+        if (tipo != TIPO_PDF and tipo not in TIPOS_AUDIO) or not dados:
+            raise HTTPException(status_code=422, detail="Arquivo em formato não aceito (use PDF ou áudio).")
+        try:
+            bruto = base64.b64decode(dados, validate=True)
+        except (binascii.Error, ValueError):
+            raise HTTPException(status_code=422, detail="Arquivo corrompido. Envie de novo.") from None
+        if tipo == TIPO_PDF:
+            if not bruto.startswith(b"%PDF") or len(bruto) > MAX_PDF_BYTES:
+                raise HTTPException(status_code=422, detail="O PDF precisa ser um PDF de verdade, com até "
+                                                            f"{MAX_PDF_BYTES // 1_000_000} MB.")
+            blocos.append({"type": "document", "source": {"type": "base64", "media_type": TIPO_PDF, "data": dados}})
+        else:
+            if not bruto or len(bruto) > MAX_AUDIO_BYTES:
+                raise HTTPException(status_code=422, detail="Áudio grande demais. Grave um pedido de até 2 minutos.")
+            blocos.append({"type": "audio", "source": {"type": "base64", "media_type": TIPOS_AUDIO[tipo], "data": dados}})
+    return blocos
+
+
 def _historico(mensagens) -> list[dict]:
     if not isinstance(mensagens, list) or not mensagens:
         raise HTTPException(status_code=422, detail="Escreva uma mensagem.")
@@ -865,11 +973,14 @@ def _historico(mensagens) -> list[dict]:
         texto = str(m.get("texto") or "").strip()[:MAX_TEXTO]
         # Só a última mensagem (a pergunta de agora) leva foto: as antigas viram um aviso, para não pagar de novo.
         ultima = posicao == len(recentes) - 1
-        fotos = _imagens(m) if ultima and m["papel"] == "usuario" else []
+        fotos = (_imagens(m) + _arquivos(m)) if ultima and m["papel"] == "usuario" else []
         if not fotos and m.get("imagens") and m["papel"] == "usuario":
             texto = (texto + "\n" if texto else "") + "[o usuário mandou foto(s) nesta mensagem]"
+        if not fotos and m.get("arquivos") and m["papel"] == "usuario":
+            texto = (texto + "\n" if texto else "") + "[o usuário mandou PDF ou áudio nesta mensagem]"
         if fotos and not texto:
-            texto = "Veja a(s) foto(s)."
+            texto = ("Ouça o áudio e atenda ao pedido." if any(b["type"] == "audio" for b in fotos)
+                     else "Veja a(s) foto(s)." if all(b["type"] == "image" for b in fotos) else "Veja o arquivo.")
         if not texto:
             continue
         papel = "user" if m["papel"] == "usuario" else "assistant"
@@ -886,26 +997,53 @@ def _historico(mensagens) -> list[dict]:
     return saida
 
 
+def _ouvir(db: Session, registro, historico: list, abrir) -> str:
+    """Claude não entende áudio: o Gemini transcreve o pedido falado e o texto entra no lugar. Devolve a transcrição."""
+    ultimo = historico[-1]
+    blocos = ultimo["content"] if isinstance(ultimo["content"], list) else []
+    audios = [b for b in blocos if b.get("type") == "audio"]
+    if not audios:
+        return ""
+    if not gemini.configurado():
+        raise HTTPException(status_code=422, detail="Para mandar áudio, o Gemini precisa estar configurado na nuvem. "
+                                                    "Escreva o pedido.")
+    falado, uso = gemini.transcrever(audios, abrir)
+    ia._anotar(db, registro, "copiloto_audio", uso, bool(falado), contar=False)
+    if not falado or "inaudível" in falado.lower():
+        raise HTTPException(status_code=422, detail="Não consegui entender o áudio. Grave de novo, mais perto do "
+                                                    "microfone, ou escreva o pedido.")
+    resto = [b for b in blocos if b.get("type") != "audio"]
+    padrao = "Ouça o áudio e atenda ao pedido."
+    resto = [b for b in resto if not (b.get("type") == "text" and b.get("text") == padrao)]
+    ultimo["content"] = [*resto, {"type": "text", "text": "[Pedido falado pelo usuário, transcrito do áudio]: " + falado}]
+    return falado
+
+
 def conversar(db: Session, *, nome: str, origem: str, mensagens, abrir_loja, registro, central: bool = False,
-              abrir=urlopen) -> dict:
+              abrir=urlopen, ia_pedida: str = "", formato: str = "", completo: bool = True) -> dict:
     """Uma pergunta do usuário: o modelo consulta e propõe com as ferramentas até responder em texto."""
+    provedor = _escolher_ia(ia_pedida)
     historico = _historico(mensagens)
-    modelo = os.environ.get("COPILOTO_MODELO") or MODELO_PADRAO
-    ferramentas = _ferramentas(central)
+    falado = _ouvir(db, registro, historico, abrir) if provedor == "claude" else ""
+    if provedor == "gemini":
+        modelo, chamar = gemini.modelo(), gemini.chamar
+    else:
+        modelo, chamar = os.environ.get("COPILOTO_MODELO") or MODELO_PADRAO, _chamar
+    ferramentas = _ferramentas(central, completo)
     dia_da_loja = ""
     if not central:
         try:
             dia_da_loja = caixa.contexto_do_dia(abrir_loja(None))
         except HTTPException:
             dia_da_loja = ""
-    sistema = _sistema(nome, central, origem, dia_da_loja)
+    sistema = _sistema(nome, central, origem, dia_da_loja, formato, completo)
     lojas: dict = {}
     propostas: dict = {}
     entrada = saida = 0
     texto = ""
     for _ in range(MAX_RODADAS):
-        dados = _chamar({"model": modelo, "max_tokens": MAX_RESPOSTA, "system": sistema, "tools": ferramentas,
-                         "messages": historico}, abrir)
+        dados = chamar({"model": modelo, "max_tokens": MAX_RESPOSTA, "system": sistema, "tools": ferramentas,
+                        "messages": historico}, abrir)
         uso = dados.get("usage") or {}
         entrada += int(uso.get("input_tokens") or 0) + int(uso.get("cache_read_input_tokens") or 0) \
             + int(uso.get("cache_creation_input_tokens") or 0)
@@ -922,7 +1060,8 @@ def conversar(db: Session, *, nome: str, origem: str, mensagens, abrir_loja, reg
         historico.append({"role": "assistant", "content": blocos})
         resultados = []
         for b in chamadas:
-            r = _executar(db, str(b.get("name")), b.get("input"), lojas, propostas, abrir_loja, central, origem)
+            r = _executar(db, str(b.get("name")), b.get("input"), lojas, propostas, abrir_loja, central, origem,
+                          completo)
             resultados.append({"type": "tool_result", "tool_use_id": b.get("id"),
                                "content": json.dumps(r, ensure_ascii=False, default=str)[:30000]})
         historico.append({"role": "user", "content": resultados})
@@ -931,7 +1070,7 @@ def conversar(db: Session, *, nome: str, origem: str, mensagens, abrir_loja, reg
     ia._anotar(db, registro, "copiloto", (modelo, entrada, saida), bool(texto))
     cartoes = [{k: p[k] for k in ("id", "loja", "titulo", "linhas", "comandos", "assinatura")}
                for grupo in propostas.values() for p in grupo.itens]
-    return {"texto": texto or "Pronto.", "propostas": cartoes}
+    return {"texto": texto or "Pronto.", "propostas": cartoes, "ia": provedor, **({"ouvido": falado} if falado else {})}
 
 
 def confirmar(db: Session, chave_loja: str, proposta: dict, autor: str) -> dict:
@@ -975,13 +1114,74 @@ def _liberar_central(db: Session):
         r.cota_usos = max(r.cota_usos, 2000)
     if r.usos_mes >= r.cota_usos:
         raise HTTPException(status_code=429, detail="A cota do copiloto da central acabou neste mês.")
-    if not os.environ.get("ANTHROPIC_API_KEY"):
-        raise HTTPException(status_code=503, detail="A IA ainda não foi configurada na nuvem (ANTHROPIC_API_KEY).")
+    if not ias_disponiveis():
+        raise HTTPException(status_code=503, detail="A IA ainda não foi configurada na nuvem (ANTHROPIC_API_KEY ou "
+                                                    "GEMINI_API_KEY).")
     return r
 
 
+def _info_das_ias() -> dict:
+    """O que a tela precisa para montar o seletor de IA e os botões de anexo."""
+    return {"ias": ias_disponiveis(), "ia_padrao": ia_padrao(),
+            "anexos": {"fotos": MAX_IMAGENS, "pdf_mb": MAX_PDF_BYTES // 1_000_000,
+                       "audio_mb": MAX_AUDIO_BYTES // 1_000_000}}
+
+
+def _pergunta_guardada(corpo: dict, resposta: dict) -> dict:
+    """A última mensagem do usuário como fica no histórico: o texto e a marca dos anexos (o arquivo não é guardado)."""
+    mensagens = corpo.get("mensagens") if isinstance(corpo.get("mensagens"), list) else []
+    ultima = mensagens[-1] if mensagens and isinstance(mensagens[-1], dict) else {}
+    arquivos = [a for a in ultima.get("arquivos") or [] if isinstance(a, dict)]
+    anexos = {"fotos": len(ultima.get("imagens") or []),
+              "pdf": sum(1 for a in arquivos if str(a.get("tipo") or "").startswith(TIPO_PDF)),
+              "audio": sum(1 for a in arquivos if str(a.get("tipo") or "").startswith("audio/"))}
+    texto = str(ultima.get("texto") or "").strip()
+    if resposta.get("ouvido"):
+        texto = (texto + "\n" if texto else "") + "🎤 " + resposta["ouvido"]
+    return {"texto": texto, "anexos": {k: v for k, v in anexos.items() if v}}
+
+
+def _responder(db: Session, corpo: dict, escopo: str, origem: str, **argumentos) -> dict:
+    """Conversa e, quando a tela manda o campo `conversa` (as telas novas mandam), guarda a pergunta e a resposta."""
+    r = conversar(db, origem=origem, mensagens=corpo.get("mensagens"), ia_pedida=str(corpo.get("ia") or ""),
+                  formato="markdown" if corpo.get("formato") == "markdown" else "", **argumentos)
+    if "conversa" in corpo:
+        r["conversa"] = conversas.gravar(db, escopo, origem, corpo.get("conversa"), _pergunta_guardada(corpo, r), r)
+        db.commit()
+    return r
+
+
+def _rotas_do_historico(router: APIRouter, prefixo: str, escopo_da_sessao, origem: str, ao_apagar=None) -> None:
+    """Conversas guardadas: listar, abrir, apagar e marcar a proposta descartada. Só GET e POST (as três páginas e o
+    caixa já sabem fazer esses dois). `ao_apagar(db, escopo, título)`: a central registra na auditoria."""
+    @router.get(prefixo + "/conversas")
+    def listar_conversas(escopo: str = Depends(escopo_da_sessao), db: Session = Depends(get_db)):
+        return {"conversas": conversas.listar(db, escopo, origem)}
+
+    @router.get(prefixo + "/conversas/{conversa_id}")
+    def abrir_conversa(conversa_id: int, escopo: str = Depends(escopo_da_sessao), db: Session = Depends(get_db)):
+        conversa = conversas.abrir(db, escopo, origem, conversa_id)
+        if conversa is None:
+            raise HTTPException(status_code=404, detail="Conversa não encontrada.")
+        return conversa
+
+    @router.post(prefixo + "/conversas/apagar")
+    def apagar_conversa(corpo: dict = Body(...), escopo: str = Depends(escopo_da_sessao), db: Session = Depends(get_db)):
+        conversa = conversas.abrir(db, escopo, origem, corpo.get("id"))
+        if conversa is None or not conversas.apagar(db, escopo, origem, corpo.get("id")):
+            raise HTTPException(status_code=404, detail="Conversa não encontrada.")
+        if ao_apagar is not None:
+            ao_apagar(db, escopo, conversa["titulo"])
+        return {"ok": True}
+
+    @router.post(prefixo + "/descartar")
+    def descartar(corpo: dict = Body(...), escopo: str = Depends(escopo_da_sessao), db: Session = Depends(get_db)):
+        return {"ok": conversas.marcar_proposta(db, escopo, origem, corpo.get("conversa"),
+                                                str(corpo.get("assinatura") or ""), "Descartado.")}
+
+
 def _rotas_da_loja(router: APIRouter, prefixo: str, loja_da_sessao, autor: str, cobrar_da_loja: bool,
-                   ao_confirmar=None) -> None:
+                   ao_confirmar=None, ao_apagar=None) -> None:
     def abridor(db: Session, chave_loja: str):
         nome = _nome_loja(db, chave_loja)
         return lambda _=None: Loja(db, chave_loja, nome)
@@ -989,22 +1189,28 @@ def _rotas_da_loja(router: APIRouter, prefixo: str, loja_da_sessao, autor: str, 
     @router.get(prefixo)
     def ver(chave_loja: str = Depends(loja_da_sessao), db: Session = Depends(get_db)):
         nome = _nome_loja(db, chave_loja)
+        configurada = bool(ias_disponiveis())
         if cobrar_da_loja:
             s = ia.situacao(db, chave_loja)
             db.commit()
-            return {"nome": nome_copiloto(nome), "ativo": s["ativa"] and s["configurada"],
-                    "restantes": s["restantes"], "motivo": "" if s["ativa"] else
-                    "O copiloto não está contratado nesta loja. Fale com o fornecedor do sistema."}
-        return {"nome": nome_copiloto(nome), "ativo": bool(os.environ.get("ANTHROPIC_API_KEY")), "restantes": None,
-                "motivo": ""}
+            motivo = ("" if s["ativa"] and configurada else
+                      "O copiloto não está contratado nesta loja. Fale com o fornecedor do sistema." if not s["ativa"]
+                      else "A IA ainda não foi configurada na nuvem.")
+            return {"nome": nome_copiloto(nome), "ativo": s["ativa"] and configurada, "restantes": s["restantes"],
+                    "motivo": motivo, **_info_das_ias()}
+        return {"nome": nome_copiloto(nome), "ativo": configurada, "restantes": None, "motivo": "",
+                **_info_das_ias()}
 
     @router.post(prefixo + "/mensagem")
     def mensagem(corpo: dict = Body(...), chave_loja: str = Depends(loja_da_sessao), db: Session = Depends(get_db)):
-        registro = ia._liberar(db, chave_loja) if cobrar_da_loja else _liberar_central(db)
+        registro = ia._liberar(db, chave_loja, exigir_chave=False) if cobrar_da_loja else _liberar_central(db)
+        # O caixa novo confere a permissão do operador antes de confirmar cadastro e configuração, e avisa com
+        # `recursos`; o caixa antigo não confere, então continua só com o que já tinha.
+        recursos = corpo.get("recursos") if isinstance(corpo.get("recursos"), list) else []
         try:
-            return conversar(db, nome=nome_copiloto(_nome_loja(db, chave_loja)), origem=autor,
-                             mensagens=corpo.get("mensagens"), abrir_loja=abridor(db, chave_loja),
-                             registro=registro)
+            return _responder(db, corpo, chave_loja, autor, nome=nome_copiloto(_nome_loja(db, chave_loja)),
+                              abrir_loja=abridor(db, chave_loja), registro=registro,
+                              completo=autor != "caixa" or "cadastros" in recursos)
         except HTTPException:
             db.rollback()
             raise
@@ -1015,12 +1221,20 @@ def _rotas_da_loja(router: APIRouter, prefixo: str, loja_da_sessao, autor: str, 
         r = confirmar(db, chave_loja, corpo.get("proposta"), autor)
         if ao_confirmar is not None:
             ao_confirmar(db, chave_loja, r)
+        if corpo.get("conversa"):
+            conversas.marcar_proposta(db, chave_loja, autor, corpo.get("conversa"),
+                                      str(corpo["proposta"].get("assinatura") or ""),
+                                      "Confirmado: o caixa aplica em instantes.")
         return r
+
+    _rotas_do_historico(router, prefixo, loja_da_sessao, autor, ao_apagar)
 
 
 def instalar(app: FastAPI, autenticar) -> APIRouter:
     """Rotas do caixa (token da loja) e do dono (sessão do painel)."""
+    from backend.database import Base, engine
     from backend.painel import sessao_do_dono
+    Base.metadata.create_all(bind=engine)             # a tabela das conversas guardadas
     router = APIRouter()
 
     def loja_do_caixa(acesso=Depends(autenticar)) -> str:
@@ -1051,14 +1265,25 @@ def instalar_fornecedor(app: FastAPI, sessao, obter, auditar) -> APIRouter:
             auditar(db, "copiloto", chave_loja, f"{c['tipo']}: {c['resumo']}"[:500])
         db.commit()
 
+    def auditar_conversa_apagada(db: Session, escopo: str, titulo: str) -> None:
+        auditar(db, "copiloto", escopo, f"conversa apagada: {titulo}"[:500])
+        db.commit()
+
     _rotas_da_loja(router, "/v1/fornecedor/lojas/{chave}/copiloto", loja_escolhida, "fornecedor", False,
-                   auditar_confirmacao)
+                   auditar_confirmacao, auditar_conversa_apagada)
+
+    def central(_=Depends(sessao)) -> str:
+        return CHAVE_CENTRAL
 
     @router.get("/v1/fornecedor/copiloto")
     def ver(_=Depends(sessao)):
-        return {"nome": "Copiloto WB Sistemas", "ativo": bool(os.environ.get("ANTHROPIC_API_KEY")), "restantes": None,
-                "motivo": "" if os.environ.get("ANTHROPIC_API_KEY") else
-                "Falta a chave ANTHROPIC_API_KEY no Render."}
+        ids = [i["id"] for i in ias_disponiveis()]
+        # Só o fornecedor lê este recado: é ele quem cola as chaves na nuvem.
+        falta = {"claude": "ANTHROPIC_API_KEY", "gemini": "GEMINI_API_KEY"}
+        recado = " ".join(f"{NOMES_DAS_IAS[i]} desligado: falta {falta[i]} no Render." for i in falta if i not in ids)
+        return {"nome": "Copiloto WB Sistemas", "ativo": bool(ids), "restantes": None,
+                "motivo": "" if ids else "Falta a chave ANTHROPIC_API_KEY ou GEMINI_API_KEY no Render.",
+                "recado": recado if ids else "", **_info_das_ias()}
 
     @router.post("/v1/fornecedor/copiloto/mensagem")
     def mensagem(corpo: dict = Body(...), _=Depends(sessao), db: Session = Depends(get_db)):
@@ -1071,8 +1296,8 @@ def instalar_fornecedor(app: FastAPI, sessao, obter, auditar) -> APIRouter:
             return Loja(db, loja.chave_loja, loja.nome)
 
         try:
-            return conversar(db, nome="Copiloto WB Sistemas", origem="fornecedor", mensagens=corpo.get("mensagens"),
-                             abrir_loja=abrir_loja, registro=registro, central=True)
+            return _responder(db, corpo, CHAVE_CENTRAL, "fornecedor", nome="Copiloto WB Sistemas",
+                              abrir_loja=abrir_loja, registro=registro, central=True)
         except HTTPException:
             db.rollback()
             raise
@@ -1083,7 +1308,12 @@ def instalar_fornecedor(app: FastAPI, sessao, obter, auditar) -> APIRouter:
         chave = obter(db, str(proposta.get("loja") or "")).chave_loja
         r = confirmar(db, chave, proposta, "fornecedor")
         auditar_confirmacao(db, chave, r)
+        if corpo.get("conversa"):
+            conversas.marcar_proposta(db, CHAVE_CENTRAL, "fornecedor", corpo.get("conversa"),
+                                      str(proposta.get("assinatura") or ""), "Confirmado: o caixa aplica em instantes.")
         return r
+
+    _rotas_do_historico(router, "/v1/fornecedor/copiloto", central, "fornecedor", auditar_conversa_apagada)
 
     app.include_router(router)
     return router

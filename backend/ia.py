@@ -32,7 +32,12 @@ TIPO_PDF = "application/pdf"
 LIMITE_CARDAPIO = 8 * 1024 * 1024
 TOKENS_CARDAPIO = 16000
 # Preço por token em nanodólares (US$ por milhão de tokens x 1000), entrada e saída.
-PRECOS = {"claude-haiku-5-5": (100, 500), "claude-sonnet-5-5": (2000, 10000), "claude-opus-5-5": (4000, 20000)}
+PRECOS = {"claude-haiku-5-5": (100, 500), "claude-sonnet-5-5": (2000, 10000), "claude-opus-5-5": (4000, 20000),
+          "claude-sonnet-5-6": (2000, 10000), "claude-opus-5-6": (4000, 20000)}
+# Gemini (segunda IA do copiloto), tabela paga do Google. O Flash está no preço cheio que vale a partir de 2027.
+PRECOS.update({"gemini-3.8-flash": (1500, 7500), "gemini-3.6-flash": (1500, 7500), "gemini-3.5-flash-lite": (300, 2500),
+               "gemini-3.1-flash-lite": (250, 1500), "gemini-3.1-pro-preview": (2000, 12000),
+               "gemini-4-argon": (4000, 20000)})
 
 
 class IaLoja(Base):
@@ -84,7 +89,8 @@ def situacao(db: Session, chave_loja: str) -> dict:
             "configurada": bool(os.environ.get("ANTHROPIC_API_KEY"))}
 
 
-def _liberar(db: Session, chave_loja: str) -> IaLoja:
+def _liberar(db: Session, chave_loja: str, exigir_chave: bool = True) -> IaLoja:
+    """`exigir_chave=False`: o copiloto confere ele mesmo qual das duas IAs está configurada."""
     r = _registro(db, chave_loja)
     if not r.ativa:
         raise HTTPException(status_code=403, detail="A IA não está contratada nesta loja. Fale com o fornecedor "
@@ -92,13 +98,14 @@ def _liberar(db: Session, chave_loja: str) -> IaLoja:
     if r.usos_mes >= r.cota_usos:
         raise HTTPException(status_code=429, detail="A cota de IA deste mês acabou. Fale com o fornecedor para "
                                                     "aumentar.")
-    if not os.environ.get("ANTHROPIC_API_KEY"):
+    if exigir_chave and not os.environ.get("ANTHROPIC_API_KEY"):
         raise HTTPException(status_code=503, detail="A IA ainda não foi configurada na nuvem.")
     return r
 
 
 def custo_nano(modelo: str, entrada: int, saida: int) -> int:
-    preco_in, preco_out = PRECOS.get(modelo, PRECOS["claude-sonnet-5-5"])
+    padrao = "gemini-3.8-flash" if str(modelo).startswith("gemini") else "claude-sonnet-5-5"
+    preco_in, preco_out = PRECOS.get(modelo, PRECOS[padrao])
     return int(entrada) * preco_in + int(saida) * preco_out
 
 
@@ -130,10 +137,11 @@ def chamar_claude(conteudo: list, ferramenta: dict, sistema: str, max_tokens: in
     return {}, (modelo, entrada, saida)
 
 
-def _anotar(db: Session, registro: IaLoja, acao: str, uso: tuple, ok: bool) -> None:
+def _anotar(db: Session, registro: IaLoja, acao: str, uso: tuple, ok: bool, contar: bool = True) -> None:
+    """`contar=False`: chamada de apoio da mesma pergunta (a transcrição do áudio). Guarda o custo sem gastar a cota."""
     modelo, entrada, saida = uso
     custo = custo_nano(modelo, entrada, saida)
-    registro.usos_mes += 1
+    registro.usos_mes += 1 if contar else 0
     registro.custo_mes_nano += custo
     registro.atualizado_em = _agora()
     db.add(IaUso(chave_loja=registro.chave_loja, quando=_agora(), acao=acao, modelo=modelo,

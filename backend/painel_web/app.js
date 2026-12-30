@@ -393,9 +393,8 @@
     if (!window.CopilotoWill) return;
     window.CopilotoWill.montar({
       chave: "dono:" + ((estado.loja && estado.loja.chave) || ""),
-      info: () => chamarApi("/copiloto"),
-      enviar: (mensagens) => chamarApi("/copiloto/mensagem", { metodo: "POST", corpo: { mensagens: mensagens } }),
-      confirmar: (proposta) => chamarApi("/copiloto/confirmar", { metodo: "POST", corpo: { proposta: proposta } }),
+      // Sem corpo é consulta (GET); com corpo é pedido (POST): conversa, conversas guardadas e Confirmar.
+      api: (caminho, corpo) => chamarApi("/copiloto" + caminho, corpo === undefined ? {} : { metodo: "POST", corpo: corpo }),
     });
   }
 
