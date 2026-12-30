@@ -385,11 +385,15 @@ jobs:
 
             # 1) Release fixa de instalação manual (ultima-versao*).
             alvo=(); [ "$DESTINO" = "$CODIGO_REPO" ] && alvo=(--target "$GITHUB_SHA")
-            gh release delete "$TAG_ULTIMA" --repo "$DESTINO" --cleanup-tag --yes || true
-            gh release create "$TAG_ULTIMA" --repo "$DESTINO" "${alvo[@]}" --prerelease \
-              --title "$NOME - última versão ($VERSAO, commit $CURTO)" \
-              --notes "Instalador e versão portátil de $NOME gerados a partir da main (versão $VERSAO, commit $CURTO), homologados nos autotestes e na atualização silenciosa." \
-              "$PASTA/$EXE-Instalador.exe" "$ZIP"
+            # Edita no lugar (sem apagar e recriar): o link do site não fica sem arquivo se a publicação parar no meio.
+            TITULO="$NOME - última versão ($VERSAO, commit $CURTO)"
+            NOTAS="Instalador e versão portátil de $NOME gerados a partir da main (versão $VERSAO, commit $CURTO), homologados nos autotestes e na atualização silenciosa."
+            if gh release view "$TAG_ULTIMA" --repo "$DESTINO" >/dev/null 2>&1; then
+              gh release edit "$TAG_ULTIMA" --repo "$DESTINO" --title "$TITULO" --notes "$NOTAS" --latest=false
+            else
+              gh release create "$TAG_ULTIMA" --repo "$DESTINO" "${alvo[@]}" --prerelease --title "$TITULO" --notes "$NOTAS"
+            fi
+            gh release upload "$TAG_ULTIMA" --repo "$DESTINO" "$PASTA/$EXE-Instalador.exe" "$ZIP" --clobber
 
             # 2) Release permanente + manifesto assinado registrado na nuvem.
             TAG_PERM="atualizacao-$EDICAO-$GITHUB_SHA"
