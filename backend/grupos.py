@@ -276,11 +276,8 @@ def consolidado(db: Session, grupo: Grupo, inicio, fim) -> dict:
     retratos = []
     por_loja = []
     if chaves:
-        linhas = (db.query(painel.PainelVenda.chave_loja, painel.PainelVenda.status,
-                           painel.PainelVenda.total_cent, painel.PainelVenda.dados)
-                  .filter(painel.PainelVenda.chave_loja.in_(chaves),
-                          painel.PainelVenda.dia >= inicio.isoformat(),
-                          painel.PainelVenda.dia <= fim.isoformat()))
+        linhas = [(chave, v.status, v.total_cent, v.dados) for chave in chaves
+                  for v in painel.leitura.vendas(db, chave, inicio.isoformat(), fim.isoformat())]
         por_chave: dict[str, list] = {chave: [] for chave in chaves}
         for chave, status, total, dados in linhas:
             import json

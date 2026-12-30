@@ -390,10 +390,11 @@ def situacao_das_lojas(db: Session) -> list[dict]:
     """Cada caixa: versão em uso, versão baixada, troca rápida preparada e por que ainda não trocou."""
     import json
     from backend.main import Loja
+    from backend.leitura_economica import retratos
     from backend.painel import PainelCaixa
     nomes = {l.chave_loja: (l.nome, bool(l.ativa)) for l in db.query(Loja)}
     saida = []
-    for c in db.query(PainelCaixa).order_by(PainelCaixa.chave_loja, PainelCaixa.terminal):
+    for c in retratos(db, ordem=(PainelCaixa.chave_loja, PainelCaixa.terminal)):
         nome, ativa = nomes.get(c.chave_loja, (c.chave_loja, False))
         if not ativa:
             continue

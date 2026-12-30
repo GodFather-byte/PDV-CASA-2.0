@@ -87,6 +87,7 @@ def caixas_caidos(db, agora: datetime, sondando: set[str] | None = None) -> list
     """Caixas de lojas ativas cujo último retrato tinha turno aberto, que estão calados há mais de uma hora e cuja
     loja também parou de sondar a nuvem. `sondando` são as lojas com sondagem recente (padrão: a memória)."""
     from backend.main import Loja
+    from backend.leitura_economica import retratos
     from backend.painel import PainelCaixa
     if sondando is None:
         sondando = lojas_sondando()
@@ -95,7 +96,7 @@ def caixas_caidos(db, agora: datetime, sondando: set[str] | None = None) -> list
     nomes = {l.chave_loja: l.nome for l in db.query(Loja).filter_by(ativa=True)}
     limite, velho = _fmt(agora - timedelta(minutes=MINUTOS_CAIDO)), _fmt(agora - timedelta(hours=HORAS_CAIDO_MAX))
     saida = []
-    for c in db.query(PainelCaixa).filter(PainelCaixa.recebido_em <= limite, PainelCaixa.recebido_em >= velho):
+    for c in retratos(db, PainelCaixa.recebido_em <= limite, PainelCaixa.recebido_em >= velho):
         if c.chave_loja not in nomes or c.chave_loja in sondando:
             continue                                    # loja inativa, ou caixa ligado e só ocioso (ainda sonda)
         try:

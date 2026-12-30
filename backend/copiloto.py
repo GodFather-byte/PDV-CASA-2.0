@@ -876,9 +876,9 @@ def _executar(db: Session, nome: str, entrada: dict, lojas: dict, propostas: dic
 
 def listar_lojas(db: Session) -> list[dict]:
     from backend.main import Loja as LojaNuvem
-    from backend.painel import PainelCaixa
+    from backend.leitura_economica import retratos
     caixas: dict[str, list] = {}
-    for c in db.query(PainelCaixa).all():
+    for c in retratos(db):
         try:
             versao = (json.loads(c.dados) or {}).get("versao_programa") or ""
         except (TypeError, ValueError, AttributeError):
