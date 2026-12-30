@@ -14,6 +14,17 @@
   const conversa = [];
   let ocupado = false;
 
+  // A IA marca destaque com **; vira negrito, sempre como texto (nunca HTML da resposta).
+  function escrever(no, texto) {
+    no.textContent = "";
+    texto.split(/\*\*(\S(?:[^*]*\S)?)\*\*/).forEach((parte, i) => {
+      if (i % 2 === 0) { no.append(parte); return; }
+      const forte = document.createElement("strong");
+      forte.textContent = parte;
+      no.append(forte);
+    });
+  }
+
   function balao(texto, meu) {
     const no = document.createElement("div");
     no.className = "atendente-msg " + (meu ? "meu" : "dele");
@@ -50,7 +61,7 @@
       resposta = "";
     }
     resposta = resposta || "Não consegui responder agora. Chame no WhatsApp que a gente resolve.";
-    espera.textContent = resposta;
+    escrever(espera, resposta);
     conversa.push({ papel: "atendente", texto: resposta });
     ocupado = false;
     enviar.disabled = false;
