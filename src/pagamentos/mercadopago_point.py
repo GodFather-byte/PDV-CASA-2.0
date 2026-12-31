@@ -21,8 +21,9 @@ from decimal import Decimal, InvalidOperation
 BASE = "https://api.mercadopago.com"
 
 # status da order -> situação da cobrança no PDV
-SITUACOES = {"created": "enviada", "at_terminal": "na_maquininha", "processing": "na_maquininha", "processed": "aprovado", "action_required": "conferir",
-             "failed": "recusado", "canceled": "cancelado", "cancelled": "cancelado", "expired": "vencida", "refunded": "devolvido"}
+SITUACOES = {"created": "enviada", "at_terminal": "na_maquininha", "processing": "na_maquininha", "processed": "aprovado",
+             "action_required": "conferir", "failed": "recusado", "canceled": "cancelado", "cancelled": "cancelado",
+             "expired": "vencida", "refunded": "devolvido"}
 
 MOTIVOS = {
     "bad_filled_card_data": "Dados do cartão não conferem.",
@@ -37,6 +38,7 @@ MOTIVOS = {
     "invalid_installments": "O cartão não aceita esse número de parcelas.",
     "canceled_on_terminal": "Cancelado na maquininha.",
     "canceled_by_api": "Cancelado no caixa.",
+    "in_review": "O Mercado Pago não disse o motivo. Olhe na maquininha antes de cobrar de novo.",
 }
 
 OCUPADA = ("already_queued_order_on_terminal", "already_queued_order_for_terminal")       # a documentação usa os dois nomes
@@ -47,7 +49,9 @@ ERROS = {
     "terminal_not_allowed_action": "Este modelo de maquininha não aceita ficar ligado ao caixa.",
     "cannot_cancel_order": "A cobrança já está na maquininha e só ela cancela.",
 }
-
+SEM_CONEXAO = "sem_conexao"        # a cobrança nem saiu do computador: não existe, e dá para mandar outra
+NAO_ACHOU = "nao_achou"            # a busca respondeu e não trouxe a cobrança (a documentação só garante a busca nas de internet)
+NEM_SAIU = -1                      # no lugar do código HTTP: a conexão nem abriu
 
 _ORDEM = re.compile(r"\bORD[A-Z0-9]{8,}\b")
 
@@ -105,6 +109,14 @@ def _centavos(reais) -> int | None:
         return None
 
 
+def _nem_saiu(erro: Exception) -> bool:
+    """A conexão nem abriu (sem internet, endereço não achado): o pedido não saiu do computador. Na dúvida, False: queda depois de
+    conectar pode ter entregado a cobrança."""
+    motivo = getattr(erro.args[0], "reason", None) if erro.args else None
+    return bool({type(erro).__name__, type(motivo).__name__}
+                & {"ConnectTimeout", "ConnectTimeoutError", "NewConnectionError", "NameResolutionError"})
+
+
 def referencia_valida(referencia: str) -> str:
     """Letras, números, hífen e sublinhado, até 64: o que o Mercado Pago aceita."""
     return re.sub(r"[^A-Za-z0-9_-]", "-", referencia)[:64]
@@ -113,7 +125,7 @@ def referencia_valida(referencia: str) -> str:
 class MercadoPagoPoint:
     def __init__(self, token: str, http=None):
         if not (token or "").strip():
-            raise ValueError("Falta o Access Token do Mercado Pago (Configurações > Pix e maquininha).")
+            raise ValueError("Falta o Access Token do Mercado Pago (Configurações > Pix no caixa).")
         self.cabecalho = {"Authorization": f"Bearer {token.strip()}", "Content-Type": "application/json"}
         if http is None:
             import requests as http
@@ -121,13 +133,13 @@ class MercadoPagoPoint:
 
     # ------------------------------------------------------------ rede
     def _chamar(self, metodo: str, caminho: str, chave: str = "", cabecalho: dict | None = None, **kw) -> tuple[int, dict, str]:
-        """(código HTTP, corpo, erro de rede). Código 0 = não chegou lá."""
+        """(código HTTP, corpo, erro de rede). Código 0 = caiu no caminho e não dá para saber se chegou; NEM_SAIU = não chegou."""
         extras = {"X-Idempotency-Key": chave} if chave else {}
         try:
             r = getattr(self.http, metodo)(BASE + caminho, headers={**self.cabecalho, **extras, **(cabecalho or {})},
                                            timeout=(8, 20), **kw)
         except (OSError, ValueError) as erro:
-            return 0, {}, f"Sem conexão com o Mercado Pago ({type(erro).__name__})."
+            return NEM_SAIU if _nem_saiu(erro) else 0, {}, f"Sem conexão com o Mercado Pago ({type(erro).__name__})."
         try:
             dados = r.json()
         except (ValueError, AttributeError):
@@ -141,7 +153,7 @@ class MercadoPagoPoint:
         primeiro = lista[0] if isinstance(lista, list) and lista and isinstance(lista[0], dict) else {}
         nome = str(primeiro.get("code") or dados.get("code") or dados.get("error") or "")
         if codigo == 401:
-            return nome or "unauthorized", "O Mercado Pago recusou o Access Token. Confira em Configurações > Pix e maquininha."
+            return nome or "unauthorized", "O Mercado Pago recusou o Access Token. Confira em Configurações > Pix no caixa."
         if nome in ERROS:
             return nome, ERROS[nome]
         detalhe = str(primeiro.get("message") or dados.get("message") or nome or f"HTTP {codigo}")
@@ -155,11 +167,13 @@ class MercadoPagoPoint:
         if codigo >= 400:
             nome, mensagem = self._erro(codigo, dados)
             return Resposta("erro", mensagem, nome, dados=dados)
+        if not dados.get("status"):
+            return Resposta(None, "O Mercado Pago respondeu sem dizer a situação da cobrança.", dados=dados)
         pagamentos = (dados.get("transactions") or {}).get("payments") or []
         pagamento = pagamentos[0] if pagamentos and isinstance(pagamentos[0], dict) else {}
         meio = pagamento.get("payment_method") or {}
         detalhe = str(pagamento.get("status_detail") or dados.get("status_detail") or "")
-        situacao = SITUACOES.get(str(dados.get("status") or ""), "enviada")
+        situacao = SITUACOES.get(str(dados["status"]), "enviada")
         parcelas = str(meio.get("installments") or "")
         return Resposta(
             situacao, MOTIVOS.get(detalhe, ""), detalhe, str(dados.get("id") or ""), str(dados.get("external_reference") or ""),
@@ -182,9 +196,15 @@ class MercadoPagoPoint:
             "config": config,
             "description": (descricao or "Venda")[:80],
         }
-        r = self._ordem(*self._chamar("post", "/v1/orders", referencia, json=corpo))
+        codigo, dados, erro = self._chamar("post", "/v1/orders", referencia, json=corpo)
+        if codigo == NEM_SAIU:
+            return Resposta("erro", "Sem internet no caixa: a cobrança não saiu daqui.", SEM_CONEXAO)
+        r = self._ordem(codigo, dados, erro)
         if r.codigo == "idempotency_key_already_used":       # a tentativa anterior chegou lá e a resposta dela se perdeu
-            return self.procurar(referencia)
+            achada = self.procurar(referencia)
+            if achada.codigo != NAO_ACHOU:
+                return achada
+            return Resposta("conferir", "A cobrança já tinha chegado ao Mercado Pago. Olhe na maquininha: ela foi aprovada?", r.codigo)
         if r.codigo in OCUPADA:
             achada = _ORDEM.search(json.dumps(r.dados))
             if achada:
@@ -196,14 +216,15 @@ class MercadoPagoPoint:
     def procurar(self, referencia: str) -> Resposta:
         """A cobrança pela referência do caixa, quando a resposta da criação se perdeu. Não achar é "não sei", nunca "não existe"."""
         agora, formato = datetime.now(timezone.utc), "%Y-%m-%dT%H:%M:%SZ"
-        codigo, dados, erro = self._chamar("get", "/v1/orders", params={
-            "external_reference": referencia_valida(referencia), "begin_date": (agora - timedelta(days=2)).strftime(formato),
-            "end_date": agora.strftime(formato)})
-        lista = dados.get("data") if codigo and codigo < 400 else None
+        codigo, dados, erro = self._chamar("get", "/v1/orders", params={      # com folga: relógio de computador de loja erra
+            "external_reference": referencia_valida(referencia), "begin_date": (agora - timedelta(days=5)).strftime(formato),
+            "end_date": (agora + timedelta(days=1)).strftime(formato)})
+        lista = dados.get("data") if 0 < codigo < 400 else None
         for ordem in lista if isinstance(lista, list) else []:
             if isinstance(ordem, dict) and ordem.get("external_reference") == referencia_valida(referencia) and ordem.get("id"):
                 return self.consultar(str(ordem["id"]))
-        return Resposta(None, erro or "O Mercado Pago não disse se a cobrança chegou à maquininha.")
+        return Resposta(None, erro or "O Mercado Pago não disse se a cobrança chegou à maquininha.",
+                        NAO_ACHOU if isinstance(lista, list) else "")
 
     def consultar(self, order_id: str) -> Resposta:
         return self._ordem(*self._chamar("get", f"/v1/orders/{order_id}"))

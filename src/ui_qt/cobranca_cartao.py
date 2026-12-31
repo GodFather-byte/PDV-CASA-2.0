@@ -15,10 +15,12 @@ from concurrent.futures import ThreadPoolExecutor
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import (QAbstractItemView, QDialog, QHBoxLayout, QHeaderView, QListWidget, QListWidgetItem, QProgressBar,
-                               QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout)
+                               QPushButton, QTableWidgetItem, QVBoxLayout)
 
 from src.core import formatacao as fmt
 from src.core.erros import ErroNegocio
+from src.database import rede
+from src.ui_qt.grade import Grade
 from src.ui_qt.tema import texto
 
 log = logging.getLogger("pdv.maquininha")
@@ -377,33 +379,36 @@ class VigiaMaquininha(QObject):
         self._relogio.stop()
         self._rede.parar()
 
-    def esperando(self) -> list[dict]:
-        try:
-            point = self._point_de()
-            if not point.ligada():
-                return []
-            point.esquecer_sem_resposta()
-            return point.no_caminho()
-        except Exception:  # noqa: BLE001 - a vigia nunca atrapalha a venda
-            log.exception("Não consegui ver as cobranças da maquininha.")
-            return []
-
     def olhar(self) -> None:
         if self.pausada:
             return
-        cobrancas = self.esperando()
+        try:
+            with rede.consulta_de_tela():
+                point = self._point_de()
+                cobrancas = point.no_caminho() if point.ligada() else []
+                if cobrancas:
+                    point.provedor()                           # lê o token na linha da tela: a rede não toca no banco
+        except Exception:  # noqa: BLE001 - a vigia nunca atrapalha a venda; olha de novo na próxima volta
+            log.warning("Não consegui ver as cobranças da maquininha.", exc_info=True)
+            self._relogio.start(int(VIGIA_LARGADA_S * 1000))
+            return
         if not cobrancas:
             self._relogio.stop()
             return
         alguem_espera = any(c["order_id"] and not c["desistiu"] for c in cobrancas)
         self._relogio.start(int((VIGIA_S if alguem_espera else VIGIA_LARGADA_S) * 1000))
-        point = self._point_de()
-        try:
-            point.provedor()                                   # lê o token na linha da tela: a rede não toca no banco
-        except ErroNegocio:
-            self._relogio.stop()
-            return
-        self._rede.rodar(lambda: [(c, point.acompanhar(c)) for c in cobrancas], self._chegou)
+        self._rede.rodar(lambda: self._perguntar(point, cobrancas), self._chegou)
+
+    @staticmethod
+    def _perguntar(point, cobrancas: list[dict]) -> list[tuple]:
+        """Só rede. Uma cobrança com defeito não esconde as outras."""
+        respostas = []
+        for c in cobrancas:
+            try:
+                respostas.append((c, point.acompanhar(c)))
+            except Exception:  # noqa: BLE001
+                log.exception("Não consegui perguntar pela cobrança %s.", c["id"])
+        return respostas
 
     def _chegou(self, respostas, erro) -> None:
         if erro is not None:
@@ -449,7 +454,7 @@ class JanelaCobrancas(QDialog):
         geral.addWidget(self.resumo)
         self.aviso = texto("", "aviso")
         geral.addWidget(self.aviso)
-        self.tabela = QTableWidget(0, 6)
+        self.tabela = Grade(0, 6)
         self.tabela.setHorizontalHeaderLabels(["Hora", "Conta", "Valor", "Cartão", "Situação", "Observação"])
         self.tabela.verticalHeader().hide()
         self.tabela.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -529,14 +534,18 @@ class JanelaCobrancas(QDialog):
         except ErroNegocio as erro:
             self._recado(str(erro))
             return
+        self._recado("Falando com o Mercado Pago…")
 
         def depois(resposta, erro):
-            if erro is not None or resposta is None or resposta.situacao is None:
-                self._recado(resposta.mensagem if resposta is not None else "Sem conexão com o Mercado Pago. Tente de novo.")
+            if erro is not None or resposta is None:
+                self._recado("Sem conexão com o Mercado Pago. Tente de novo.")
             else:
                 situacao = self.point.aplicar(cobranca["id"], resposta)
                 self.recarregar()
-                if resposta.situacao == "erro":
+                if resposta.situacao is None:
+                    if situacao == cobranca["situacao"]:
+                        self._recado(resposta.mensagem)
+                elif resposta.situacao == "erro":
                     self._recado(CANCELE_NELA if resposta.codigo == "cannot_cancel_order" else resposta.mensagem)
                 elif recado:
                     self._recado(recado if situacao == "devolvido" else "O Mercado Pago recebeu o pedido e ainda não confirmou. "

@@ -19,7 +19,7 @@ from src.core import formatacao as fmt
 from src.core.erros import ErroNegocio
 from src.core.posicao import nome as nome_posicao
 from src.fiscal import nfce
-from src.pagamentos.mercadopago_point import ErroPoint, MercadoPagoPoint, Resposta, Terminal, referencia_valida
+from src.pagamentos.mercadopago_point import NAO_ACHOU, ErroPoint, MercadoPagoPoint, Resposta, Terminal, referencia_valida
 
 # forma fiscal (tPag da NFC-e) -> o que a maquininha aceita nesta cobrança. Assim o débito não passa como crédito.
 TIPOS = {"03": "credit_card", "04": "debit_card", "10": "voucher_card", "11": "voucher_card", "17": "qr"}
@@ -90,11 +90,12 @@ class PointController:
             raise ErroNegocio("A venda não está aberta.")
         if valor_cent <= 0:
             raise ErroNegocio("Informe um valor maior que zero.")
-        falta = self._falta(venda_id, tipo_pagamento_id)
+        falta = self.falta(venda_id, tipo_pagamento_id)
         if valor_cent > falta:
             raise ErroNegocio(f"Cartão não dá troco: o valor não pode passar do que falta ({fmt.fmt_brl(falta)}).")
         self.provedor()                                      # sem Access Token: avisa antes de gravar
-        presa = next((c for c in self.no_caminho() if not c["desistiu"] and c["criada_em"] >= self._validade()), None)
+        presa = next((c for c in self.no_caminho() if not c["desistiu"] and c["terminal_id"] == self.terminal and not self._venceu(c)),
+                     None)
         if presa is not None:
             raise ErroNegocio(f"A maquininha está com outra cobrança: {fmt.fmt_brl(presa['valor_cent'])}, {self.onde(presa)}. "
                               "Espere ela terminar ou cancele em Operações > Maquininha.")
@@ -106,15 +107,16 @@ class PointController:
             "imprimir": int(self.banco.cfg_bool("point_imprimir", False)),
             "operador_id": self.operador_id, "criada_em": fmt.agora()}))
 
-    def _falta(self, venda_id: int, tipo_pagamento_id: int) -> int:
-        """O que falta pagar, já com a taxa que esta forma acrescenta à conta."""
+    def falta(self, venda_id: int, tipo_pagamento_id: int | None = None) -> int:
+        """O que falta pagar na conta; com a forma, já com a taxa que ela acrescenta."""
         caixa = CaixaController(self.banco, self.operador_id)
         pago = sum(p["valor_cent"] for p in caixa.pagamentos(venda_id))
-        return max(caixa.obter(venda_id)["total_cent"] - pago + caixa.acrescimo_da_forma(venda_id, tipo_pagamento_id), 0)
+        taxa = caixa.acrescimo_da_forma(venda_id, tipo_pagamento_id) if tipo_pagamento_id else 0
+        return max(caixa.obter(venda_id)["total_cent"] - pago + taxa, 0)
 
     def marcar_envio(self, cobranca_id: int) -> dict:
         """Chame antes de cada `enviar`: se o caixa cair no meio, fica gravado que o pedido pode ter saído."""
-        self.banco.executar("UPDATE point_cobrancas SET envios = envios + 1 WHERE id = ?", (cobranca_id,))
+        self.banco.executar("UPDATE point_cobrancas SET envios = envios + 1, enviada_em = ? WHERE id = ?", (fmt.agora(), cobranca_id))
         return self.obter(cobranca_id)
 
     def enviar(self, cobranca: dict) -> Resposta:
@@ -153,6 +155,8 @@ class PointController:
             campos["mensagem"] = r.mensagem[:300]
         elif nova == "aprovado" and (r.valor_cent, r.referencia) != (atual["valor_cent"], referencia_valida(atual["referencia"])):
             nova, mensagem = "conferir", "O Mercado Pago aprovou outro valor ou outra venda. Confira o comprovante."
+        elif r.codigo == NAO_ACHOU and atual["situacao"] == "enviando" and self._venceu(atual):
+            nova, mensagem = "conferir", "O Mercado Pago não respondeu ao mandar. Veja na maquininha ou no aplicativo deles se aprovou."
         final = atual["situacao"] in FINAIS
         if (nova is None or nova == atual["situacao"] or atual["situacao"] == "devolvido"
                 or final and nova not in ("aprovado", "devolvido") or atual["situacao"] == "conferir" and nova in NO_CAMINHO):
@@ -174,15 +178,11 @@ class PointController:
         if self.obter(cobranca_id)["situacao"] in NO_CAMINHO:
             self._gravar(cobranca_id, desistiu=1)
 
-    def esquecer_sem_resposta(self) -> None:
-        """A que nunca teve resposta do envio e já passou da validade não aprova mais."""
-        self.banco.executar("UPDATE point_cobrancas SET situacao = 'vencida', mensagem = 'Sem resposta do Mercado Pago ao mandar.' "
-                            "WHERE situacao = 'enviando' AND order_id IS NULL AND criada_em < ?", (self._validade(),))
-
     @staticmethod
-    def _validade() -> str:
-        """Cobrança mandada antes disto já venceu na maquininha."""
-        return (fmt.agora_dt() - timedelta(minutes=VALIDADE_MIN + 5)).strftime("%Y-%m-%d %H:%M:%S")
+    def _venceu(cobranca: dict) -> bool:
+        """Já passou do prazo na maquininha: ninguém mais consegue pagar esta cobrança nela."""
+        prazo = fmt.agora_dt() - timedelta(minutes=VALIDADE_MIN + 5)
+        return (cobranca["enviada_em"] or cobranca["criada_em"]) < prazo.strftime("%Y-%m-%d %H:%M:%S")
 
     def conferir_no_olho(self, cobranca_id: int, aprovou: bool) -> str:
         """A maquininha não disse o resultado e o operador olhou nela."""
@@ -207,21 +207,20 @@ class PointController:
 
     def lancar(self, cobranca_id: int) -> int:
         """Põe na venda o cartão que aprovou depois (a maquininha foi até o cliente). Devolve o pagamento."""
-        c = self.obter(cobranca_id)
-        if c["situacao"] != "aprovado":
-            raise ErroNegocio("Só cartão aprovado entra na venda.")
-        if c["pagamento_id"]:
-            return int(c["pagamento_id"])
-        venda = self.banco.um("SELECT status FROM vendas WHERE id = ?", (c["venda_id"],))
-        if venda is None or venda["status"] not in ABERTAS:
-            raise ErroNegocio(f"O cartão de {fmt.fmt_brl(c['valor_cent'])} aprovou, mas a conta ({self.onde(c)}) já foi encerrada. "
-                              "Devolva em Operações > Maquininha ou confira com o supervisor.")
-        if c["valor_cent"] > self._falta(c["venda_id"], c["tipo_pagamento_id"]):
-            raise ErroNegocio(f"O cartão de {fmt.fmt_brl(c['valor_cent'])} aprovou, mas passa do que falta em {self.onde(c)}: a "
-                              "conta já recebeu de outro jeito. Tire o pagamento repetido ou devolva em Operações > Maquininha.")
-        caixa = CaixaController(self.banco, self.operador_id)
-        with self.banco.transacao():
-            pid = caixa.adicionar_pagamento(c["venda_id"], c["tipo_pagamento_id"], c["valor_cent"])
+        with self.banco.transacao():                         # tudo ou nada, e chamar duas vezes não lança duas vezes
+            c = self.obter(cobranca_id)
+            if c["situacao"] != "aprovado":
+                raise ErroNegocio("Só cartão aprovado entra na venda.")
+            if c["pagamento_id"]:
+                return int(c["pagamento_id"])
+            valor, venda = fmt.fmt_brl(c["valor_cent"]), self.banco.um("SELECT status FROM vendas WHERE id = ?", (c["venda_id"],))
+            if venda is None or venda["status"] not in ABERTAS:
+                raise ErroNegocio(f"O cartão de {valor} aprovou, mas a conta ({self.onde(c)}) já foi encerrada. "
+                                  "Devolva em Operações > Maquininha ou confira com o supervisor.")
+            if c["valor_cent"] > self.falta(c["venda_id"], c["tipo_pagamento_id"]):
+                raise ErroNegocio(f"O cartão de {valor} aprovou, mas passa do que falta em {self.onde(c)}: a conta já recebeu de "
+                                  "outro jeito. Tire o pagamento repetido ou devolva em Operações > Maquininha.")
+            pid = CaixaController(self.banco, self.operador_id).adicionar_pagamento(c["venda_id"], c["tipo_pagamento_id"], c["valor_cent"])
             self._gravar(cobranca_id, pagamento_id=pid)
         return pid
 
@@ -238,12 +237,16 @@ class PointController:
 
     # ------------------------------------------------------------ o que ficou para trás
     def no_caminho(self) -> list[dict]:
-        """As desta maquininha que ainda não têm resultado, inclusive as de antes de o programa fechar. O Mercado Pago dá o fim de cada
-        uma na primeira pergunta depois de vencer, então a lista se esvazia sozinha."""
+        """As que ainda não têm resultado, inclusive as de antes de o programa fechar. O Mercado Pago dá o fim de cada uma na primeira
+        pergunta depois de vencer, então a lista se esvazia sozinha."""
         desde = (fmt.agora_dt() - timedelta(days=DIAS_VIGIADOS)).strftime("%Y-%m-%d %H:%M:%S")
         return [dict(l) for l in self.banco.todos(
             "SELECT * FROM point_cobrancas WHERE situacao IN ('enviando','enviada','na_maquininha') AND envios > 0 "
-            "AND criada_em >= ? AND terminal_id = ? ORDER BY id", (desde, self.terminal))]
+            "AND criada_em >= ? ORDER BY id", (desde,))]
+
+    def esperando_cliente(self) -> list[dict]:
+        """As que foram até o cliente e ele ainda pode pagar."""
+        return [c for c in self.no_caminho() if c["order_id"] and not c["desistiu"]]
 
     def sem_venda(self) -> list[dict]:
         """Dinheiro na conta que não está em venda nenhuma (nunca entrou, foi tirado ou a venda foi cancelada) e o que a maquininha

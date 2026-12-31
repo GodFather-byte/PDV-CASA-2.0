@@ -3659,7 +3659,7 @@ class JanelaCaixa(QMainWindow):
         try:
             point = self.point
             ligada, soltas = point.ligada(), point.sem_venda()
-            esperando = [c for c in point.no_caminho() if c["order_id"] and not c["desistiu"]] if ligada else []
+            esperando = point.esperando_cliente() if ligada else []
         except Exception:  # noqa: BLE001 - é só um lembrete
             return
         self.acoes["maquininha"].setVisible(ligada or bool(soltas))
@@ -3680,7 +3680,9 @@ class JanelaCaixa(QMainWindow):
             if c["pagamento_id"]:
                 return
             point.lancar(cobranca_id)
-            recado, cor = f"Cartão aprovado: {fmt.fmt_brl(c['valor_cent'])} em {point.onde(c)}.", VERDE
+            falta = point.falta(c["venda_id"])
+            recado, cor = (f"Cartão aprovado: {fmt.fmt_brl(c['valor_cent'])} em {point.onde(c)}. "
+                           + (f"Falta {fmt.fmt_brl(falta)}." if falta else "Conta paga: só falta fechar.")), VERDE
         except ErroNegocio as erro:
             recado, cor = str(erro), AMBAR
         self._mostrar_maquininha()
@@ -4680,6 +4682,10 @@ class JanelaCaixa(QMainWindow):
             nomes = ", ".join(p["nome"] for p in abertas[:6]) + (", ..." if len(abertas) > 6 else "")
             aviso = (f"\n\nATENÇÃO: {len(abertas)} mesa(s)/comanda(s) aberta(s), "
                      f"{fmt.fmt_brl(sum(p['total_cent'] for p in abertas))}:\n{nomes}.\nElas continuam abertas no próximo turno.")
+        no_cliente = self.point.esperando_cliente()
+        if no_cliente:
+            aviso += (f"\n\nMaquininha: {fmt.fmt_brl(sum(c['valor_cent'] for c in no_cliente))} ainda esperando o cliente. Se ele pagar "
+                      "depois de fechar, o cartão entra no próximo turno.")
         soltas = self.point.sem_venda()
         if soltas:
             aviso += (f"\n\nMaquininha: {fmt.fmt_brl(sum(c['valor_cent'] for c in soltas))} aprovados que não estão em venda nenhuma "

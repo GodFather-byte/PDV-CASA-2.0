@@ -107,6 +107,8 @@ def detalhes(t: dict) -> tuple[str, str, str]:
     if t.get("saldo") is not None:
         sem_credito = t["saldo"].startswith("-") or t["saldo"] == fmt.fmt_num(0)
         return ident, f"Saldo R$ {t['saldo']}", "vermelho" if sem_credito else "verde"
+    if t["estado"] == "acerto":
+        return ident, "Paga: só falta fechar", "verde"
     if t.get("falta"):
         return ident, f"Falta R$ {t['falta']}", "ambar"
     if t["estado"] == "parada":

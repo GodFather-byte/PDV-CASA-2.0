@@ -372,6 +372,7 @@ TABELAS = [
         operador_id INTEGER,
         confirmada_por INTEGER,
         criada_em TEXT NOT NULL,
+        enviada_em TEXT,
         aprovada_em TEXT,
         devolvida_em TEXT
     )""",
