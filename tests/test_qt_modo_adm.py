@@ -56,6 +56,54 @@ class TesteModoAdm(BaseQt):
             self.assertIn("adm_entrou_no_caixa", eventos)
             self.assertIn("adm_saiu_do_caixa", eventos)
 
+    def test_caixa_em_tela_cheia_sai_da_frente_do_menu_e_volta_como_estava(self):
+        """No Windows a janela filha fica sempre sobre a mãe: o caixa em tela cheia cobria o menu do ADM."""
+        app, caixa = self.preparar()
+        self.assertTrue(caixa.isFullScreen())
+        caixa.dialogos = _Dialogos(["ADM"])
+        caixa.entrar_como_adm()
+        self.assertFalse(caixa.isVisible())
+        self.assertTrue(app.principal.isVisible())
+        self.assertFalse(app.principal.btn_entrar_adm.isVisible())
+        self.assertIs(app.principal.abrir_caixa(), caixa)          # "Caixa" no menu devolve ao operador, não abre outro
+        self.assertEqual(app.ctx.operador.nome, "CAIXA")
+        self.assertTrue(caixa.isVisible() and caixa.isEnabled() and caixa.isFullScreen())
+
+    def test_adm_mexe_em_cadastro_e_operadores_com_venda_aberta_e_o_x_volta_ao_caixa(self):
+        app, caixa = self.preparar()
+        principal = app.principal
+        self.assertFalse(app.ctx.pode("cad_operadores"))
+        caixa.dialogos = _Dialogos(["ADM"])
+        caixa.entrar_como_adm()
+        self.assertTrue(app.ctx.pode("cad_operadores"))
+        self.assertIsNotNone(principal.abrir_cadastro("operadores"))
+        with patch.object(app, "encerrar") as encerrar:
+            principal.close()
+        encerrar.assert_not_called()                               # o X não fecha o sistema no modo ADM
+        self.assertTrue(principal.isVisible())
+        self.assertEqual(app.ctx.operador.nome, "CAIXA")
+        self.assertEqual(list(principal.janelas), ["caixa"])       # as telas do ADM fecharam, o caixa ficou
+        self.assertTrue(caixa.isVisible())
+
+    def test_adm_entra_pelo_menu_sem_caixa_aberto(self):
+        app, caixa = self.preparar()
+        principal = app.principal
+        caixa.close()
+        principal.janelas.pop("caixa", None)
+        principal.show()
+        principal.atualizar()
+        self.assertTrue(principal.btn_entrar_adm.isVisible())
+        self.assertFalse(principal.pedir_adm(_Dialogos([])))        # desistiu da senha
+        self.assertEqual(app.ctx.operador.nome, "CAIXA")
+        self.assertTrue(principal.pedir_adm(_Dialogos(["ADM"])))
+        self.assertEqual((app.ctx.operador.nome, principal.btn_voltar_operador.text()), ("ADM", "Voltar para CAIXA"))
+        principal.btn_voltar_operador.click()
+        self.assertEqual(app.ctx.operador.nome, "CAIXA")
+        self.assertFalse(principal.pedir_adm(_Dialogos(["errada"])))
+        app.ctx.operador = app.ctx.acesso.autenticar("ADM", "ADM")
+        principal.atualizar()
+        self.assertFalse(principal.btn_entrar_adm.isVisible())     # quem já é ADM não vê o botão
+
     def test_volta_sozinho_depois_do_tempo(self):
         app, caixa = self.preparar()
         caixa.dialogos = _Dialogos(["ADM"])
