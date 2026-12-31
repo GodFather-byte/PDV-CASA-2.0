@@ -7,6 +7,7 @@ Point aprova e o pagamento entra; só lançar no sistema continua na mesma tela.
 prova virtual dele. Só juntar na main depois de a 1.15.0 rodar bem, para uma correção urgente não levar a maquininha junto. Falta a prova
 com cartão e maquininha de verdade na Casa Verde (Access Token colado pelo dono). A busca de cobrança por referência só é garantida pela
 documentação para vendas de internet: o workflow **Maquininha virtual** diz se ela acha a da Point; se não achar, quem responde é o operador.
+A tabela `point_cobrancas` entrou sem subir `VERSAO_ESQUEMA`: a 1.15.0 abre o banco usado pela 1.16.0 (provado), então dá para voltar.
 
 ## Versão 1.15.0
 

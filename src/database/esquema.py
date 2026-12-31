@@ -5,7 +5,7 @@ datas em texto ISO local. Booleanos sao INTEGER 0/1.
 """
 
 
-VERSAO_ESQUEMA = 66
+VERSAO_ESQUEMA = 65
 
 PAGAMENTOS_ITENS_DDL = [
     """CREATE TABLE IF NOT EXISTS pagamentos_itens (
@@ -346,7 +346,8 @@ TABELAS = [
         aprovada_em TEXT
     )""",
     "CREATE INDEX IF NOT EXISTS ix_pix_venda ON pix_cobrancas(venda_id)",
-    # Maquininha Point ligada ao caixa (v66): cada cobrança mandada para ela. `enviando` = ainda sem resposta do Mercado Pago (a
+    # Maquininha Point ligada ao caixa: cada cobrança mandada para ela. Tabela só nova, sem subir VERSAO_ESQUEMA: a versão anterior do
+    # programa ainda abre este banco, se a loja precisar voltar. `enviando` = ainda sem resposta do Mercado Pago (a
     # `referencia` é a chave de idempotência: repetir não cobra duas vezes). `conferir` = a maquininha não disse se aprovou e o
     # operador olha nela. Aprovada com `pagamento_id` vazio é dinheiro na conta que não entrou em venda nenhuma.
     """CREATE TABLE IF NOT EXISTS point_cobrancas (
@@ -1376,7 +1377,6 @@ AUDITORIA = [
 # comando SQL ou ("coluna", tabela, nome, definição), que só adiciona a coluna se ela ainda não existir.
 # ("copiar_colunas", origem, destino) copia pelos nomes reais, preservando os defaults de campos novos.
 MIGRACOES = {
-    66: [],  # tabela aditiva point_cobrancas (maquininha Mercado Pago ligada ao caixa)
     # v65: o totem guarda se a comanda saiu na impressora da cozinha. NULL = pedido antigo ou Pix ainda aberto.
     65: [("coluna", "totem_pedidos", "impresso", "INTEGER")],
     # v64: pedidos do totem e do atendente. A tabela nasce em TABELAS (CREATE IF NOT EXISTS); banco antigo só avança a versão.
