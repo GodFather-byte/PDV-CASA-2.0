@@ -49,6 +49,9 @@ class DialogosFalsos:
             raise AssertionError(f"Pergunta inesperada: {rotulo}")
         return self.textos.pop(0)
 
+    def pedir_motivo(self, titulo, rotulo):
+        return self.pedir_texto(titulo, rotulo)
+
     def escolher(self, titulo, rotulo, opcoes):
         return self.escolhas.pop(0) if self.escolhas else None
 

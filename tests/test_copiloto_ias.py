@@ -553,7 +553,7 @@ class TesteChatDaWeb(unittest.TestCase):
             html = self.ler(pasta + "/index.html")
             self.assertIn('/copiloto/copiloto.js?v=2"', html, pasta)
             self.assertIn('/copiloto/copiloto.css?v=2"', html, pasta)
-        self.assertIn('const VERSAO = "painel-v34";', self.ler("painel_web/sw.js"))
+        self.assertIn('const VERSAO = "painel-v35";', self.ler("painel_web/sw.js"))
 
 
 @unittest.skipIf(TestClient is None or gemini is None, "Dependências da nuvem ausentes")

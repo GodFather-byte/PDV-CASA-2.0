@@ -539,6 +539,7 @@ def retrato(banco) -> dict:
         "loja_nome": config.nome_loja(), "virada_dia_hora": virada,
         "versao_programa": VERSAO,
         "manda_folha": True,       # este caixa manda a folha do fechamento (src/sync/folhas_fechamento.py)
+        "aceita_parcial": True,    # este caixa sabe responder a Leitura X pedida pela retaguarda (caixa.parcial)
         "atualizacao_travada": _atualizacao_travada(banco),
         "atualizacao": _atualizacao_situacao(banco),
         "edicao_programa": edicao.atual().chave,

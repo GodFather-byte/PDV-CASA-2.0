@@ -52,7 +52,10 @@ CAMPOS_LOTE = ("codigo", "nome", "preco", "custo", "comissao", "comissao_pct", "
                "estoque_minimo", "codigo_barras", "atalho", "controla_estoque", "preco_gelada", "atacado_qtd",
                "preco_atacado", "ncm", "ativo")
 TIPOS_COMANDO = ("cadastro.salvar", "cadastro.excluir", "estoque.movimento", "config.salvar", "produtos.importar",
-                 "produtos.desfazer", "conta.incluir", "conta.alterar", "conta.quitar", "conta.desfazer", "conta.excluir")
+                 "produtos.desfazer", "conta.incluir", "conta.alterar", "conta.quitar", "conta.desfazer", "conta.excluir",
+                 "caixa.parcial")
+TIPO_PARCIAL = "caixa.parcial"               # não altera nada: a folha vai junto com o resultado (sync/retaguarda.py)
+LIMITE_PARCIAL = 60_000
 
 
 def _campo_publico(c) -> dict:
@@ -310,7 +313,21 @@ class RetaguardaController:
             return self._ajustar_impressora(dados)
         if tipo == "vendas.caderno":
             return self._vendas_caderno(dados)
+        if tipo == TIPO_PARCIAL:
+            self.parcial()                       # só confere que dá para tirar; a folha sai na hora de contar à nuvem
+            return None
         raise ErroNegocio("Este caixa não conhece este tipo de alteração. Atualize o programa da loja.")
+
+    def parcial(self) -> str:
+        """A Leitura X de cada turno aberto neste banco (um por caixa), como sai na impressora. Só leitura: não fecha
+        turno, não imprime e não mexe em número de cupom."""
+        from src.controllers.impressao_controller import ImpressaoController
+        turnos = self.banco.todos("SELECT id, terminal FROM turnos WHERE status = 'aberto' ORDER BY terminal, id")
+        if not turnos:
+            raise ErroNegocio("Não há turno aberto no caixa agora.")
+        impressao = ImpressaoController(self.banco)
+        folhas = [(f"CAIXA {t['terminal']}\n" if len(turnos) > 1 else "") + impressao.leitura_x(t["id"]) for t in turnos]
+        return "\n\n\n".join(folhas)[:LIMITE_PARCIAL]
 
     def _vendas_caderno(self, dados: dict) -> int:
         """Vendas anotadas no caderno antes do sistema, subidas em planilha pela retaguarda. Tudo ou nada: se um

@@ -1,3 +1,27 @@
+# Handoff: versão 1.14.70, parcial X tirada de longe e caixa ao vivo
+
+Pedido do dono em 31/12: tirar a parcial pela retaguarda, mais poder na central, economizar banco e caixa sem travar.
+
+- **Parcial** (`backend/caixa_ao_vivo.py`): comando `caixa.parcial` da retaguarda. Não altera nada na loja; a folha é a
+  Leitura X (`RetaguardaController.parcial`), montada na hora de contar o resultado (`sync/retaguarda._resultado`), sem
+  tabela nova no caixa. Vale 15 min na fila. Texto em `retaguarda_comandos.resultado`, `deferred`. Caixa antigo não manda
+  `aceita_parcial` no retrato e a nuvem recusa com aviso. Vale para dono e fornecedor; fica em Alterações enviadas e, do
+  fornecedor, também na auditoria da central.
+- **Central**: a lista de lojas mostra quem abriu o caixa e as comandas, sem valores (regra antiga de `saude_das_lojas`);
+  os valores ficam na retaguarda da loja. Recado pode ser de uma loja só (`fornecedor_recados.loja`).
+- **Banco**: a cópia diária deixou de baixar `backups_nuvem` (só domingo e à mão). `GET /v1/pedidos-online` vazio fica 60 s
+  na memória; pedido novo limpa na hora. Quem gravar `PedidoOnline` por outro caminho precisa chamar `sem_pedidos.chegou`.
+- **Trava da parcial** (pedido das 04:45): no caixa, Leitura X e Redução Z sempre pedem supervisor ou ADM (`rel_caixa`), sem
+  opção que desligue. De longe quem protege é o login: dono da loja ou central.
+- **Caixa**: motivo de cancelamento com 1 tecla (`MotivoRapido`); "Instalar com o caixa livre" baixa fora da linha da tela.
+
+Testes: `tests.test_caixa_ao_vivo`, `tests.test_qt_motivo_rapido`. Não visto numa loja de verdade: o tempo de resposta do
+caixa ao pedido (a pergunta à nuvem é a cada 5 s com a retaguarda ligada).
+
+Sugerido e ainda sem resposta: botões dos mais vendidos, venda em espera, edição própria da EA Superações.
+
+---
+
 # Handoff: versão 1.14.69, senha para pagar a garota separada da sangria
 
 Pedido do dono em 31/12 (Casa Verde pedia senha com a opção desligada). Pagar a garota obedecia a `exigir_senha_sangria`;
@@ -42,9 +66,6 @@ só na adega (`_caixa_de_adega`): item da lista da busca, botão Lançar e, com 
 Direto continuam `6*código` e o código de barras lido no F3. O segundo Enter usa o produto escolhido (`_escolha_valendo`),
 sem buscar o texto de novo. Código de barras lido no campo da quantidade não vira quantidade (`_enter_quantidade`, todas
 as edições). Testes: `tests.test_qt_busca_produto`.
-
-Sugerido a ele e ainda sem resposta: botões dos mais vendidos, motivo de cancelamento com 1 tecla, venda em espera, e
-tirar da linha da tela o download da atualização (`ui_qt/atualizacoes.py: instalar_se_livre` congelou 10 s em 29/12).
 
 ---
 

@@ -80,6 +80,27 @@ class TestCaixaQtLacunas(BaseCaixaQt):
                          [("Leitura X", "X", "leitura_x"), ("Redução Z", "Z", "reducao_z")])
         self.assertEqual([c.kwargs["tipo"] for c in emitir.call_args_list], ["fechamento", "relatorio"])
 
+    def test_parcial_e_reducao_z_so_com_senha_de_supervisor_ou_adm(self):
+        """31/12: sempre pede, mesmo com todas as senhas opcionais do caixa desligadas."""
+        cadastro = self.ctx.cadastros
+        ident = cadastro.salvar("operadores", {"nome": "CAIXA NOITE", "senha": "op111", "nivel": 1})
+        cadastro.salvar("operadores", {"nome": "SUPERVISORA", "senha": "sup222", "nivel": 2})
+        for chave in ("gaveta", "sangria", "cancelamento", "desconto", "comissao"):
+            self.banco.cfg_set(f"exigir_senha_{chave}", "N")
+        self.ctx.operador = self.ctx.acesso.operador(ident)
+        with patch.object(self.j, "_documento_operacao") as sai:
+            for acao in (self.j.leitura_x, self.j.reducao_z):
+                self.j.dialogos.textos = [None]                          # desistiu
+                acao()
+                self.j.dialogos.textos = ["op111", None]                # a senha dele mesmo não vale
+                acao()
+                self.assertFalse(sai.called)
+                self.assertIn("supervisor ou ADM", self.j.dialogos.perguntas[-1])
+                self.j.dialogos.textos = ["sup222"]
+                acao()
+                sai.assert_called_once()
+                sai.reset_mock()
+
     def test_fila_abre_uma_vez_e_respeita_permissao(self):
         with patch("src.ui_qt.fila_impressao.JanelaFilaImpressao._exigir_acesso",
                    side_effect=ErroPermissao("Sem permissão para a fila.")):

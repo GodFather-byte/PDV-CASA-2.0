@@ -234,3 +234,22 @@ th .ordenar:hover, th .ordenar:focus-visible { text-decoration: underline; }
   .quando-topo { order: 2; font-size: .875rem; white-space: nowrap; }
   .topo-acoes { order: 3; }
 }
+
+/* Caixa ao vivo e parcial */
+.caixa-acoes { margin: .9rem 0 .4rem; }
+.caixa-situacao { margin: .2rem 0 .8rem; min-height: 1.3rem; font-weight: 600; }
+.caixa-grade { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: .9rem; margin-bottom: 1.2rem; }
+.caixa-vivo, .parcial-folha { padding: 1rem; }
+.caixa-vivo-topo { display: flex; gap: .6rem; justify-content: space-between; align-items: center; }
+.caixa-vivo h2, .parcial-folha h2 { margin: 0; font-size: 1.1rem; }
+.caixa-vivo p { margin: .35rem 0; }
+.caixa-calado { color: var(--vermelho); font-weight: 600; font-size: .9rem; }
+.caixa-numeros { margin: .6rem 0 0; }
+.caixa-numeros div { display: flex; justify-content: space-between; gap: 1rem; padding: .4rem 0; border-top: 1px solid var(--borda); }
+.caixa-numeros dt { min-width: 0; overflow-wrap: anywhere; }
+.caixa-numeros dd { margin: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.caixa-numeros .forte { font-weight: 700; font-size: 1.05rem; }
+.parcial-folha { margin: 0 0 1rem; }
+.parcial-folha pre { overflow-x: auto; font: 13px/1.4 Consolas, "Courier New", monospace; margin: .7rem 0; padding: .8rem;
+  background: var(--fundo); border-radius: 10px; }
+@media (max-width: 420px) { .parcial-folha pre { font-size: 11px; padding: .6rem; } }

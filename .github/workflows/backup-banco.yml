@@ -38,11 +38,18 @@ jobs:
       - name: Copiar o banco
         env:
           BACKUP_DB_URL: ${{ secrets.BACKUP_DB_URL }}
+          EVENTO: ${{ github.event_name }}
         run: |
+          # Os backups das lojas (tabela backups_nuvem) são mais da metade do banco e já são cópia do que está no
+          # computador da loja. Baixar todos os dias gastava, sozinho, boa parte do tráfego do plano do banco: eles vão
+          # no domingo e quando alguém roda à mão. Nos outros dias vai a tabela vazia, e o resto do banco inteiro.
+          SEM_BACKUPS="--exclude-table-data=public.backups_nuvem"
+          if [ "$EVENTO" = "workflow_dispatch" ] || [ "$(date -u +%u)" = "7" ]; then SEM_BACKUPS=""; fi
+          export SEM_BACKUPS
           # O erro do pg_dump pode repetir pedaços do endereço (e da senha): ele vai para um arquivo e só sai
           # mascarado. O repositório é público e o registro da execução fica visível.
-          if ! docker run --rm -e BACKUP_DB_URL postgres:18 \
-               sh -c 'pg_dump --format=custom --no-owner --no-privileges "$BACKUP_DB_URL"' > banco.dump 2> erro.txt; then
+          if ! docker run --rm -e BACKUP_DB_URL -e SEM_BACKUPS postgres:18 \
+               sh -c 'pg_dump --format=custom --no-owner --no-privileges $SEM_BACKUPS "$BACKUP_DB_URL"' > banco.dump 2> erro.txt; then
             sed -E 's#postgres(ql)?://[^ "]*#<endereço>#g; s#npg_[A-Za-z0-9]+#<senha>#g; s#"[^"]*"#"<oculto>"#g' erro.txt | head -5
             echo "::error::pg_dump falhou. Confira BACKUP_DB_URL (formato: postgresql://usuario:senha@host/neondb?sslmode=require)."
             exit 1

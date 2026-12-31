@@ -93,7 +93,8 @@ def saude_das_lojas(db, momento: datetime | None = None) -> dict:
     from backend.leitura_economica import retratos
     momento = momento or datetime.now()
     lojas: dict = defaultdict(lambda: {"ultimo_contato": None, "caixas": 0, "versao": None, "edicao_caixa": None,
-                                       "erros_7d": 0, "chamados_abertos": 0, "atualizacao_travada": None})
+                                       "erros_7d": 0, "chamados_abertos": 0, "atualizacao_travada": None,
+                                       "turnos": [], "comandas": 0, "aceita_parcial": False})
     mais_nova: tuple = ()                           # a versão mais nova vista em qualquer caixa de qualquer loja
     for c in retratos(db):
         s = lojas[c.chave_loja]
@@ -104,6 +105,13 @@ def saude_das_lojas(db, momento: datetime | None = None) -> dict:
             foto = json.loads(c.dados)
         except (ValueError, TypeError):
             foto = {}
+        if isinstance(foto, dict):                  # quem está no caixa agora; valores só na retaguarda da loja
+            turno = foto.get("caixa")
+            if isinstance(turno, dict):
+                s["turnos"].append({"terminal": c.terminal, "operador": str(turno.get("operador") or "")[:60],
+                                    "aberto_em": str(turno.get("aberto_em") or "")[:19]})
+            s["comandas"] = max(s["comandas"], len(foto.get("comandas") or []))      # os caixas em rede veem as mesmas
+            s["aceita_parcial"] = s["aceita_parcial"] or bool(foto.get("aceita_parcial"))
         versao = foto.get("versao_programa") if isinstance(foto, dict) else None
         if versao:
             mais_nova = max(mais_nova, numero_versao(versao))

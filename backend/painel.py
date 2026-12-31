@@ -1351,7 +1351,7 @@ def instalar(app: FastAPI, Loja, autenticar) -> APIRouter:
         from backend import bandeira2
         resposta.update(bandeira2.para_resposta(db, acesso.loja, dados))   # o dono mexeu na bandeira 2 pelo painel
         from backend import recados
-        resposta.update(recados.para_resposta(db, dados))       # recado do fornecedor para todas as lojas
+        resposta.update(recados.para_resposta(db, dados, acesso.loja))   # recado do fornecedor
         return resposta
 
     # ---- senha do painel (administrador ou o próprio PDV da loja)
