@@ -41,6 +41,13 @@ próprio da E&A Superações, aplicativo Android do painel e da central, nuvem r
 2. A primeira ida da 1.14.72 para a 1.15.0 ainda usa a regra antiga (tela de entrada por 2 min, turno fechado ou o botão da central);
    a troca com o caixa parado só vale da 1.15 para a frente.
 
+## Já na main, vai na próxima versão dos caixas
+
+- O servidor do caixa principal para na hora no Windows (#303).
+- Comanda com tentativa de Pix ou pedido do totem volta a poder ser juntada a outra, e a limpeza de movimento volta a rodar em loja com
+  Pix, totem, quartos, drinks das garotas ou NFC-e (a venda com nota fica guardada). Tabela nova presa à venda ou ao turno:
+  `tests/test_venda_com_cobranca.py` cobra o tratamento.
+
 ## Regras que continuam valendo
 
 - **Não trocar o arquivo `PDV_LICENCA_CHAVE` do servidor**: licenças, backups da nuvem e avisos do celular dependem dele.

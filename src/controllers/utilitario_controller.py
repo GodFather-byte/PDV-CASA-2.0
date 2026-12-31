@@ -20,6 +20,9 @@ from src.database.conexao import RAIZ
 
 log = logging.getLogger("pdv.backup")
 
+# Venda com documento fiscal: a limpeza guarda (a nota que deu erro não chegou a existir).
+COM_NOTA = "SELECT venda_id FROM nfce_notas WHERE situacao <> 'erro'"
+
 
 class UtilitarioController:
     def __init__(self, banco, operador_id: int | None = None):
@@ -427,12 +430,16 @@ class UtilitarioController:
             self.banco.cfg_set("ultimo_cupom_emitido", self.banco.valor(
                 "SELECT MAX(COALESCE(MAX(cupom), 0), ?) FROM vendas", (self.banco.cfg_int("ultimo_cupom_emitido", 0),), 0))
             ids = self._vendas_limpaveis(alvo, data)
+            com_nota = self.banco.valor(f"SELECT COUNT(*) FROM vendas WHERE {alvo} AND id IN ({COM_NOTA})", (data,), 0)
             devolucoes = self._apagar_devolucoes(ids)
             for i in range(0, len(ids), 500):
                 lote = ids[i:i + 500]
                 marcas = ",".join("?" * len(lote))
                 self.banco.executar(f"UPDATE caderneta SET venda_id = NULL WHERE venda_id IN ({marcas})", lote)
                 self.banco.executar(f"UPDATE repiques SET venda_id = NULL WHERE venda_id IN ({marcas})", lote)
+                # Ligadas à venda sem apagar em cascata. O pedido do totem aponta também para a cobrança Pix: sai antes dela.
+                for tabela in ("totem_pedidos", "pix_cobrancas", "point_cobrancas", "quartos_vendas", "nfce_notas"):
+                    self.banco.executar(f"DELETE FROM {tabela} WHERE venda_id IN ({marcas})", lote)
                 self.banco.executar(f"DELETE FROM vendas WHERE id IN ({marcas})", lote)
             # Fica o turno que ainda tem venda ou que recebeu o adiantamento de uma conta fechada depois do corte.
             turnos = [r[0] for r in self.banco.todos(
@@ -450,6 +457,11 @@ class UtilitarioController:
                 self.banco.executar("UPDATE comissoes_garotas SET pago_turno_id = NULL WHERE pago_turno_id = ?", (t,))
                 comissoes += self.banco.executar(
                     "DELETE FROM comissoes_garotas WHERE turno_id = ? AND status <> 'pendente'", (t,)).rowcount
+                # Drinks das garotas: os do acerto que sai e os cancelados vão junto. O pendente, ou o descontado num turno que
+                # fica, só perde o turno em que foi lançado.
+                self.banco.executar("DELETE FROM consumos_garotas WHERE descontado_turno_id = ? OR turno_id = ? AND status = 'cancelado' "
+                                    "OR acerto_id IN (SELECT id FROM acertos_garotas WHERE turno_id = ?)", (t, t, t))
+                self.banco.executar("UPDATE consumos_garotas SET turno_id = NULL WHERE turno_id = ?", (t,))
                 self.banco.executar("DELETE FROM acertos_garotas WHERE turno_id = ?", (t,))      # o acerto sai com o turno e a sangria dele
                 self.banco.executar("DELETE FROM movimentos_caixa WHERE turno_id = ?", (t,))
                 self.banco.executar("DELETE FROM repiques WHERE turno_id = ?", (t,))
@@ -459,7 +471,7 @@ class UtilitarioController:
             self.banco.log("limpeza_movimento", f"até {data}: {len(ids)} vendas, {devolucoes} devoluções, "
                            f"{len(turnos)} turnos", self.operador_id)
         return {"vendas": len(ids), "turnos": len(turnos), "movimentos_estoque": movs, "logs": logs, "comissoes": comissoes,
-                "devolucoes": devolucoes, "backup": copia}
+                "devolucoes": devolucoes, "com_nota": com_nota, "backup": copia}
 
     def _vendas_limpaveis(self, alvo: str, data: str) -> list[int]:
         """Vendas antigas que podem sair sem quebrar o histórico de devoluções: a venda fica se alguma devolução dela é
@@ -467,6 +479,7 @@ class UtilitarioController:
         ids = {r[0] for r in self.banco.todos(f"SELECT id FROM vendas WHERE {alvo}", (data,))}
         ids.difference_update(r[0] for r in self.banco.todos(
             "SELECT venda_id FROM pedidos_mesa_importados WHERE aviso_ok = 0"))
+        ids.difference_update(r[0] for r in self.banco.todos(COM_NOTA))
         if self.banco.cfg_bool("painel_dono", False):
             # Uma limpeza não pode apagar eventos que a nuvem ainda não confirmou.
             protegidas = {r[0] for r in self.banco.todos("SELECT id FROM vendas WHERE sincronizado = 0")}

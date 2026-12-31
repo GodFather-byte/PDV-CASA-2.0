@@ -28,6 +28,9 @@ from src.core.posicao import rotulo as rotulo_posicao
 from src.core.erros import ErroEstoqueInsuficiente, ErroNegocio
 
 ABERTAS = ("aberta", "conta_enviada")
+# O que pertence à conta e vai junto quando ela é somada a outra. Tabela nova ligada à venda entra aqui.
+DA_CONTA = ("itens_venda", "pagamentos_venda", "repiques", "pix_cobrancas", "point_cobrancas", "totem_pedidos",
+            "pedidos_mesa_importados", "quartos_vendas")
 NUM_COMANDAS_PADRAO = 10000
 LIMITE_PARTES_DIVISAO = 30   # dividir a conta entre mais que isso é quase certo erro de digitação
 # Teto de quantidade por item (config qtd_maxima_item; 0 = sem limite): barra o código de barras bipado
@@ -1248,7 +1251,7 @@ class CaixaController(DivisaoContaMixin):
             for ficha in fichas:
                 ficha_sangria.registrar_estorno(self.banco, self.turnos, ficha["item_id"], self.operador_id)
             if v["status"] in ABERTAS:
-                if not self.itens(venda_id, cancelados=True) and not self.pagamentos(venda_id):
+                if not self.itens(venda_id, cancelados=True) and not self.pagamentos(venda_id) and self._nada_preso(venda_id):
                     self.banco.executar("DELETE FROM vendas WHERE id = ?", (venda_id,))
                     return
                 turno = self.turnos.exigir_aberto()
@@ -1284,6 +1287,18 @@ class CaixaController(DivisaoContaMixin):
                 raise ErroNegocio("Este cupom já está cancelado.")
             self.banco.log("venda_cancelada", f"venda {venda_id} cupom {v['cupom']} {motivo}".strip(), self.operador_id)
         notificacoes.avisar(self.banco, "cancelamento", "venda_cancelada", venda_id)
+
+    def _nada_preso(self, venda_id: int) -> bool:
+        """Conta vazia some do banco, e a tentativa de Pix ou de cartão que não foi paga sai com ela. Com dinheiro recebido, cobrança
+        ainda aberta ou pedido do totem ela fica como venda cancelada: nada disso perde a história."""
+        if self.banco.um("SELECT 1 FROM pix_cobrancas WHERE venda_id = ? AND situacao IN ('pendente','aprovado') "
+                         "UNION ALL SELECT 1 FROM point_cobrancas WHERE venda_id = ? "
+                         "AND situacao NOT IN ('recusado','cancelado','vencida','erro') "
+                         "UNION ALL SELECT 1 FROM totem_pedidos WHERE venda_id = ? LIMIT 1", (venda_id,) * 3):
+            return False
+        for tabela in ("pix_cobrancas", "point_cobrancas"):
+            self.banco.executar(f"DELETE FROM {tabela} WHERE venda_id = ?", (venda_id,))
+        return True
 
     def marcar_aviso_online(self, venda_id: int, situacao: str) -> None:
         """O cliente acompanha no cardápio. A nuvem é avisada depois (o caixa não espera a rede aqui)."""
@@ -1424,10 +1439,8 @@ class CaixaController(DivisaoContaMixin):
         """Junta a venda de origem na de destino e apaga a origem. Tudo o que pertence à origem vai junto: sem isso, o
         adiantamento já pago na mesa sumiria (os pagamentos são apagados em cascata com a venda) e um repique ligado a
         ela travaria a transferência. Cada pagamento mantém o turno em que entrou."""
-        self.banco.executar("UPDATE itens_venda SET venda_id = ? WHERE venda_id = ?", (destino_id, origem_id))
-        self.banco.executar("UPDATE pagamentos_venda SET venda_id = ? WHERE venda_id = ?", (destino_id, origem_id))
-        self.banco.executar("UPDATE repiques SET venda_id = ? WHERE venda_id = ?", (destino_id, origem_id))
-        self.banco.executar("UPDATE point_cobrancas SET venda_id = ? WHERE venda_id = ?", (destino_id, origem_id))
+        for tabela in DA_CONTA:
+            self.banco.executar(f"UPDATE {tabela} SET venda_id = ? WHERE venda_id = ?", (destino_id, origem_id))
         # O desconto dado na origem vale também na conta juntada: soma ao do destino, em valor (o percentual de cada uma
         # vira o valor que ele dava, que é o que o cliente já viu na pré-conta).
         desconto = self.banco.valor("SELECT desconto_cent FROM vendas WHERE id = ?", (origem_id,), 0)
