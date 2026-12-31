@@ -68,7 +68,7 @@ ACESSOS = [
 ]
 
 CONFIG_PADRAO = {
-    "permitir_venda_sem_estoque": "S", "pagamento_direto": "N",
+    "permitir_venda_sem_estoque": "S", "pagamento_direto": "N", "mais_vendidos_caixa": "S",
     "forma_inicial_venda": "dinheiro",   # a forma que começa marcada a cada venda: dinheiro, primeira (da lista) ou escolher
     "num_mesas": "50", "cobra_servico_mesa": "S", "servico_pct": "10",
     "num_comandas": "10000", "cobra_servico_comanda": "S", "painel_mesas_fixo": "S", "posicao_padrao": "comanda", "tema_visual": "escuro", "caixa_tela_cheia": "S",

@@ -261,7 +261,7 @@ def instalar(app, Loja):
 
     @app.get("/central/{arquivo}", include_in_schema=False)
     def recurso(arquivo: str):
-        if arquivo not in ("app.js", "estilo.css"):
+        if arquivo not in ("app.js", "estilo.css", "sw.js", "manifest.webmanifest"):
             raise HTTPException(404)
         return FileResponse(Path(__file__).with_name("central_web") / arquivo)
 
@@ -969,6 +969,9 @@ def instalar(app, Loja):
     backup_nuvem.instalar_fornecedor(app, sessao, obter, auditar)
     from backend import recados, financeiro_fornecedor
     recados.instalar_fornecedor(app, sessao, obter, auditar)
+    from backend import avisos_celular, saude_caixas
+    avisos_celular.instalar_fornecedor(app, sessao)
+    saude_caixas.instalar_fornecedor(app, sessao, get_db, auditar, texto)
     financeiro_fornecedor.instalar_fornecedor(app, sessao, obter, auditar)
     from backend import atualizacao_remota
     atualizacao_remota.instalar_fornecedor(app, sessao, obter, auditar)

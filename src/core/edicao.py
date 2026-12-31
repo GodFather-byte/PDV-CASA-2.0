@@ -50,6 +50,10 @@ CHAVES_PEDIDO_ONLINE = frozenset({"pedido_online", "pedido_online_whatsapp", "pe
                                   "pedido_online_retirada", "pedido_online_pix"})
 
 
+# Botões dos mais vendidos: só no caixa da adega, onde se usa muito o mouse.
+CHAVES_ADEGA = frozenset({"mais_vendidos_caixa"})
+
+
 @dataclass(frozen=True)
 class Edicao:
     chave: str
@@ -81,7 +85,7 @@ class Edicao:
         return bool(self.perfil and not self.perfis)
 
     def fora_das_configuracoes(self) -> frozenset:
-        return self.ocultas | frozenset(self.fixas)
+        return self.ocultas | frozenset(self.fixas) | (frozenset() if self.chave == "willadega" else CHAVES_ADEGA)
 
 
 EDICOES = {

@@ -1020,6 +1020,35 @@
           </form>
         </section>
 
+        <section class="bloco" id="bloco-avisos">
+          <h2>Avisos no celular</h2>
+          <p class="legenda">Notificação na hora, mesmo com o painel fechado: caixa fechado com diferença, sangria alta e
+            venda cancelada de valor grande. Vale para este aparelho; ligue também nos outros que quiser.</p>
+          <div class="acoes-relatorio">
+            <button type="button" class="botao-principal" id="avisos-ligar" hidden>Ligar neste aparelho</button>
+            <button type="button" class="botao-secundario" id="avisos-teste" hidden>Mandar um teste</button>
+          </div>
+          <p id="avisos-situacao" class="legenda" aria-live="polite"></p>
+          <form id="form-avisos" class="form-relatorio" novalidate hidden>
+            <label for="avisos-fechamento">Avisar o fechamento de caixa</label>
+            <select id="avisos-fechamento">
+              <option value="diferenca">Só quando faltar ou sobrar dinheiro</option>
+              <option value="todos">Todo fechamento</option>
+              <option value="nao">Não avisar</option>
+            </select>
+            <label for="avisos-diferenca">Diferença a partir de (R$)</label>
+            <input id="avisos-diferenca" type="text" inputmode="decimal" maxlength="12">
+            <label for="avisos-sangria">Sangria a partir de (R$; 0 não avisa)</label>
+            <input id="avisos-sangria" type="text" inputmode="decimal" maxlength="12">
+            <label for="avisos-cancelamento">Venda cancelada a partir de (R$; 0 não avisa)</label>
+            <input id="avisos-cancelamento" type="text" inputmode="decimal" maxlength="12">
+            <div class="acoes-relatorio">
+              <button type="submit" class="botao-principal" id="avisos-salvar">Salvar limites</button>
+            </div>
+            <p id="avisos-status" class="legenda" aria-live="polite"></p>
+          </form>
+        </section>
+
         <section class="bloco" id="bloco-fechamentos">
           <h2>Fechamento de caixa por e-mail</h2>
           <p class="legenda">Cada vez que um caixa fecha o turno, chega no e-mail a folha do fechamento, as vendas do
@@ -1087,6 +1116,7 @@
 
   <script src="/copiloto/copiloto.js?v=2"></script>
   <script src="pdf.js"></script>
+  <script src="avisos.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

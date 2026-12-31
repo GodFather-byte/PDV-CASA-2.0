@@ -104,10 +104,60 @@ class CaixaController(DivisaoContaMixin):
     def balcao_aberto(self) -> dict | None:
         """A venda de balcão em andamento NESTE caixa, se houver (a que ele retoma após uma queda de energia). Com
         vários caixas na loja, cada um tem a sua: o caixa 2 não pega a venda que o caixa 1 está lançando."""
+        guardadas = [e["id"] for e in self._espera()]
+        fora = f"AND id NOT IN ({','.join('?' * len(guardadas))}) " if guardadas else ""
         r = self.banco.um(
-            "SELECT * FROM vendas WHERE modalidade = 'balcao' AND status = 'aberta' AND terminal = ? "
-            "ORDER BY id DESC LIMIT 1", (self.turnos.terminal,))
+            "SELECT * FROM vendas WHERE modalidade = 'balcao' AND status = 'aberta' AND terminal = ? " + fora +
+            "ORDER BY id DESC LIMIT 1", (self.turnos.terminal, *guardadas))
         return dict(r) if r else None
+
+    # ---- venda em espera (balcão): continua aberta no banco, com o estoque reservado; só sai da frente do operador
+    LIMITE_ESPERA = 5
+
+    def _chave_espera(self) -> str:
+        return f"caixa_espera_{self.turnos.terminal}"
+
+    def _espera(self) -> list[dict]:
+        try:
+            dados = json.loads(self.banco.cfg(self._chave_espera()) or "[]")
+        except ValueError:
+            return []
+        return [e for e in dados if isinstance(e, dict) and type(e.get("id")) is int] if isinstance(dados, list) else []
+
+    def em_espera(self) -> list[dict]:
+        """As vendas guardadas neste caixa, da mais antiga para a mais nova: {id, em, total_cent, resumo}."""
+        saida = []
+        for e in self._espera():
+            v = self.banco.um("SELECT id, total_cent FROM vendas WHERE id = ? AND status = 'aberta' "
+                              "AND modalidade = 'balcao'", (e["id"],))
+            if v is None:
+                continue
+            nomes = [i["nome"] for i in self.itens(e["id"])]
+            saida.append({"id": e["id"], "em": str(e.get("em") or ""), "total_cent": int(v["total_cent"]),
+                          "resumo": (nomes[0] if nomes else "sem itens") + (f" +{len(nomes) - 1}" if len(nomes) > 1 else "")})
+        return saida
+
+    def por_em_espera(self, venda_id: int) -> None:
+        with self.banco.transacao():
+            v = self._aberta(venda_id)
+            if v["modalidade"] != "balcao" or v["terminal"] != self.turnos.terminal:
+                raise ErroNegocio("Só a venda de balcão deste caixa fica em espera.")
+            if not self.itens(venda_id):
+                raise ErroNegocio("Lance ao menos um item antes de deixar a venda em espera.")
+            if self.pagamentos(venda_id):
+                raise ErroNegocio("Esta venda já tem pagamento. Termine de receber ou remova o pagamento antes.")
+            guardadas = [{"id": e["id"], "em": e["em"]} for e in self.em_espera() if e["id"] != venda_id]
+            if len(guardadas) >= self.LIMITE_ESPERA:
+                raise ErroNegocio(f"Já há {self.LIMITE_ESPERA} vendas em espera. Retome ou cancele uma antes.")
+            guardadas.append({"id": venda_id, "em": fmt.agora()})
+            self.banco.cfg_set(self._chave_espera(), json.dumps(guardadas))
+
+    def retomar_da_espera(self, venda_id: int) -> int:
+        with self.banco.transacao():
+            self._aberta(venda_id)
+            restantes = [e for e in self._espera() if e["id"] != venda_id]
+            self.banco.cfg_set(self._chave_espera(), json.dumps(restantes))
+        return venda_id
 
     def abrir_balcao(self) -> int:
         """Retoma a venda de balcão em andamento (ex.: após queda de energia) ou abre outra."""

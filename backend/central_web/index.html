@@ -8,6 +8,9 @@
 <link rel="stylesheet" href="/central/estilo.css">
 <link rel="stylesheet" href="/copiloto/copiloto.css?v=2">
 <script src="/copiloto/copiloto.js?v=2" defer></script>
+<link rel="manifest" href="/central/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/painel/icones/icone-192.png">
+<script src="/painel/avisos.js" defer></script>
 <script src="/central/app.js" defer></script>
 </head>
 <body>
@@ -17,6 +20,7 @@
     <button data-view="lojas" aria-current="page" class="selecionado">Lojas e licenças</button>
     <button data-view="redes">Redes</button>
     <button data-view="financeiro">Financeiro</button>
+    <button data-view="saude">Saúde dos caixas</button>
     <button data-view="recados">Recado às lojas</button>
     <button data-view="conversas">Conversas</button>
     <button data-view="atualizacoes">Correções e atualizações</button>
@@ -137,6 +141,20 @@
   <p class="nota">Conta as mensalidades do Mercado Pago (pelo mês do vencimento) e os serviços avulsos da retaguarda. Licença liberada à mão não entra: a nuvem não sabe se foi paga.</p>
 </section>
 
+<section id="view-saude" hidden>
+  <div class="cabecalho">
+    <div><h2>Saúde dos caixas</h2><p>Quais lojas tiveram a tela parada por mais de 8 segundos nos últimos 14 dias, e por quê.</p></div>
+    <div class="acoes"><button type="button" id="atualizarSaude" class="secundario">Atualizar</button></div>
+  </div>
+  <div class="cartao">
+    <h3>Avisos no seu celular</h3>
+    <p class="nota">Notificação na hora quando um caixa cai com o turno aberto, quando chega um erro novo ou um dono pede ajuda.</p>
+    <div class="acoes"><button type="button" id="avisosLigar" hidden>Ligar neste aparelho</button><button type="button" id="avisosTeste" class="secundario" hidden>Mandar um teste</button></div>
+    <p id="avisosSituacao" role="status"></p>
+  </div>
+  <div id="saudeLojas" class="lista"></div>
+</section>
+
 <section id="view-recados" hidden>
   <h2>Recado às lojas</h2>
   <p>Aparece no painel do dono e numa faixa no caixa, em todas as lojas ou só na que você escolher, até vencer ou você encerrar. Bom para manutenção, mudança de horário do suporte ou novidade.</p>
@@ -164,6 +182,11 @@
   <div class="cartao">
     <h3>Versões em uso nas lojas</h3>
     <div id="versoes" class="versoes"></div>
+  </div>
+  <div class="cartao">
+    <h3>Atualizar todas as lojas</h3>
+    <p class="nota">Cada caixa ligado instala a versão liberada em cerca de 1 minuto, mesmo com o turno aberto. Quem tem venda, mesa ou comanda aberta espera ela fechar. O pedido vale por 6 horas.</p>
+    <button type="button" id="atualizarTodas">Atualizar todas as lojas agora</button>
   </div>
   <div class="cartao">
     <h3>Lojas piloto</h3>

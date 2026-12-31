@@ -24,11 +24,13 @@ import logging
 import os
 import re
 import secrets
+import select
 import socket
 import sqlite3
 import struct
 import threading
 import time
+import weakref
 from contextlib import contextmanager
 from pathlib import Path
 from uuid import uuid4
@@ -64,6 +66,9 @@ class ErroLigacao(sqlite3.OperationalError):
     """Sem conversa com o caixa principal. É um erro do SQLite para as telas tratarem como falha de banco."""
 
 
+MSG_FORA = ("Sem ligação com o caixa principal. Confira se ele está ligado e na rede da loja. "
+            "Este caixa volta a vender sozinho quando a ligação voltar.")
+_ligacoes_abertas: "weakref.WeakSet[ConexaoRemota]" = weakref.WeakSet()
 PAUSA_QUEDA_S = 15.0         # depois de uma queda, as atualizações automáticas esperam isto antes de tentar de novo
 _pausa_automaticas_ate = 0.0
 _relogio = time.monotonic       # trocado nos testes
@@ -81,12 +86,23 @@ class _EstadoTela:
         self.inicio = 0.0
 
 
+# A sonda do caixa adicional (uma por programa). None: sem sonda, tudo como antes.
+_sonda: "SondaPrincipal | None" = None
+
+
+def principal_fora() -> bool:
+    """A sonda já concluiu que o caixa principal não responde. Sem sonda, falso."""
+    return _sonda is not None and _sonda.fora
+
+
 def _timeout_tela() -> float | None:
     """None no caminho normal (venda, recebimento). 0 se o orçamento desta atualização da tela acabou.
     Caso contrário, o máximo que esta consulta ainda pode segurar a tela."""
     estado = getattr(_tela, "estado", None)
     if estado is None or estado.profundidade <= 0:
         return None
+    if principal_fora():
+        return 0.0                     # a sonda sabe que não adianta: a tela nem tenta
     restante = ORCAMENTO_TELA - (_relogio() - estado.inicio)
     if restante <= 0.05:
         return 0.0
@@ -515,6 +531,7 @@ class ConexaoRemota:
         self.in_transaction = False
         self._transacao_perdida = False
         self.principal: dict = {}
+        _ligacoes_abertas.add(self)
 
     # ------------------------------------------------------------ ligação
     def ligar(self) -> None:
@@ -522,12 +539,12 @@ class ConexaoRemota:
             if self._canal is None:
                 self._ligar()
 
-    def _ligar(self) -> None:
+    def _ligar(self, prazo: float | None = None) -> None:
         if self._fechada:
             raise ErroLigacao("A ligação com o caixa principal foi encerrada.")
         ultimo = None
         for host in self.hosts:
-            limite = _timeout_tela()
+            limite = _timeout_tela() if prazo is None else prazo
             if limite == 0.0:
                 break
             sock = None
@@ -580,6 +597,35 @@ class ConexaoRemota:
         raise ErroLigacao("Sem ligação com o caixa principal. Confira se ele está ligado, com o programa aberto, "
                           "e se este computador está na rede da loja.")
 
+    def cortar(self) -> None:
+        """Chamado pela sonda, de outra linha e SEM a trava: quem espera a resposta segura a trava. Fechar o socket faz a
+        espera terminar na hora, e o `_chamar` cuida do resto (transação perdida, mensagem ao operador). Ligação parada é
+        descartada aqui mesmo: quando o principal voltar, a primeira operação já abre outra."""
+        if self._trava.acquire(blocking=False):
+            try:
+                self._cair()
+            finally:
+                self._trava.release()
+            return
+        canal = self._canal
+        if canal is not None:
+            try:
+                canal.sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+    def _descartar_se_morta(self) -> None:
+        """O principal fechou a ligação enquanto ela estava parada (reiniciou, atualizou): o aviso já está no socket. Nada
+        foi enviado ainda, então abrir outra não repete operação nenhuma. No meio de uma transação não vale: ela se perdeu."""
+        if self._canal is None or self.in_transaction:
+            return
+        try:
+            morta = bool(select.select([self._canal.sock], [], [], 0)[0])     # parada, ela nunca tem o que ler
+        except (OSError, ValueError):
+            morta = True
+        if morta:
+            self._cair()
+
     def _cair(self) -> None:
         if self._canal is not None:
             self._canal.fechar()
@@ -595,6 +641,9 @@ class ConexaoRemota:
                 erro = ErroLigacao("O caixa principal não respondeu a tempo.")
                 registrar_queda("tela", erro)
                 raise erro
+            self._descartar_se_morta()
+            if self._canal is None and limite is None and principal_fora():
+                raise ErroLigacao(MSG_FORA)          # sem repetir 4 s por endereço a cada toque do operador
             if self._canal is None:
                 try:
                     self._ligar()
@@ -658,6 +707,20 @@ class ConexaoRemota:
         with self._trava:
             self._chamar({"o": "operador", "id": operador_id})
             self._operador = operador_id
+
+    def perguntar(self, tempo: float) -> dict:
+        """O "está aí?" da sonda: prazo curto também para achar o principal, e nunca olha o estado que ela mesma mantém."""
+        with self._trava:
+            self.in_transaction = self._transacao_perdida = False
+            if self._canal is None:
+                self._ligar(tempo)
+            try:
+                self._canal.sock.settimeout(tempo)
+                self._canal.enviar({"o": "ping"})
+                return self._canal.receber()
+            except (OSError, ConnectionError):
+                self._cair()
+                raise ErroLigacao("O caixa principal não respondeu a tempo.") from None
 
     def ping(self) -> dict:
         return self._chamar({"o": "ping"})
@@ -796,6 +859,78 @@ class BancoRemoto(BancoDados):
 
     def fechar(self) -> None:
         self.conexao.close()
+
+
+class SondaPrincipal:
+    """Pergunta ao caixa principal, por uma ligação própria e fora da linha da tela, se ele está vivo.
+
+    Antes, com o principal desligado, a tela esperava até 25 s por uma resposta que não vinha, ou 4 s por endereço a cada
+    toque. Com a sonda, três perguntas seguidas sem resposta (perto de 8 s) derrubam as ligações presas e, até ele voltar,
+    todo comando falha na hora com o aviso. Um comando demorado num principal vivo continua podendo demorar: a pergunta
+    vai por outra ligação e não depende do banco."""
+
+    INTERVALO = 3.0
+    TEMPO = 2.0
+    FALHAS = 3
+
+    def __init__(self, caminho: str):
+        ligacao = _ligacao_de(caminho)
+        self._abrir = lambda: ConexaoRemota(ligacao["hosts"], ligacao["porta"], ligacao["chave"],
+                                            int(ligacao["terminal"]), ligacao["instalacao"], tempo_resposta=self.TEMPO)
+        self._conexao: ConexaoRemota | None = None
+        self._parar = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._falhas = 0
+        self.fora = False
+        self.versao_diferente: ErroVersaoDiferente | None = None
+
+    def perguntar(self) -> bool:
+        """Uma pergunta. Devolve se o principal respondeu."""
+        try:
+            if self._conexao is None:
+                self._conexao = self._abrir()
+            self._conexao.perguntar(self.TEMPO)
+        except ErroVersaoDiferente as erro:
+            self.versao_diferente = erro             # respondeu: está vivo, só precisa da mesma versão
+        except (sqlite3.Error, OSError, ErroNegocio, ValueError):
+            self._falhas += 1
+            if self._falhas >= self.FALHAS and not self.fora:
+                self.fora = True
+                log.warning("O caixa principal não responde: as operações deste caixa param até ele voltar.")
+                for ligacao in list(_ligacoes_abertas):
+                    if ligacao is not self._conexao:
+                        ligacao.cortar()
+            return False
+        else:
+            self.versao_diferente = None
+        self._falhas = 0
+        if self.fora:
+            self.fora = False
+            log.info("O caixa principal voltou a responder.")
+        return True
+
+    def _rodar(self) -> None:
+        while not self._parar.is_set():
+            self.perguntar()
+            self._parar.wait(1.0 if self._falhas else self.INTERVALO)
+
+    def iniciar(self) -> None:
+        global _sonda
+        if self._thread is None:
+            _sonda = self
+            self._thread = threading.Thread(target=self._rodar, name="sonda-principal", daemon=True)
+            self._thread.start()
+
+    def parar(self) -> None:
+        global _sonda
+        self._parar.set()
+        if self._thread is not None:
+            self._thread.join(self.TEMPO * 2)
+            self._thread = None
+        if self._conexao is not None:
+            self._conexao.close()
+        if _sonda is self:
+            _sonda = None
 
 
 # --------------------------------------------------------------- caixa principal

@@ -529,7 +529,8 @@ class TurnoController:
         with self.banco.transacao():
             formas = self.formas_conferencia(turno_id, operador_id)
             if self.venda_em_andamento():
-                raise ErroNegocio("Há uma venda em andamento no caixa. Conclua ou cancele antes de trocar o turno.")
+                raise ErroNegocio("Há uma venda em andamento ou em espera no caixa. Conclua ou cancele antes de trocar "
+                                  "o turno.")
             res = self.resumo(turno_id)
             conferencia = conferencia_turno.comparar_fechamento(res, formas, valor_final_cent, informados_por_forma)
             if not isinstance(justificativa, str):

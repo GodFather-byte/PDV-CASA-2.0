@@ -1,3 +1,29 @@
+# Handoff: versão 1.14.71, dez melhorias juntas e aviso no celular
+
+Pedido do dono em 31/12: juntar as melhorias numa versão só. Testar primeiro numa adega e só depois liberar.
+
+- **Adega, para o mouse** (`src/ui_qt/caixa.py`, só `_caixa_de_adega`): botões dos mais vendidos
+  (`controllers/mais_vendidos_controller.py`, `ui_qt/mais_vendidos.py`; 24, pelas vendas de 30 dias; o dono fixa ou
+  esconde), quantidade 1, 2, 3, 6 e 12, dinheiro certo/20/50/100 e venda em espera (até 5, sem pagamento lançado; chave
+  `caixa_espera_{terminal}`; não deixa fechar o turno). Os botões somem em janela menor que 1140 px.
+- **Caixa 2** (`src/database/rede.py`, `SondaPrincipal`): uma linha própria pergunta ao principal a cada 3 s; três falhas
+  cortam a ligação presa e tudo responde na hora, com faixa na tela. Não vende sem o principal: só deixa de congelar.
+- **Fora da linha da tela** (`src/ui_qt/trabalho.py`): backup do fechamento e busca de foto.
+- **Erros corrigidos**: vendas de teste com pedido de totem (Belo Grill) e telas fechadas durante a busca (EA 2).
+- **Central**: "Saúde dos caixas" (`backend/saude_caixas.py`: a causa sai da trilha do vigia de travamento) e "Atualizar
+  todas as lojas agora".
+- **Aviso no celular** (`backend/avisos_celular.py`, Web Push): dono (fechamento com diferença, sangria, cancelamento, com
+  limites por loja) e fornecedor (caixa sem contato, erro novo, pedido de ajuda). A chave do servidor sai de
+  `PDV_LICENCA_CHAVE`: trocar esse arquivo desliga todos os aparelhos. No iPhone só com a página na Tela de Início.
+
+Testes: `tests.test_qt_adega_mouse`, `tests.test_sonda_principal`, `tests.test_avisos_celular`. Não visto de verdade: a
+notificação chegando num celular e a queda do caixa 1 numa loja.
+
+**Próxima versão, já combinada: maquininha Mercado Pago Point em todas as lojas.** Regra do dono: sempre dois caminhos,
+mandar para a Point ou só lançar no sistema. Na boate a maquininha vai até o quarto e o pagamento é lançado depois.
+
+---
+
 # Handoff: versão 1.14.70, parcial X tirada de longe e caixa ao vivo
 
 Pedido do dono em 31/12: tirar a parcial pela retaguarda, mais poder na central, economizar banco e caixa sem travar.
@@ -18,17 +44,6 @@ Pedido do dono em 31/12: tirar a parcial pela retaguarda, mais poder na central,
 Testes: `tests.test_caixa_ao_vivo`, `tests.test_qt_motivo_rapido`. Não visto numa loja de verdade: o tempo de resposta do
 caixa ao pedido (a pergunta à nuvem é a cada 5 s com a retaguarda ligada).
 
-Sugerido e ainda sem resposta: botões dos mais vendidos, venda em espera, edição própria da EA Superações.
-
----
-
-# Handoff: versão 1.14.69, senha para pagar a garota separada da sangria
-
-Pedido do dono em 31/12 (Casa Verde pedia senha com a opção desligada). Pagar a garota obedecia a `exigir_senha_sangria`;
-agora tem a própria, `exigir_senha_pagar_comissao`, que nasce com o valor que a da sangria tinha (`sementes.aplicar`). O
-pedido de senha diz qual opção o causou (`caixa._autorizar`). Continuam sempre pedindo, sem opção: cadastrar produto pelo
-leitor, reimprimir fechamento e devolução. Testes: `tests.test_qt_comissao`.
-
 ---
 
 # Handoff: versão 1.14.68, entrar como ADM sem fechar o sistema
@@ -38,34 +53,6 @@ cima do menu e o programa parecia travado. Agora o caixa é escondido enquanto o
 como estava. "Entrar como ADM" (Ctrl+Shift+A) existe também no menu, com ou sem caixa aberto (`app.pedir_adm`), e o X do
 menu no modo ADM volta ao operador. Testes: `tests.test_qt_modo_adm`. A cobertura da janela no Windows foi deduzida do
 código e do comportamento conhecido de janela filha, não vista numa máquina.
-
----
-
-# Handoff: visual novo do site willpdv.com.br (30/12/2026)
-
-Pedido do dono em 30/12: "o site está muito feio, mude totalmente o visual". Mexe só em `backend/site_web/`,
-`backend/site.py` e `tests/test_site.py`; preços, checkout, teste grátis, atendente, textos legais, links e metadados
-continuam os mesmos.
-
-- **Identidade**: a cor vem do ícone de cada programa. `data-edicao` no body (e em cada cartão de plano) comanda
-  `--cor`, `--cor-funda` e `--destaque`; `data-so` mostra a frase, o preço e a venda de exemplo da edição escolhida em
-  "Qual é o seu negócio?". Sem script fica no Will Adega.
-- **Saiu** a cena 3D (500 KB de script). Entraram capturas do painel e do cardápio com loja de exemplo (`tela-*.webp`):
-  se essas telas mudarem muito, refazer as capturas com dados fictícios, nunca com loja real.
-- **Preço de cartaz**: `site.preco_cartaz` separa R$, reais e centavos; `checkout.js` lê o texto do cartão, então o
-  texto sem as marcas precisa continuar igual ao `fmt_brl` (tem teste).
-- **Voltar atrás**: reverter o commit do visual na main (o Render publica sozinho) ou, no Render, voltar ao deploy
-  anterior.
-
----
-
-# Handoff: versão 1.14.67, na adega a quantidade vem antes de lançar
-
-Pedido do dono em 30/12: escolher o produto (Enter ou mouse) leva à quantidade e só depois lança. Em `src/ui_qt/caixa.py`,
-só na adega (`_caixa_de_adega`): item da lista da busca, botão Lançar e, com o modo leitor ligado, nome e código curto.
-Direto continuam `6*código` e o código de barras lido no F3. O segundo Enter usa o produto escolhido (`_escolha_valendo`),
-sem buscar o texto de novo. Código de barras lido no campo da quantidade não vira quantidade (`_enter_quantidade`, todas
-as edições). Testes: `tests.test_qt_busca_produto`.
 
 ---
 

@@ -607,6 +607,11 @@ _contador.instalar(app, Loja)
 _bandeira2.instalar(app, Loja)
 _recados.instalar(app, Loja)
 
+# Notificação no celular do dono e do fornecedor (backend/avisos_celular.py).
+from backend import avisos_celular as _avisos_celular  # noqa: E402
+
+_avisos_celular.instalar(app)
+
 # Retaguarda na nuvem: espelho dos cadastros e fila de alterações que o caixa aplica (backend/retaguarda.py).
 from backend import retaguarda as _retaguarda  # noqa: E402
 

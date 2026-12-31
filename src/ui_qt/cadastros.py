@@ -180,9 +180,17 @@ class FormularioCadastro(QDialog):
         from src.controllers import foto_produto_controller as fotos
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
-            achado = fotos.buscar_produto(self.campos["cbarra"].text(), http)
+            codigo = self.campos["cbarra"].text()
+            if http is None:
+                from src.ui_qt.trabalho import esperar
+                achado = esperar(lambda: fotos.buscar_produto(codigo))
+            else:
+                achado = fotos.buscar_produto(codigo, http)
         except ErroNegocio as erro:
             self.mensagem.setText(str(erro))
+            return False
+        except TimeoutError:
+            self.mensagem.setText("A base de produtos demorou demais. Cadastre digitando o nome.")
             return False
         finally:
             QApplication.restoreOverrideCursor()
