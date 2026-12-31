@@ -123,6 +123,9 @@ CONFIG_PADRAO = {
     # outros tipos de negócio (perfil_controller.py).
     "usar_garotas": "S", "usar_portaria": "S", "perfil_operacao": "boate",
     "papel_economico": "S", "papel_linhas_juntas": "S", "caixa_papel_de_parede": "S", "cor_da_casa": "auto",
+    # Segundo monitor virado para o cliente (src/ui_qt/tela_cliente.py): desligada até o dono pedir.
+    "tela_cliente": "N", "tela_cliente_itens": "balcao", "tela_cliente_vitrine": "auto", "tela_cliente_mensagem": "",
+    "tela_cliente_link": "", "tela_cliente_link_texto": "",
     # Página do porteiro no Wi-Fi do clube (src/porteiro): desligada até o admin definir o PIN e ligar.
     "porteiro_ativo": "N", "porteiro_porta": "8765",
     # Mesas e comandas no caixa: desligado, o caixa vende só no balcão (adega, comércio). Nasce ligado, como sempre foi.

@@ -62,6 +62,12 @@ ASSUNTOS = (
         Cartao("A cara da loja", ("cor_da_casa", "tema_visual", "caixa_papel_de_parede")),
         Cartao("Tela de venda", ("caixa_tela_cheia",))),
             palavras="modo escuro claro tema cor logo fundo visual verde azul roxo rosa vermelho laranja dourado"),
+    Assunto("tela_cliente", "Tela do cliente", "Um segundo monitor ou uma TV virada para quem compra.", (
+        Cartao("Usar", ("tela_cliente",)),
+        Cartao("Durante a venda", ("tela_cliente_itens",)),
+        Cartao("Com o caixa parado", ("tela_cliente_vitrine", "tela_cliente_mensagem", "tela_cliente_link",
+                                      "tela_cliente_link_texto"))),
+            liga="tela_cliente", palavras="segundo monitor tv televisão visor propaganda promoção vitrine qr instagram google"),
     Assunto("estoque", "Estoque e custo", "Avisos sobre o custo e a margem dos produtos.", (
         Cartao("Margem", ("margem_minima_pct",)),), palavras="lucro preço"),
     Assunto("mesas", "Mesas e comandas", "Para quem consome no local e paga na saída.", (
@@ -191,6 +197,14 @@ TEXTOS = {
     "tema_visual": ("Fundo das telas", ""),
     "caixa_tela_cheia": ("Abrir o caixa em tela cheia", "Ctrl+F entra e sai."),
     "caixa_papel_de_parede": ("Logotipo no fundo do caixa", "Bem claro, atrás da venda."),
+    # tela do cliente
+    "tela_cliente": ("Mostrar a venda no segundo monitor", "Itens, total, QR do Pix e troco. Parado, vira a vitrine da loja."),
+    "tela_cliente_itens": ("O que o cliente vê", "Na mesa e na comanda, o total só aparece na hora de receber."),
+    "tela_cliente_vitrine": ("O que passa na tela", "Cigarro e tabacaria ficam sempre de fora: propaganda deles é proibida."),
+    "tela_cliente_mensagem": ("Frase embaixo da logo", "Exemplo: Aberto até as 4h."),
+    "tela_cliente_link": ("Endereço que vira QR", "O link do Instagram, da avaliação no Google ou do WhatsApp. @nome vira o "
+                                                   "Instagram. Em branco, não há QR."),
+    "tela_cliente_link_texto": ("O que escrever ao lado do QR", "Em branco, o programa escolhe pelo endereço."),
     # estoque
     "margem_minima_pct": ("Avisar quando a margem ficar abaixo de (%)", "Aparece depois de atualizar o custo. 0 desliga."),
     # mesas

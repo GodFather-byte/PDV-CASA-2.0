@@ -1444,6 +1444,7 @@ class App:
         self.hora_de_atualizar = None               # troca de versão com o caixa parado (src/ui_qt/hora_de_atualizar.py)
         self._cara = ""                             # o visual que está na tela (src/core/visual_da_casa.py)
         self._timer_marca = None
+        self.segunda_tela = None                    # a tela virada para o cliente (src/ui_qt/tela_cliente.py)
         # A App não é QObject: sinal para método dela só por `ligar_metodo` (o porquê está em sinais.py).
         self._ao_sair = sinais.ligar_metodo(self.aplicacao.aboutToQuit, self, "finalizar")
 
@@ -1517,6 +1518,21 @@ class App:
             if not self.banco.remoto:
                 self._ligar_atualizacao()
         self.entrar()
+        if self._servicos_habilitados:
+            self._ligar_tela_do_cliente()
+
+    def _ligar_tela_do_cliente(self) -> None:
+        try:
+            from src.ui_qt.tela_cliente import SegundaTela
+            self.segunda_tela = SegundaTela(self.banco, self._janela_do_caixa)
+            self.segunda_tela.iniciar()
+        except Exception:  # noqa: BLE001 - sem ela o caixa vende igual
+            logging.getLogger("pdv.qt").exception("A tela do cliente ficou desligada.")
+
+    def _janela_do_caixa(self):
+        """A janela que o operador está usando: a tela do cliente nunca abre no monitor dela."""
+        caixa = self.principal.janelas.get("caixa") if self.principal is not None else None
+        return next((j for j in (caixa, self.principal, self.login) if j is not None and j.isVisible()), None)
 
     def _ligar_atualizacao(self) -> None:
         try:
@@ -1615,6 +1631,8 @@ class App:
             self.login.vestir()
         if self.principal is not None:
             self.principal.vestir()
+        if self.segunda_tela is not None:
+            self.segunda_tela.vestir()
 
     def conferir_marca(self) -> bool:
         """A logo, a cor da casa e a marca exclusiva podem mudar com o programa aberto (pela tela, pela retaguarda ou pela
@@ -1722,6 +1740,9 @@ class App:
             vigia.stop()
         if self._timer_marca is not None:
             self._timer_marca.stop()
+        if self.segunda_tela is not None:
+            self.segunda_tela.parar()
+            self.segunda_tela = None
         if self.hora_de_atualizar is not None:
             self.hora_de_atualizar.parar()
         sonda = getattr(self, "_sonda_principal", None)
@@ -1924,6 +1945,10 @@ def autoteste(pasta: Path) -> list[str]:
             janela = abrir()
             if janela is None or not janela.isVisible():
                 raise RuntimeError(f"A tela Qt {abrir.__name__} não abriu.")
+        # Sem o gerador de QR dentro do executável, o erro só apareceria com o cliente na frente esperando o Pix.
+        from src.ui_qt.desenho_cliente import pontos_do_qr
+        if len(pontos_do_qr("TESTE")) < 21:
+            raise RuntimeError("O QR da tela do cliente não foi gerado.")
         from src.ui_qt.comissao import DialogoAcerto, DialogoComissao
         for chave, valor in (("imprimir_via_comissao", "N"), ("comissao_na_linha", "S"),
                              ("comissao_em_pontos", "N"), ("comissao_pede_shows", "N"),

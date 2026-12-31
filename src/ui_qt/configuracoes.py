@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
 
 from src.controllers.config_controller import CAMPOS_CONFIG, CAMPOS_LOJA
 from src.controllers.integracoes_controller import IntegracoesController
+from src.controllers import tela_cliente_controller as cliente
 from src.core import assuntos_config as assuntos
 from src.core import edicao, visual_da_casa
 from src.core.erros import ErroNegocio, ErroPermissao
@@ -20,7 +21,8 @@ from src.core.identidade_visual import analisar, preparar_para_tela, preview_log
 from src.database.conexao import normalizar
 from src.sync import painel_envio, ponte
 from src.ui_qt import tema
-from src.ui_qt.amostra_visual import AmostraVisual, bolinha, cores_da_escolha
+from src.ui_qt.amostra_visual import AmostraCliente, AmostraVisual, bolinha, cores_da_escolha
+from src.ui_qt.tela_cliente import SEM_MONITOR, montar_vitrine
 from src.ui_qt.tema import texto
 
 
@@ -143,6 +145,7 @@ class JanelaConfiguracoes(QDialog):
         self._carregando = False
         self.assunto = None
         self.amostra = None                         # o caixa em miniatura (Aparência)
+        self.amostra_cliente = None                 # a tela do cliente em miniatura
         self._logo_escolhida = (None, None)         # (arquivo, logo analisada) de uma imagem ainda não salva
         self.setWindowTitle("Configurações da loja")
         self.resize(1000, 720)
@@ -355,6 +358,17 @@ class JanelaConfiguracoes(QDialog):
                 self.campos["config"][chave].currentIndexChanged.connect(self._mostrar_amostra)
             self.campos["loja"]["logotipo"].textChanged.connect(self._mostrar_amostra)
             corpo.addWidget(self._botao("Trocar a logo da loja…", self._ir_para_a_logo), 0, Qt.AlignmentFlag.AlignLeft)
+        elif cliente.LIGADA in chaves:
+            self.amostra_cliente = AmostraCliente()
+            corpo.addWidget(self.amostra_cliente)
+            self.lbl_monitor = texto("", "opcao_ajuda")
+            corpo.addWidget(self.lbl_monitor)
+        elif cliente.VITRINE in chaves:
+            campos = self.campos["config"]
+            for chave in (cliente.ITENS, cliente.VITRINE):
+                campos[chave].currentIndexChanged.connect(self._mostrar_amostra_cliente)
+            for chave in (cliente.MENSAGEM, cliente.LINK, cliente.LINK_TEXTO):
+                campos[chave].textChanged.connect(self._mostrar_amostra_cliente)
         elif "nfce_emissao" in chaves:
             self.btn_integracoes = self._botao("O que falta para emitir…", self.mostrar_integracoes)
             corpo.addWidget(self.btn_integracoes, 0, Qt.AlignmentFlag.AlignLeft)
@@ -631,6 +645,19 @@ class JanelaConfiguracoes(QDialog):
             editor.setItemIcon(i, bolinha(cores_da_escolha(editor.itemData(i), logo, modo)["acao"]))
         self.amostra.mostrar(editor.currentData() or visual_da_casa.AUTO, logo, modo)
 
+    def _mostrar_amostra_cliente(self, *_):
+        """A tela do cliente com o que está escrito aqui, ainda sem salvar, e se há onde ela aparecer."""
+        if self.amostra_cliente is None or self._carregando:
+            return
+        campos, banco = self.campos["config"], self.ctx.banco
+        escolha = cliente.vitrine_escolhida(banco, campos[cliente.VITRINE].currentData())
+        vitrine = montar_vitrine(banco, cliente.mais_pedidos(banco, cliente.mais_vendidos(banco)) if escolha == "produtos" else [],
+                                 escolha=escolha, mensagem=campos[cliente.MENSAGEM].text().strip(),
+                                 link=cliente.montar_link(campos[cliente.LINK].text(), campos[cliente.LINK_TEXTO].text()))
+        self.amostra_cliente.mostrar(vitrine, campos[cliente.ITENS].currentData() != "nunca")
+        tela = getattr(getattr(self.parent(), "app", None), "segunda_tela", None)
+        self.lbl_monitor.setText(tela.situacao() if tela is not None else SEM_MONITOR)
+
     def _carregar(self, secao):
         carregar = self.ctx.config.loja if secao == "loja" else self.ctx.config.todas
         dados = carregar()
@@ -648,6 +675,8 @@ class JanelaConfiguracoes(QDialog):
         self._contar()
         self._marcar_desligados()
         self._mostrar_amostra()
+        if secao == "config":
+            self._mostrar_amostra_cliente()
 
     def recarregar(self):
         try:
@@ -719,6 +748,9 @@ class JanelaConfiguracoes(QDialog):
         """Tira os segredos da tela e relê o que o controlador normalizou. False quando não deu para reler."""
         if CHAVES_VISUAIS & set(mudancas):
             self._vestir()
+        tela = getattr(getattr(self.parent(), "app", None), "segunda_tela", None)
+        if tela is not None and cliente.CHAVES & set(mudancas):
+            tela.conferir()                         # ligou, desligou ou mudou a vitrine: vale na hora
         if secao == "config":
             self._carregando = True
             for chave in SEGREDOS:

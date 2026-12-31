@@ -200,6 +200,28 @@ A cor vem de uma receita só (`src/core/cores_da_casa.py`), testada em todo o c�
 verde continua sendo "certo", o vermelho "cancelar" e o rosa a comissão, em qualquer cor de loja. Isto não é a marca exclusiva:
 nome do programa, ícone, atalho e aplicativo continuam os da edição.
 
+## Tela do cliente (segundo monitor ou TV)
+
+Um monitor ou uma TV ligada no computador do caixa, virada para quem compra. Vale em todas as edições e nasce desligada.
+
+- **Vendendo:** itens, total e quanto o cliente economizou com promoção, atacado ou desconto. Recebendo: o que já foi pago, o que
+  falta e o troco. No Pix integrado, o QR grande.
+- **Caixa parado:** a logo da loja, as promoções que valem naquela hora e os mais vendidos, com o preço do momento. Cabem uma
+  frase e um QR para o Instagram, a avaliação no Google ou o WhatsApp.
+- **Mesa e comanda:** só o total, e só na hora de receber. Chamar a comanda para lançar um item não mostra a conta de ninguém
+  para a fila. Fiado, entrega e conta de garota nunca aparecem.
+
+**Para ligar:** encaixe o monitor ou a TV no computador (HDMI), aperte **Windows + P** e escolha **Estender**; depois, em
+Configurações > Tela do cliente, marque **Mostrar a venda no segundo monitor**. A tela mostra uma amostra e avisa se achou o
+monitor. Se a TV corta as bordas da imagem, troque o formato da imagem dela para "tela cheia sem corte" (Just Scan, 1:1).
+
+- O caixa precisa ficar no monitor **principal** do Windows: a tela do cliente nunca abre nele. Sem o cabo ela some, e o caixa
+  continua igual.
+- Cigarro, narguilé e tabacaria não entram na vitrine: a propaganda deles é proibida (Lei 9.294/1996, art. 3º). Na venda, eles
+  aparecem como qualquer item.
+- Para tirar um produto da lista dos mais vendidos, esconda o botão dele no caixa: ele sai dos dois lugares.
+- Na boate e no hotel, o automático passa só as promoções; quem quiser os mais vendidos escolhe em "O que passa na tela".
+
 ## Produto novo no leitor
 
 Quando o leitor passa um código que a loja não tem, o caixa abre **uma tela só** de "Produto novo" com nome (já
