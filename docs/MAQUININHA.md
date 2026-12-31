@@ -27,10 +27,11 @@ Modelos que o Mercado Pago lista para isso: Point Smart 1, Point Smart 2, Point 
 | Situação | O que fazer |
 |---|---|
 | Receber no cartão | **Enter** manda. **L** só lança no sistema. **Esc** volta. |
-| O cliente está na mesa ou no quarto | Mande, toque em **Levar até o cliente (F)** e siga atendendo. O pagamento entra sozinho na conta certa. |
+| O cliente está na mesa ou no quarto | Mande, toque em **Levar até o cliente (F)** e siga atendendo. O pagamento entra sozinho na conta certa, que fica no mapa como **Paga: só falta fechar**. |
 | Não apareceu na maquininha | Toque em **Atualizar** nela e veja se ela está com internet. |
 | Cartão recusado | A tela diz o motivo. **Enter** tenta de novo com uma cobrança nova. |
 | Desistiu | **Esc** cancela. Se a maquininha não deixar, cancele nela: a tela explica. |
+| Sem internet no caixa | A tela diz que a cobrança não saiu. **L** lança no sistema, ou tente de novo quando voltar. |
 | A internet caiu no meio | **Tentar de novo** repete a mesma cobrança. O Mercado Pago não cobra duas vezes. |
 | Aprovou e não entrou na venda | O botão **Maquininha: resolver** aparece no caixa. |
 
@@ -44,7 +45,8 @@ No fechamento do turno, a conferência do cartão separa o que o Mercado Pago co
 1. A cobrança é gravada antes de sair. Mandar de novo usa a mesma chave, e o Mercado Pago não cria outra.
 2. A conta que já tem cartão na maquininha não recebe de outro jeito nem é cancelada sem resolver esse antes.
 3. O pagamento só entra se o valor e a referência aprovados forem os da cobrança. Resultado final não muda com aviso atrasado.
-4. Se a luz cair no meio, ao abrir o caixa ele pergunta ao Mercado Pago o que aconteceu.
+4. Se a luz cair no meio, ao abrir o caixa ele pergunta ao Mercado Pago o que aconteceu. Se nem ele souber dizer, a cobrança aparece em
+   **Maquininha: resolver** para o operador olhar na maquininha ou no aplicativo. Nenhuma some calada.
 
 ## Limites de hoje
 

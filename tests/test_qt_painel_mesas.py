@@ -43,6 +43,7 @@ class TesteModeloDosCartoes(unittest.TestCase):
             mesa("C4", recebido_cent=400), mesa("C5", recebido_cent=1000)])
         self.assertEqual([t["estado"] for t in tiles[1:]], ["consumindo", "conta", "parada", "parcial", "acerto"])
         self.assertEqual(tiles[4]["falta"], "6,00")
+        self.assertEqual([detalhes(t)[1:] for t in tiles[4:]], [("Falta R$ 6,00", "ambar"), ("Paga: só falta fechar", "verde")])
 
     def test_prepago_mostra_saldo_e_nao_falta(self):
         t = montar_tiles([mesa("C9", total=300, recebido_cent=1000, prepago=True)])[1]

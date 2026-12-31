@@ -13,11 +13,16 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+import requests
+from urllib3.exceptions import MaxRetryError, NewConnectionError, ProtocolError
+
 from src.controllers.point_controller import PointController
+from src.core import formatacao as fmt
 from src.core.erros import ErroNegocio
-from src.pagamentos.mercadopago_point import ErroPoint, MercadoPagoPoint, Resposta, Terminal, valor_em_reais
+from src.pagamentos.mercadopago_point import (NAO_ACHOU, SEM_CONEXAO, ErroPoint, MercadoPagoPoint, Resposta, Terminal,
+                                              valor_em_reais)
 from src.ui_qt import cobranca_cartao as tela
-from tests.servidor_point import TERMINAL, ServidorPoint
+from tests.servidor_point import TERMINAL, SemInternet, ServidorPoint
 from tests.test_caixa import BaseCaixa
 from tests.test_qt_caixa import BaseCaixaQt
 
@@ -136,10 +141,34 @@ class TesteContraOServidor(unittest.TestCase):
                 self.assertTrue(r.order_id)
 
     def test_busca_que_nao_acha_nao_diz_que_nao_existe(self):
+        """A documentação só garante a busca das vendas de internet. Se ela não trouxer a da maquininha, quem responde é o operador."""
         self.mp.repetida, self.mp.perde_resposta, self.mp.busca_funciona = "409", True, False
         self.criar()
-        self.assertIsNone(self.criar().situacao)
-        self.assertIsNone(self.point.procurar("venda-1").situacao)
+        r = self.criar()                                 # a chave repetida prova que a primeira chegou lá
+        self.assertEqual(r.situacao, "conferir")
+        self.assertIn("Olhe na maquininha", r.mensagem)
+        procurada = self.point.procurar("venda-1")
+        self.assertEqual((procurada.situacao, procurada.codigo), (None, NAO_ACHOU))
+        self.mp.falhas = [SemInternet()]
+        self.assertEqual(self.point.procurar("venda-1").codigo, "")                    # sem internet não é "não achou"
+
+    def test_so_diz_que_nao_saiu_quando_a_conexao_nem_abriu(self):
+        erros = requests.exceptions
+        nem_abriu = erros.ConnectionError(MaxRetryError(None, "/v1/orders", NewConnectionError(None, "sem rede")))
+        caiu_no_meio = erros.ConnectionError(ProtocolError("Connection aborted.", ConnectionResetError(104, "reset")))
+        for falha, esperado in ((nem_abriu, ("erro", SEM_CONEXAO)), (erros.ConnectTimeout(), ("erro", SEM_CONEXAO)),
+                                (caiu_no_meio, (None, "")), (erros.ReadTimeout(), (None, ""))):
+            with self.subTest(type(falha).__name__):
+                self.mp.falhas = [falha]
+                r = self.criar()
+                self.assertEqual((r.situacao, r.codigo), esperado)
+        self.mp.falhas = [nem_abriu]
+        self.assertIsNone(self.point.consultar("ORD1").situacao)                       # ao consultar, sem internet é "não sei"
+
+    def test_resposta_sem_situacao_nao_vira_cobranca_enviada(self):
+        point = MercadoPagoPoint(FICHA, HttpFalso((200, {}), (200, {"id": "ORD1"})))
+        self.assertIsNone(point.criar(100, "r", TERMINAL).situacao)
+        self.assertIsNone(point.consultar("ORD1").situacao)
 
     def test_maquininha_ocupada_por_outra_e_pela_propria(self):
         primeira = self.criar()
@@ -343,16 +372,42 @@ class TesteControlador(BasePoint):
         self.aprovar(c)
         self.assertEqual([x["id"] for x in self.point.sem_venda()], [c["id"]])              # o dinheiro aparece para resolver
 
-    def test_a_que_perdeu_a_resposta_e_procurada_e_depois_esquecida(self):
+    def test_sem_internet_a_cobranca_que_nao_saiu_nao_deixa_duvida(self):
+        nem_saiu = Resposta("erro", "Sem internet no caixa: a cobrança não saiu daqui.", SEM_CONEXAO)
+        self.provedor.ao_criar = nem_saiu
+        self.assertEqual((self.cobrar()["situacao"], self.point.no_caminho()), ("erro", []))
+        self.provedor.ao_criar = Resposta(None, "Sem conexão")
+        c = self.point.marcar_envio(self.cobrar()["id"])                          # esta pode ter chegado: o reenvio não a encerra
+        self.assertEqual(self.point.aplicar(c["id"], nem_saiu), "enviando")
+
+    def test_a_que_perdeu_a_resposta_e_procurada_e_nunca_esquecida(self):
+        """A luz cai no envio e a maquininha, com chip próprio, aprova. O caixa só volta horas depois."""
         self.provedor.ao_criar = Resposta(None, "Sem conexão")
         c = self.cobrar()
-        self.assertEqual(self.point.aplicar(c["id"], self.point.acompanhar(c)), "enviando")
+        nao_achou = Resposta(None, "O Mercado Pago não disse se a cobrança chegou à maquininha.", NAO_ACHOU)
+        self.provedor.ao_procurar = nao_achou
+        self.assertEqual(self.point.aplicar(c["id"], self.point.acompanhar(c)), "enviando")                  # ainda dá para pagar nela
         self.assertEqual((self.provedor.procuradas, len(self.provedor.criadas)), ([c["referencia"]], 1))     # nunca manda de novo
-        self.point.esquecer_sem_resposta()
-        self.assertEqual(self.point.obter(c["id"])["situacao"], "enviando")
-        self.banco.executar("UPDATE point_cobrancas SET criada_em = '2020-01-01 00:00:00'")
-        self.point.esquecer_sem_resposta()
-        self.assertEqual(self.point.obter(c["id"])["situacao"], "vencida")
+        self.banco.executar("UPDATE point_cobrancas SET criada_em = ?, enviada_em = ?", (fmt.somar_dias(fmt.hoje(), -1) + " 22:00:00",) * 2)
+        self.assertEqual(self.point.aplicar(c["id"], Resposta(None, "Sem conexão")), "enviando")             # sem internet: continua
+        self.assertEqual([x["id"] for x in self.point.no_caminho()], [c["id"]])
+        self.assertEqual(self.point.aplicar(c["id"], nao_achou), "conferir")                                 # ninguém sabe: pergunta
+        self.assertEqual([x["id"] for x in self.point.sem_venda()], [c["id"]])
+        self.assertIn("aplicativo deles", self.point.obter(c["id"])["mensagem"])
+        self.assertEqual(self.aprovar(c), "aprovado")                                                        # e se aparecer, vale
+
+    def test_o_prazo_conta_do_ultimo_envio(self):
+        self.provedor.ao_criar = Resposta(None, "Sem conexão")
+        c = self.cobrar()
+        self.banco.executar("UPDATE point_cobrancas SET criada_em = ?, enviada_em = criada_em", (fmt.hoje() + " 00:00:01",))
+        c = self.point.marcar_envio(c["id"])
+        self.assertEqual(self.point.aplicar(c["id"], Resposta(None, "", NAO_ACHOU)), "enviando")
+
+    def test_trocar_de_maquininha_nao_esquece_a_cobranca_da_antiga(self):
+        c = self.cobrar(1000)
+        self.banco.cfg_set("point_terminal_id", "OUTRA__0001")
+        self.assertEqual([x["id"] for x in self.point.no_caminho()], [c["id"]])
+        self.point.preparar(self.vid, 600, self.credito)                          # a nova está livre
 
     def test_aprovacao_de_outro_valor_ou_outra_venda_nao_entra(self):
         for mudou in ({"valor_cent": 1}, {"referencia": "outra"}):
@@ -610,8 +665,45 @@ class TesteCaixaComMaquininha(BaseTela):
         self.j.vigia_maquininha.olhar()
         self.assertEqual([v for v, _ in self.pagamentos(primeira)], [1600])
         self.assertEqual(self.pagamentos(), [])
-        self.assertIn("Comanda 12", self.j.lbl_status.text())
+        self.assertIn("16,00 em Comanda 12. Conta paga: só falta fechar.", self.j.lbl_status.text())
         self.assertTrue(self.j.btn_maquininha.isHidden())
+
+    def test_parte_da_conta_paga_longe_diz_quanto_falta(self):
+        self.receber(lambda janela: (janela.mandar(), janela.deixar_para_depois()), valor="10,00")
+        self.provedor.ao_consultar = APROVADO
+        self.j.vigia_maquininha.olhar()
+        self.assertIn("10,00 em Balcão. Falta R$ 6,00.", self.j.lbl_status.text())
+
+    def test_sem_internet_diz_que_nada_saiu_e_lanca_a_mao(self):
+        def roteiro(janela):
+            self.provedor.ao_criar = Resposta("erro", "Sem internet no caixa: a cobrança não saiu daqui.", SEM_CONEXAO)
+            janela.mandar()
+            self.assertEqual((janela.estado, self.a_vista(janela)), ("falhou", {"mandar", "lancar", "sair"}))
+            self.assertIn("não saiu daqui", janela.lbl_dica.text())
+            janela.botoes["lancar"].click()
+        self.receber(roteiro)
+        self.assertEqual(([v for v, _ in self.pagamentos()], self.cobranca()["situacao"]), ([1600], "erro"))
+        self.assertTrue(self.j.btn_maquininha.isHidden())                          # nada fica para resolver
+
+    def test_vigia_continua_depois_de_um_erro_e_uma_cobranca_nao_esconde_a_outra(self):
+        self.receber(lambda janela: (janela.mandar(), janela.deixar_para_depois()))
+        vigia = self.j.vigia_maquininha
+        with mock.patch.object(PointController, "no_caminho", side_effect=OSError("banco ocupado")), self.assertLogs("pdv.maquininha"):
+            vigia.olhar()
+        self.assertTrue(vigia._relogio.isActive())
+        point, boa = self.j.point, self.cobranca()
+        point.desistir(boa["id"])
+        ruim = point.marcar_envio(point.preparar(self.j.venda_id, 100, self.tipo("Cartão Crédito"))["id"])
+        point.aplicar(ruim["id"], Resposta("enviada", order_id="ORD-RUIM"))
+        self.banco.executar("UPDATE point_cobrancas SET desistiu = 0, order_id = 'ORD-BOA' WHERE id = ?", (boa["id"],))
+
+        def consultar(order_id):
+            if order_id == "ORD-RUIM":
+                raise AttributeError("resposta estranha")
+            return replace(APROVADO, order_id=order_id, valor_cent=1600, referencia=boa["referencia"])
+        with mock.patch.object(self.provedor, "consultar", consultar), self.assertLogs("pdv.maquininha"):
+            vigia.olhar()
+        self.assertEqual(([v for v, _ in self.pagamentos()], point.obter(ruim["id"])["situacao"]), ([1600], "enviada"))
 
     def test_recusado_longe_do_caixa_avisa(self):
         self.receber(lambda janela: (janela.mandar(), janela.deixar_para_depois()))
@@ -838,6 +930,18 @@ class TesteTelaCobrancas(BaseTela):
                 self.tirar_pagamento()
             self.provedor.ao_consultar = Resposta("na_maquininha", order_id="ORD1")
 
+    def test_conferir_a_que_se_perdeu_pergunta_ao_operador(self):
+        self.provedor.ao_criar = Resposta(None, "Sem conexão")
+        self.receber(lambda janela: (janela.mandar(), janela.reject()))
+        self.provedor.ao_procurar = Resposta(None, "O Mercado Pago não disse se a cobrança chegou à maquininha.", NAO_ACHOU)
+        janela = self.abrir()
+        janela.conferir()
+        self.assertEqual((janela.aviso.text(), self.cobranca()["situacao"]), (self.provedor.ao_procurar.mensagem, "enviando"))
+        self.banco.executar("UPDATE point_cobrancas SET enviada_em = ?", (fmt.somar_dias(fmt.hoje(), -1) + " 22:00:00",))
+        janela.conferir()
+        self.assertEqual((self.cobranca()["situacao"], janela.botoes["cancelar"].text()), ("conferir", "Não aprovou"))
+        self.assertIn("1 para resolver", janela.aviso.text())
+
     def test_erro_ao_devolver_nao_some_com_o_dinheiro(self):
         self.provedor.ao_criar = APROVADO
         self.receber(lambda janela: janela.mandar())
@@ -962,6 +1066,10 @@ class TesteFechamentoEConfiguracoes(BaseTela):
         self.receber(lambda janela: janela.mandar())
         self.tirar_pagamento()
         self.assertIn("Maquininha: R$ 16,00 aprovados que não estão em venda nenhuma (1)", self.j._avisos_turno())
+
+    def test_trocar_o_turno_lembra_do_cartao_que_esta_com_o_cliente(self):
+        self.receber(lambda janela: (janela.mandar(), janela.deixar_para_depois()))
+        self.assertIn("Maquininha: R$ 16,00 ainda esperando o cliente", self.j._avisos_turno())
 
     def test_menu_so_mostra_a_maquininha_para_quem_usa(self):
         self.assertTrue(self.j.acoes["maquininha"].isVisible())
