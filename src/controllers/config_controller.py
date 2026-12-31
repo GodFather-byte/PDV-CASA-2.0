@@ -58,6 +58,7 @@ CAMPOS_CONFIG = [
     ("caixa_tela_cheia", "Abrir o caixa em tela cheia (Ctrl+F alterna)", "sn", "Aparência"),
     ("pagamento_direto", "Recebimento direto: Enter vai ao valor já preenchido (na forma que começa marcada) e, com a "
      "conta paga, a venda fecha sozinha; a letra troca a forma (D débito, C crédito, P Pix)", "sn", "Caixa"),
+    ("mais_vendidos_caixa", "Botões dos produtos mais vendidos ao lado da venda (para quem usa o mouse)", "sn", "Caixa"),
     ("forma_inicial_venda", "Forma de pagamento que começa marcada a cada venda (quem recebe no Enter sem escolher lança "
      "nela)", "escolha", "Caixa",
      [("dinheiro", "Dinheiro"),

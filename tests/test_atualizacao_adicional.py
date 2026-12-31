@@ -151,7 +151,7 @@ class TesteTelas(unittest.TestCase):
         falso._finalizada = False
         falso._atualizando_adicional = False
         falso.ctx.operador = None
-        falso.banco.valor.side_effect = rede.ErroVersaoDiferente("x", "99.0.0", "https://n", "")
+        falso._sonda_principal.versao_diferente = rede.ErroVersaoDiferente("x", "99.0.0", "https://n", "")
         falso._atualizar_adicional_em_uso = lambda e: modulo.App._atualizar_adicional_em_uso(falso, e)
         with mock.patch("src.ui_qt.rede_caixas.atualizar_adicional", return_value={"acao": "instalar"}) as atualizar, \
                 mock.patch.object(modulo.QMessageBox, "question") as pergunta:

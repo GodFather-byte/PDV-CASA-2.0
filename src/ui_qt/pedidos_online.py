@@ -101,9 +101,12 @@ class VigiaPedidosOnline(QObject):
                         pix_pedido.processar(dados_pix, pedidos, provedor, http)
                     except Exception:  # noqa: BLE001 - o Pix tenta de novo na próxima volta
                         pass
-                self.chegou.emit(pedidos, erro)
             except Exception as e:  # noqa: BLE001 - sem rede: tenta de novo na próxima volta
-                self.chegou.emit([], str(e))
+                pedidos, erro = [], str(e)
+            try:
+                self.chegou.emit(pedidos, erro)
+            except RuntimeError:                    # a janela fechou enquanto a nuvem respondia
+                pass
 
         self._buscando = True
         if sincrono:
@@ -160,7 +163,10 @@ class VigiaPedidosOnline(QObject):
             for janela in self.ouvintes:
                 avisar = getattr(janela, "avisar", None)
                 if callable(avisar):
-                    avisar(texto)
+                    try:
+                        avisar(texto)
+                    except RuntimeError:            # janela do caixa já destruída: sai da lista
+                        self.ouvintes = [o for o in self.ouvintes if o is not janela]
 
     def _botoes_vivos(self) -> list:
         vivos = []

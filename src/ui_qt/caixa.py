@@ -234,6 +234,7 @@ class Dialogos:
         return next((v for v, t in opcoes if t == dlg.textValue()), None)
 
 
+QUANTIDADES_RAPIDAS = (1, 2, 3, 6, 12)
 MOTIVOS_CANCELAMENTO = ("Cliente desistiu", "Lançado errado", "Quantidade errada", "Troca de produto", "Produto em falta",
                         "Produto com defeito")
 
@@ -449,6 +450,16 @@ class JanelaCaixa(QMainWindow):
         self._timer_bandeira2.timeout.connect(rede.tolerar_queda(self.atualizar_bandeira2, "bandeira2"))
         self._timer_bandeira2.start()
         self.atualizar_bandeira2()
+        self.lbl_rede = _rotulo("SEM LIGAÇÃO COM O CAIXA PRINCIPAL", "aviso_fechamento")
+        self.lbl_rede.setWordWrap(False)
+        self.lbl_rede.setToolTip(rede.MSG_FORA)
+        self.lbl_rede.setVisible(False)
+        cabecalho.addWidget(self.lbl_rede)
+        if self.ctx.banco.remoto:                         # lê só a memória da sonda: não vai à rede
+            self._timer_rede = QTimer(self)
+            self._timer_rede.setInterval(1000)
+            self._timer_rede.timeout.connect(self._mostrar_rede)
+            self._timer_rede.start()
         self.lbl_fechamento = _rotulo("", "aviso_fechamento")       # fechamento por horário: passou da hora de trocar o turno
         self.lbl_fechamento.setWordWrap(False)            # uma linha só: texto curto, o resto vai na dica e no aviso da venda
         self.lbl_fechamento.setVisible(False)
@@ -583,6 +594,20 @@ class JanelaCaixa(QMainWindow):
             self.btn_chamar.hide()
             self.cartoes.hide()
 
+        self.mais_vendidos = None
+        if self._quantidade_antes and self.ctx.banco.cfg_bool("mais_vendidos_caixa", True):
+            from src.ui_qt.mais_vendidos import PainelMaisVendidos
+            self.mais_vendidos = PainelMaisVendidos(self)
+            self.mais_vendidos.setObjectName("cartao")
+            self.mais_vendidos.escolhido.connect(self._produto_do_botao)
+            self.mais_vendidos.arrumar.connect(self._arrumar_mais_vendidos)
+            grade.addWidget(self.mais_vendidos)
+            self._carregar_mais_vendidos()
+            self._timer_mais_vendidos = QTimer(self)          # preço e ordem mudam: refaz sem reabrir o caixa
+            self._timer_mais_vendidos.setInterval(10 * 60 * 1000)
+            self._timer_mais_vendidos.timeout.connect(rede.tolerar_queda(self._carregar_mais_vendidos, "mais vendidos"))
+            self._timer_mais_vendidos.start()
+
         # Produtos e pagamento lado a lado; embaixo dos dois, a linha dos quartos (quando o módulo está ligado).
         lado = QVBoxLayout()
         lado.setSpacing(8)
@@ -668,6 +693,23 @@ class JanelaCaixa(QMainWindow):
         self.lbl_achado = _rotulo("", "achado")
         self.lbl_achado.hide()
         c_cen.addWidget(self.lbl_achado)
+        # Adega: quantidade com um clique. Só aparece com o produto escolhido; o clique já lança aquela quantidade.
+        self.linha_qtd_rapida = QWidget()
+        self.linha_qtd_rapida.setObjectName("linha")
+        rapida = QHBoxLayout(self.linha_qtd_rapida)
+        rapida.setContentsMargins(0, 0, 0, 0)
+        rapida.addWidget(_rotulo("Lançar:", "mudo"))
+        self.btns_qtd_rapida = {}
+        for n in QUANTIDADES_RAPIDAS:
+            b = QPushButton(str(n))
+            b.setFocusPolicy(Qt.NoFocus)
+            b.setMinimumHeight(34)
+            b.setToolTip(f"Lança {n} unidade(s) do produto escolhido")
+            b.clicked.connect(lambda _=False, q=n: self._quantidade_rapida(q))
+            rapida.addWidget(b, 1)
+            self.btns_qtd_rapida[n] = b
+        self.linha_qtd_rapida.hide()
+        c_cen.addWidget(self.linha_qtd_rapida)
         # Sugestões sobre a lista de itens: não empurram pagamento nem quartos.
         self.lista_produtos = QListWidget(self)
         self.lista_produtos.setWindowFlags(Qt.Popup)
@@ -746,6 +788,16 @@ class JanelaCaixa(QMainWindow):
         self.btn_cancelar_venda.setObjectName("cancelar")
         self.btn_cancelar_venda.clicked.connect(self.cancelar_venda)
         botoes.addWidget(self.btn_cancelar_venda)
+        self.btn_espera = QPushButton("Deixar em espera")
+        self.btn_espera.setToolTip("Guarda esta venda e abre outra: o cliente foi buscar mais uma coisa")
+        self.btn_espera.clicked.connect(self.deixar_em_espera)
+        self.btn_espera.setVisible(self._quantidade_antes)
+        botoes.addWidget(self.btn_espera)
+        self.btn_retomar = QPushButton("")
+        self.btn_retomar.setObjectName("rosa")
+        self.btn_retomar.clicked.connect(self.retomar_espera)
+        self.btn_retomar.hide()
+        botoes.addWidget(self.btn_retomar)
         botoes.addStretch(1)
         self.btn_pagar_garota = QPushButton("Pagar garota")
         self.btn_pagar_garota.setObjectName("rosa")
@@ -859,6 +911,23 @@ class JanelaCaixa(QMainWindow):
         recebido.addWidget(self.ent_valor, 1)
         recebido.addWidget(self.btn_receber)
         c_dir.addLayout(recebido)
+        self.linha_dinheiro = QWidget()               # adega: a nota que o cliente deu, com um clique
+        self.linha_dinheiro.setObjectName("linha")
+        notas = QHBoxLayout(self.linha_dinheiro)
+        notas.setContentsMargins(0, 0, 0, 0)
+        notas.setSpacing(4)
+        self.btns_dinheiro = {}
+        for cent, texto_nota in ((None, "Valor certo"), (2000, "R$ 20"), (5000, "R$ 50"), (10000, "R$ 100")):
+            b = QPushButton(texto_nota)
+            b.setFocusPolicy(Qt.NoFocus)
+            b.setMinimumHeight(34)
+            b.setStyleSheet("padding: 2px 4px;")
+            b.setToolTip("Recebe em dinheiro" + ("" if cent is None else " e mostra o troco"))
+            b.clicked.connect(lambda _=False, c=cent: self._dinheiro_rapido(c))
+            notas.addWidget(b, 1)
+            self.btns_dinheiro[cent] = b
+        self.linha_dinheiro.setVisible(self._quantidade_antes)
+        c_dir.addWidget(self.linha_dinheiro)
         self.lista_pagamentos = QListWidget()
         self.lista_pagamentos.setAccessibleName("Pagamentos recebidos")
         self.lista_pagamentos.setMinimumHeight(28)
@@ -1238,6 +1307,8 @@ class JanelaCaixa(QMainWindow):
         self.btn_pagar_garota.setVisible(pode_pagar_garota)
         self.btn_cancelar_item.setEnabled(tem_itens or self._a_pagar_na_comanda())
         self.btn_cancelar_venda.setEnabled(v is not None)
+        self.btn_espera.setEnabled(bool(itens) and v["modalidade"] == "balcao" and not pags)
+        self._mostrar_espera()
         caderneta = bool(v and v["modalidade"] == "caderneta")
         self.btn_receber.setEnabled(not caderneta if tem_itens else caderneta)
         self.btn_remover_pag.setEnabled(bool(pags))
@@ -2109,6 +2180,7 @@ class JanelaCaixa(QMainWindow):
         self.lista_produtos.hide()
         self._achado = None
         self.lbl_achado.hide()
+        self.linha_qtd_rapida.hide()
 
     def voltar_a_busca(self, texto: str | None = None) -> None:
         """Desiste do produto achado (ou da lista) sem lançar nada e devolve o cursor ao campo da busca.
@@ -2173,6 +2245,7 @@ class JanelaCaixa(QMainWindow):
 
     def _atualizar_achado(self, _texto: str = "") -> None:
         p = self._achado
+        self.linha_qtd_rapida.setVisible(self._quantidade_antes and p is not None and not p.get("balanca"))
         if p is None:
             self.lbl_achado.hide()
             return
@@ -2336,8 +2409,9 @@ class JanelaCaixa(QMainWindow):
         self.avisar("Buscando o nome e a foto do produto na internet…", AMBAR)
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
-            return fotos.buscar_produto(cbarra)
-        except ErroNegocio:
+            from src.ui_qt.trabalho import esperar
+            return esperar(lambda: fotos.buscar_produto(cbarra), 8)
+        except (ErroNegocio, TimeoutError):
             return {"nome": "", "foto": None}
         finally:
             QApplication.restoreOverrideCursor()
@@ -2356,6 +2430,120 @@ class JanelaCaixa(QMainWindow):
         """Botão Lançar. Na adega, com o produto ainda não conferido e a quantidade intocada, leva à quantidade primeiro."""
         intocada = self.ent_qtd.text().strip() in ("", "1")
         self.lancar_item(pedir_quantidade=self._quantidade_antes and not self._escolha_valendo() and intocada)
+
+    # ---- adega, para quem usa o mouse: mais vendidos, quantidade e dinheiro com um clique, venda em espera
+    def _carregar_mais_vendidos(self) -> None:
+        if self.mais_vendidos is None:
+            return
+        from src.controllers.mais_vendidos_controller import MaisVendidosController
+        self.mais_vendidos.mostrar(MaisVendidosController(self.ctx.banco).lista(), self.ctx.produtos.bandeira2())
+
+    def _produto_do_botao(self, produto_id: int) -> None:
+        """O botão só escolhe o produto: a quantidade vem antes de lançar, como na busca. Se o operador já tinha digitado
+        a quantidade (6 e depois o botão), ela vale e o item entra."""
+        if not self._pronto() or self._ocupado:
+            return
+        p = self.ctx.produtos.por_id(produto_id)
+        if p is None or not p["ativo"]:
+            self._carregar_mais_vendidos()
+            self.avisar("Este produto saiu do cadastro.", VERMELHO)
+            return
+        digitada = self._achado is None and self.ent_qtd.text().strip() not in ("", "1")
+        self._esconder_produtos()
+        self.ent_codigo.setText(p["nome"])
+        self.lancar_item(pedir_quantidade=not digitada, produto_id=produto_id)
+
+    def _arrumar_mais_vendidos(self) -> None:
+        if self.ctx.operador is None or not (self.ctx.acesso.pode(self.ctx.operador, "cad_produtos") or self._pedir_supervisor(
+                "cad_produtos", "Arrumar os botões do caixa sempre exige senha de supervisor ou ADM:")):
+            return
+        from src.ui_qt.mais_vendidos import ArrumarMaisVendidos
+        janela = ArrumarMaisVendidos(self.ctx, self)
+        janela.exec()
+        janela.deleteLater()
+        self._carregar_mais_vendidos()
+        self.ent_codigo.setFocus()
+
+    def _quantidade_rapida(self, quantidade: int) -> None:
+        if self._achado is None or not self._escolha_valendo():
+            return
+        self.ent_qtd.setText(str(quantidade))
+        self.lancar_item()
+
+    def _dinheiro_rapido(self, cent: int | None) -> None:
+        """Recebe em dinheiro o valor certo (None) ou a nota que o cliente deu. Nota menor que a conta não entra: seria
+        um pagamento pela metade sem o operador perceber."""
+        if not self._pode_operar():
+            return
+        v = self.venda()
+        if v is None or not self.ctx.caixa.itens(v["id"]):
+            self.dialogos.aviso("Pagamento", "Lance ao menos um item antes de receber.")
+            return
+        formas = {f["id"]: f for f in self.ctx.caixa.formas_pagamento()}
+        indice = next((i for i in range(self.cmb_forma.count())
+                       if "dinheiro" in str((formas.get(self.cmb_forma.itemData(i)) or {}).get("tipo") or "").lower()), None)
+        if indice is None:
+            self.dialogos.aviso("Pagamento", "A loja não tem a forma Dinheiro ativa.")
+            return
+        self.cmb_forma.setCurrentIndex(indice)
+        self._sugerir_valor()
+        if cent is not None:
+            falta = ler_valor_pagamento(self.ent_valor.text() or "0,00") if self.ent_valor.text() else 0
+            if cent < falta:
+                self.avisar(f"{fmt.fmt_brl(cent)} não cobre a conta: faltam {fmt.fmt_brl(falta)}.", VERMELHO)
+                return
+            self.ent_valor.setText(fmt.fmt_num(cent))
+        self.receber()
+
+    def _mostrar_espera(self) -> None:
+        guardadas = self.ctx.caixa.em_espera() if self._quantidade_antes else []
+        self.btn_retomar.setVisible(bool(guardadas))
+        self.btn_retomar.setText(f"Em espera ({len(guardadas)})")
+
+    def deixar_em_espera(self) -> bool:
+        if not self._pode_operar():
+            return False
+        v = self.venda()
+        if v is None:
+            self.avisar("Não há venda para deixar em espera.", AMBAR)
+            return False
+        ok, _ = self._executar(self.ctx.caixa.por_em_espera, v["id"])
+        if ok:
+            self.venda_id = None
+            self._limpar_entrada()
+            self.avisar("Venda em espera. Para voltar a ela, use o botão Em espera.", AMBAR)
+            self.recarregar()
+            self.ent_codigo.setFocus()
+        return ok
+
+    def retomar_espera(self) -> None:
+        if not self._pode_operar():
+            return
+        guardadas = self.ctx.caixa.em_espera()
+        if not guardadas:
+            self.recarregar()
+            return
+        escolha = guardadas[0]["id"] if len(guardadas) == 1 else self.dialogos.escolher(
+            "Vendas em espera", "Qual venda continuar?",
+            [(e["id"], f"{e['em'][11:16]} · {fmt.fmt_brl(e['total_cent'])} · {e['resumo']}") for e in guardadas])
+        if escolha is None:
+            return
+        v = self.venda()
+        if v is not None and self.ctx.caixa.itens(v["id"]):
+            # A que está na tela troca de lugar com a escolhida: sai uma da espera antes de entrar a outra.
+            def trocar():
+                with self.ctx.banco.transacao():
+                    self.ctx.caixa.retomar_da_espera(escolha)
+                    self.ctx.caixa.por_em_espera(v["id"])
+            ok, _ = self._executar(trocar)
+        else:
+            ok, _ = self._executar(self.ctx.caixa.retomar_da_espera, escolha)
+        if ok:
+            self.venda_id = escolha
+            self._limpar_entrada()
+            self.avisar("Venda retomada.")
+        self.recarregar()
+        self.ent_codigo.setFocus()
 
     def _escolha_valendo(self) -> bool:
         """O produto mostrado ainda é o do campo do código (ninguém trocou o texto depois da escolha)."""
@@ -2515,7 +2703,7 @@ class JanelaCaixa(QMainWindow):
             return True
         return False
 
-    def lancar_item(self, pedir_quantidade: bool = False) -> None:
+    def lancar_item(self, pedir_quantidade: bool = False, produto_id: int | None = None) -> None:
         """Lança o produto do campo do código. Com `pedir_quantidade` (Enter no código), como no caixa clássico: o código só
         escolhe o produto e o Enter leva ao campo da quantidade; um segundo Enter (ou o botão Lançar) lança. Não pergunta com o
         modo leitor ligado (F3), com "6*código" ou em produto de balança (que pesa direto). Na adega, o modo leitor só
@@ -2528,7 +2716,7 @@ class JanelaCaixa(QMainWindow):
         texto = self.ent_codigo.text().strip()
         quantidade_codigo = QTD_ANTES_DO_CODIGO.fullmatch(texto)
         resto = quantidade_codigo.group(2).strip() if quantidade_codigo else texto
-        quarto_garota = QUARTO_GAROTA.fullmatch(resto)
+        quarto_garota = QUARTO_GAROTA.fullmatch(resto) if produto_id is None else None
         if quarto_garota and self.ctx.quartos.pela_comanda():
             if quantidade_codigo:                     # 2*113Q3 = 2 blocos (1h)
                 self.ent_qtd.setText(quantidade_codigo.group(1))
@@ -2547,7 +2735,10 @@ class JanelaCaixa(QMainWindow):
             texto = quantidade_codigo.group(2).strip()
         da_lista = self.lista_produtos.isVisible() and self.lista_produtos.currentItem() is not None
         conferido = not pedir_quantidade and not da_lista and self._escolha_valendo()
-        if conferido:              # veio da quantidade: é o produto escolhido, não uma busca nova pelo mesmo texto
+        if produto_id is not None:                    # botão dos mais vendidos: o produto já é conhecido
+            p = self.ctx.produtos.por_id(produto_id)
+            conferido = not pedir_quantidade
+        elif conferido:            # veio da quantidade: é o produto escolhido, não uma busca nova pelo mesmo texto
             p = self.ctx.produtos.por_id(self._achado["id"])
         else:
             p = self._produto_digitado(texto, somente_produto=quantidade_codigo is not None)
@@ -2558,7 +2749,7 @@ class JanelaCaixa(QMainWindow):
             return
         if self._fechamento_trava_a_venda():
             return
-        lido = not da_lista and texto.isdecimal() and len(texto) >= 8
+        lido = produto_id is None and not da_lista and texto.isdecimal() and len(texto) >= 8
         if pedir_quantidade and not quantidade_codigo and (not self.leitor or (self._quantidade_antes and not lido)):
             if p.get("balanca"):
                 # Produto de balança: pesa direto. Com o peso lido da balança, lança sem pedir outro Enter (desliga em
@@ -3100,6 +3291,8 @@ class JanelaCaixa(QMainWindow):
         if getattr(self, "painel_quartos", None) is not None:
             self.painel_quartos.definir_linhas(1 if self.height() < self.ALTURA_BAIXA else 2)
         self._largura_do_cartao_de_pagamento()
+        if getattr(self, "mais_vendidos", None) is not None:       # tela estreita: a lista de itens vem primeiro
+            self.mais_vendidos.setVisible(self.width() >= (1420 if self.com_mesas else 1140))
 
     def atualizar_bandeira2(self) -> None:
         """Mostra o aviso BANDEIRA 2 no cabeçalho enquanto ela estiver ligada (pelo dono, no painel, ou no caixa)."""
@@ -3116,6 +3309,13 @@ class JanelaCaixa(QMainWindow):
                 self.lbl_bandeira2.setText(texto)
         if self.lbl_bandeira2.isHidden() == ligada:
             self.lbl_bandeira2.setVisible(ligada)
+
+    def _mostrar_rede(self) -> None:
+        fora = rede.principal_fora()
+        if self.lbl_rede.isHidden() == fora:
+            self.lbl_rede.setVisible(fora)
+            if not fora:
+                self.avisar("A ligação com o caixa principal voltou.")
 
     def atualizar_aviso_fechamento(self) -> None:
         """Fechamento por horário: do horário combinado até a troca do turno, o cabeçalho mostra o aviso (âmbar na
@@ -4105,14 +4305,24 @@ class JanelaCaixa(QMainWindow):
         if not ok:
             self.recarregar_tudo()
             return
-        if self.ctx.utilitarios.backup_automatico("fechamento automático") is None:
-            self.dialogos.aviso("Backup", "O turno foi fechado, mas o BACKUP automático falhou.\n"
-                                          "Faça um backup manual em Utilitários > Backup de dados e confira a pasta/disco.")
+        self._backup_do_fechamento("fechamento automático")
         self._documento_fechamento(res)
         self.recarregar_tudo()
         self.avisar(f"Turno {turno['numero']} encerrado às {situacao['horario']}.", AMBAR)
         if self.ctx.banco.cfg_bool("voltar_login_apos_fechar", True):
             QTimer.singleShot(0, self._voltar_ao_login)
+
+    def _backup_do_fechamento(self, motivo: str) -> None:
+        from src.ui_qt.trabalho import backup_por_tras
+
+        def falhou():
+            texto = ("O turno foi fechado, mas o BACKUP automático falhou.\n"
+                     "Faça um backup manual em Utilitários > Backup de dados e confira a pasta/disco.")
+            if _vivo(self) and self.isVisible():
+                self.dialogos.aviso("Backup", texto)
+            else:                                    # já voltou à tela de entrada: avisa sobre ela
+                QMessageBox.warning(QApplication.activeWindow(), "Backup", texto)
+        backup_por_tras(self.ctx.banco, self.ctx.operador_id, motivo, falhou)
 
     def ir_para_fechamento(self) -> None:
         """Troca de turno no modelo clássico: 1) confere a maquininha (totais e cada lançamento de cartão e Pix), 2) o operador
@@ -4124,6 +4334,10 @@ class JanelaCaixa(QMainWindow):
         if v and v["modalidade"] != "mesa" and (
                 self.ctx.caixa.itens(v["id"]) or self.ctx.caixa.pagamentos(v["id"])):
             self.dialogos.aviso("Troca de turno", "Há uma venda em andamento. Conclua ou cancele antes de trocar o turno.")
+            return
+        if self.ctx.caixa.em_espera():
+            self.dialogos.aviso("Troca de turno", "Há venda em espera. Abra o botão Em espera e conclua ou cancele antes de "
+                                                  "trocar o turno.")
             return
         ok, _ = self._executar(self._descartar_se_vazia)
         if not ok:
@@ -4157,9 +4371,7 @@ class JanelaCaixa(QMainWindow):
         if not ok:
             self.recarregar_tudo()
             return
-        if self.ctx.utilitarios.backup_automatico("troca de turno") is None:
-            self.dialogos.aviso("Backup", "O turno foi fechado, mas o BACKUP automático falhou.\n"
-                                          "Faça um backup manual em Utilitários > Backup de dados e confira a pasta/disco.")
+        self._backup_do_fechamento("troca de turno")
         self._documento_fechamento(res)
         self.recarregar_tudo()
         self.avisar(f"Turno {turno['numero']} encerrado.", AMBAR)

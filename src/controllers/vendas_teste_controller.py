@@ -213,8 +213,9 @@ class VendasTesteController:
             self.estoque.estornar_venda(vid)              # idempotente; devolve o que a venda baixou
         antes = {"cupom": v["cupom"], "status": v["status"], "total_cent": v["total_cent"],
                  "fechada_em": v["fechada_em"], "turno_id": v["turno_id"]}
-        for tabela in ("fila_impressao", "repiques", "quartos_vendas", "pix_cobrancas", "pedidos_mesa_importados",
-                       "nfce_notas"):
+        # O pedido do totem aponta para a venda e para a cobrança Pix: sai antes das duas.
+        for tabela in ("totem_pedidos", "fila_impressao", "repiques", "quartos_vendas", "pix_cobrancas",
+                       "pedidos_mesa_importados", "nfce_notas"):
             self.banco.executar(f"DELETE FROM {tabela} WHERE venda_id = ?", (vid,))
         self.banco.executar("DELETE FROM pagamentos_venda WHERE venda_id = ?", (vid,))
         self.banco.executar("DELETE FROM itens_venda WHERE venda_id = ?", (vid,))

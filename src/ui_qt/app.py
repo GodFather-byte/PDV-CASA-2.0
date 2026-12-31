@@ -1434,6 +1434,8 @@ class App:
             self.estado_servicos = ["Serviços de arquivo não iniciados"]
         if self.banco.remoto and self.banco.caminho != ":memory:":
             # Caixa adicional parado na entrada também percebe quando o principal se atualiza (e se atualiza junto).
+            self._sonda_principal = rede.SondaPrincipal(self.banco.caminho)
+            self._sonda_principal.iniciar()
             self._vigia_principal = QTimer()
             self._vigia_principal.setInterval(VIGIA_PRINCIPAL_MS)
             sinais.ligar_metodo(self._vigia_principal.timeout, self, "_vigiar_principal")
@@ -1463,17 +1465,16 @@ class App:
         episodio = vigia.bater() if vigia is not None else None
         if episodio is not None and not self._finalizada:
             from src.core import vigia_travamento
-            vigia_travamento.registrar_pendente(vigia.arquivo, self.banco, episodio)
+            with rede.consulta_de_tela():             # registrar não pode, ele mesmo, segurar a tela
+                vigia_travamento.registrar_pendente(vigia.arquivo, self.banco, episodio)
 
     def _vigiar_principal(self) -> None:
         if self._finalizada or getattr(self, "_atualizando_adicional", False):
             return
-        try:
-            self.banco.valor("SELECT 1")
-        except rede.ErroVersaoDiferente as erro:
+        sonda = getattr(self, "_sonda_principal", None)          # quem pergunta é a sonda, noutra linha: aqui só se lê
+        erro = sonda.versao_diferente if sonda is not None else None
+        if erro is not None:
             self._atualizar_adicional_em_uso(erro)
-        except Exception:                                     # noqa: BLE001 - queda comum: a tela avisa quando usar
-            logging.getLogger("pdv.qt").debug("Caixa principal sem resposta na vigia.", exc_info=True)
 
     def _erro_na_tela(self, tipo, valor, traceback):
         registro.registrar_excecao(tipo, valor, traceback, "tela Qt")
@@ -1595,6 +1596,11 @@ class App:
         vigia = getattr(self, "_vigia_principal", None)
         if vigia is not None:
             vigia.stop()
+        sonda = getattr(self, "_sonda_principal", None)
+        if sonda is not None:
+            sonda.parar()
+        from src.ui_qt.trabalho import terminar
+        terminar()                                   # backup do fechamento ainda gravando: espera acabar
         batida = getattr(self, "_batida_tela", None)
         if batida is not None:
             batida.stop()
