@@ -218,7 +218,7 @@ class TestAdegaQt(BaseCaixaQt):
         self.operador_bar()
         self.cadastro(textos=["ADM", "NOVA", "5,00", "", ""])
         self.assertIsNotNone(self.ctx.produtos.buscar_codigo("7891234567890"))
-        self.assertIn("Cadastrar produto exige autorização", self.j.dialogos.perguntas[1])
+        self.assertIn("Cadastrar produto pelo caixa sempre exige autorização", self.j.dialogos.perguntas[1])
 
     def test_supervisor_negado_cancelado_e_recusa_cadastro_nao_gravam(self):
         self.operador_bar()
