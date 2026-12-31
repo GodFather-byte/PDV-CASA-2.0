@@ -38,7 +38,7 @@ from typing import Optional
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import Column, Integer, String, Text, UniqueConstraint, inspect, text
+from sqlalchemy import Column, Index, Integer, String, Text, UniqueConstraint, inspect, text
 from sqlalchemy.orm import Session, defer
 from sqlalchemy.dialects.postgresql import insert as inserir_postgres
 from sqlalchemy.dialects.sqlite import insert as inserir_sqlite
@@ -98,9 +98,11 @@ class PainelSessao(Base):
 class PainelVenda(Base):
     """Uma venda fechada ou cancelada, como o PDV mandou. (chave_loja, uuid) é a identidade: reenviar atualiza."""
     __tablename__ = "painel_vendas"
-    __table_args__ = (UniqueConstraint("chave_loja", "uuid", name="ux_painel_venda"),)
+    __table_args__ = (UniqueConstraint("chave_loja", "uuid", name="ux_painel_venda"),
+                      Index("ix_painel_vendas_loja_dia", "chave_loja", "dia"),
+                      Index("ix_painel_vendas_loja_recebida", "chave_loja", "recebida_em"))
     id = Column(Integer, primary_key=True)
-    chave_loja = Column(String, index=True, nullable=False)
+    chave_loja = Column(String, nullable=False)
     uuid = Column(String, nullable=False)
     dia = Column(String, index=True, nullable=False)
     cupom = Column(Integer)
@@ -1211,6 +1213,23 @@ def limpeza_periodica() -> dict[str, int] | None:
     return removidas
 
 
+def _indices_das_vendas() -> None:
+    """Banco que já existia: `create_all` não cria índice em tabela pronta. O índice só da loja sai, porque o de
+    loja + dia faz o mesmo serviço (e cada índice a mais ocupa espaço no banco gratuito)."""
+    if not inspect(engine).has_table("painel_vendas"):
+        return
+    atuais = {i["name"] for i in inspect(engine).get_indexes("painel_vendas")}
+    faltam = [i for i in PainelVenda.__table__.indexes if i.name in INDICES_DAS_VENDAS and i.name not in atuais]
+    for indice in faltam:
+        indice.create(bind=engine, checkfirst=True)
+    if "ix_painel_vendas_chave_loja" in atuais:
+        with engine.begin() as con:
+            con.execute(text("DROP INDEX IF EXISTS ix_painel_vendas_chave_loja"))
+
+
+INDICES_DAS_VENDAS = ("ix_painel_vendas_loja_dia", "ix_painel_vendas_loja_recebida")
+
+
 def _coluna_grupo_na_sessao() -> None:
     if not inspect(engine).has_table("painel_sessoes"):
         return
@@ -1237,6 +1256,7 @@ def instalar(app: FastAPI, Loja, autenticar) -> APIRouter:
     ou do administrador) e `Loja` o modelo das lojas."""
     Base.metadata.create_all(bind=engine)
     _coluna_grupo_na_sessao()
+    _indices_das_vendas()
     _descartar_retratos_antigos()
     router = APIRouter()
 

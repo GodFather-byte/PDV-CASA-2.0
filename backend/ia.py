@@ -20,7 +20,7 @@ from fastapi import APIRouter, Body, Depends, FastAPI, HTTPException
 from sqlalchemy import Boolean, Column, Integer, String
 from sqlalchemy.orm import Session
 
-from backend.database import Base, engine, get_db
+from backend.database import Base, engine, get_db, soltar
 
 URL_API = "https://api.anthropic.com/v1/messages"
 MODELO_PADRAO = "claude-haiku-5-5"
@@ -236,6 +236,7 @@ def ler_foto(db: Session, chave_loja: str, dados: dict) -> dict:
     conteudo = [{"type": "image", "source": {"type": "base64", "media_type": tipo,
                                              "data": base64.b64encode(imagem).decode("ascii")}},
                 {"type": "text", "text": "Liste os produtos desta imagem para cadastro."}]
+    soltar(db)
     try:
         resultado, uso = chamar_claude(conteudo, FERRAMENTA_PRODUTOS, SISTEMA_CADASTRO, 8192)
     except HTTPException:
@@ -320,6 +321,7 @@ def ler_cardapio(db: Session, chave_loja: str, dados: dict) -> dict:
     fonte = {"type": "base64", "media_type": tipo, "data": base64.b64encode(arquivo).decode("ascii")}
     conteudo = [{"type": "document" if tipo == TIPO_PDF else "image", "source": fonte},
                 {"type": "text", "text": "Liste os itens e os adicionais deste cardápio para cadastro."}]
+    soltar(db)
     try:
         resultado, uso = chamar_claude(conteudo, FERRAMENTA_CARDAPIO, SISTEMA_CARDAPIO, TOKENS_CARDAPIO)
     except HTTPException:
@@ -342,6 +344,7 @@ def padronizar_nomes(db: Session, chave_loja: str, dados: dict) -> dict:
     linhas = [f"{i}. {_texto(it.get('nome') if isinstance(it, dict) else it, 150)}"
               for i, it in enumerate(itens)]
     registro = _liberar(db, chave_loja)
+    soltar(db)
     try:
         resultado, uso = chamar_claude([{"type": "text", "text": "\n".join(linhas)}], FERRAMENTA_NOMES,
                                        SISTEMA_NOMES, 8192)

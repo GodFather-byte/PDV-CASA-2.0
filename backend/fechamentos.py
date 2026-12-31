@@ -26,7 +26,7 @@ from sqlalchemy.dialects.postgresql import insert as inserir_postgres
 from sqlalchemy.dialects.sqlite import insert as inserir_sqlite
 from sqlalchemy.orm import Session
 
-from backend.database import Base
+from backend.database import Base, soltar
 
 log = logging.getLogger("pdv.fechamentos")
 
@@ -813,6 +813,7 @@ def _enviar_fila(db: Session, enviar=None) -> dict:
                 remessas += [(destino, email_cozinha) for destino in da_cozinha]
             if remessas:
                 recusados = []
+                soltar(db)
                 for destino, carta in remessas:
                     try:
                         (enviar or _enviar)(destino, carta["assunto"], carta["texto"], carta["html"],
@@ -915,6 +916,7 @@ def reenviar(db: Session, chave_loja: str, fechamento_id, emails: list[str], env
     if linha is None:
         return None
     email = montar(db, linha)
+    soltar(db)
     for destino in emails:
         (enviar or _enviar)(destino, email["assunto"], email["texto"], email["html"], [(email["nome_pdf"], email["pdf"])])
     linha.email_status = f"Reenviado em {_agora().strftime('%d/%m %H:%M')} para {len(emails)} e-mail(s)."

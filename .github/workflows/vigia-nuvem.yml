@@ -1,0 +1,30 @@
+name: Vigia da nuvem
+
+# De meia em meia hora confere se a nuvem do WillPDV responde. Se não responder em três tentativas, a execução falha e o
+# GitHub manda um e-mail ao dono do repositório. Não usa segredo nem abre o banco das lojas.
+on:
+  schedule:
+    - cron: "17,47 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  vigiar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Conferir a nuvem, o painel e a central
+        run: |
+          falhou=0
+          for caminho in /v1/saude /painel/ /central/ /; do
+            ok=0
+            for tentativa in 1 2 3; do
+              codigo=$(curl -s -o /dev/null -w '%{http_code}' --max-time 25 "https://willpdv.com.br$caminho" || true)
+              if [ "$codigo" = "200" ]; then ok=1; break; fi
+              echo "Tentativa $tentativa em $caminho: resposta $codigo"
+              sleep 40
+            done
+            if [ "$ok" = "0" ]; then echo "::error::A nuvem não respondeu em $caminho"; falhou=1; fi
+          done
+          exit $falhou

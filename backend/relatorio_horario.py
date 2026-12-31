@@ -35,7 +35,7 @@ from sqlalchemy import Boolean, Column, Integer, String, func, update
 from sqlalchemy.orm import Session
 
 from backend import pdf_relatorio
-from backend.database import Base
+from backend.database import Base, soltar
 
 log = logging.getLogger("pdv.relatorio_horario")
 
@@ -685,6 +685,7 @@ def enviar_para(db: Session, chave_loja: str, inicio: datetime, fim: datetime, e
     falharem, sobe o erro."""
     email = montar(db, chave_loja, inicio, fim)
     recusados = []
+    soltar(db)
     for destino in emails:
         try:
             (enviar or _enviar)(destino, email)
