@@ -303,17 +303,21 @@ class TesteCaixaVendendo(BaseCaixa):
     def test_so_a_abertura_que_sobe_o_banco_tira_a_volta(self):
         with tempfile.TemporaryDirectory() as raiz:
             caminho = str(Path(raiz) / "loja.db")
-            banco = BancoDados(caminho)
-            self.assertEqual(banco.cfg(cliente.CHAVE_SEM_VOLTA), "")               # banco novo
-            banco.executar(f"PRAGMA user_version = {VERSAO_ESQUEMA - 1}")
-            banco.fechar()
-            banco = BancoDados(caminho)
-            self.assertEqual(banco.cfg(cliente.CHAVE_SEM_VOLTA), VERSAO)
-            banco.cfg_set(cliente.CHAVE_SEM_VOLTA, "1.0.0")
-            banco.fechar()
-            banco = BancoDados(caminho)                                            # já estava na versão certa: não mexe
-            self.addCleanup(banco.fechar)
-            self.assertEqual(banco.cfg(cliente.CHAVE_SEM_VOLTA), "1.0.0")
+
+            def abrir(depois=None) -> str:
+                """Abre o banco como o programa faz, lê a marca e fecha (o Windows não apaga arquivo aberto)."""
+                banco = BancoDados(caminho)
+                try:
+                    marca = banco.cfg(cliente.CHAVE_SEM_VOLTA)
+                    if depois is not None:
+                        depois(banco)
+                    return marca
+                finally:
+                    banco.fechar()
+            banco_antigo = f"PRAGMA user_version = {VERSAO_ESQUEMA - 1}"
+            self.assertEqual(abrir(lambda b: b.executar(banco_antigo)), "")                            # banco novo
+            self.assertEqual(abrir(lambda b: b.cfg_set(cliente.CHAVE_SEM_VOLTA, "1.0.0")), VERSAO)     # subiu nesta versão
+            self.assertEqual(abrir(), "1.0.0")                                                         # já estava certo: não mexe
 
 
 @unittest.skipIf(TestClient is None, "Dependências da nuvem ausentes")
