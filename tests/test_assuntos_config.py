@@ -38,6 +38,24 @@ class TesteAssuntos(unittest.TestCase):
             "avancado": True})
         self.assertEqual(assuntos.publico(("inventada", "Opção nova", "sn", "Caixa")), {"curto": "Opção nova", "ajuda": ""})
 
+    def test_a_retaguarda_recebe_na_ordem_da_tela_mesmo_de_caixa_antigo(self):
+        try:
+            from backend.retaguarda import com_assuntos
+        except (ImportError, RuntimeError):
+            self.skipTest("fastapi não instalado")
+        antigo = {"edicao": "willadega", "config": {"valores": {"usar_delivery": "S"}, "campos": [
+            {"chave": "usar_delivery", "rotulo": "Delivery", "tipo": "sn", "secao": "Módulos", "opcoes": None},
+            {"chave": "do_futuro", "rotulo": "Opção que a nuvem não conhece", "tipo": "sn", "secao": "Caixa", "opcoes": None},
+            {"chave": "limite_gaveta", "rotulo": "Avisar", "tipo": "int", "secao": "Caixa", "opcoes": None}]}}
+        config = com_assuntos(antigo)["config"]
+        self.assertEqual([c["chave"] for c in config["campos"]], ["limite_gaveta", "usar_delivery", "do_futuro"])
+        self.assertEqual([a["chave"] for a in config["assuntos"]], ["turno", "entrega"])
+        self.assertEqual(config["campos"][2]["curto"], "Opção que a nuvem não conhece")
+        self.assertNotIn("assunto", config["campos"][2])
+        self.assertEqual(config["valores"], {"usar_delivery": "S"})
+        self.assertNotIn("assuntos", antigo["config"])                       # o espelho guardado não é alterado
+        self.assertIsNone(com_assuntos(None))
+
 
 if __name__ == "__main__":
     unittest.main()

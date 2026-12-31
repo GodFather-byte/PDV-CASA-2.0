@@ -3071,50 +3071,161 @@
   }
 
   // ---------------------------------------------------------------- configurações
+  /** Configurações por assunto, na mesma ordem da tela do caixa (backend/retaguarda.py: com_assuntos). */
   function telaConfig() {
     const config = estado.esquema.config;
-    const raiz = el("section");
+    const assuntos = config.assuntos && config.assuntos.length ? config.assuntos.slice()
+      : [{ chave: "", titulo: "Todas as opções", resumo: "" }];
+    if (config.campos.some((c) => !c.assunto) && config.assuntos) assuntos.push({ chave: "", titulo: "Outras", resumo: "" });
+    const raiz = el("section", null, "tela-config");
     raiz.append(el("h1", "Configurações da loja"));
-    raiz.append(el("p", "Endereço da nuvem, tokens, e-mail e pastas do computador só mudam no próprio caixa.", "suave"));
-    const controles = [];
-    const secoes = [];
-    config.campos.forEach((c) => { if (!secoes.includes(c.secao)) secoes.push(c.secao); });
-    secoes.forEach((secao) => {
-      raiz.append(el("h3", secao));
-      const grade = el("div", null, "grade-campos cartao");
-      config.campos.filter((c) => c.secao === secao).forEach((c) => {
-        const atual = config.valores[c.chave];
-        const ctl = controle({ rotulo: c.rotulo, tipo: c.tipo === "sn" ? "sn" : c.tipo === "escolha" ? "escolha" : "texto",
-                               opcoes: c.opcoes, obrigatorio: c.tipo === "escolha" }, c.tipo === "sn" ? (atual === "S" ? 1 : 0) : atual);
-        ctl.chave = c.chave;
-        ctl.atual = c.tipo === "sn" ? (atual === "S" ? "S" : "N") : String(atual === null || atual === undefined ? "" : atual);
-        ctl.sn = c.tipo === "sn";
-        controles.push(ctl);
-        grade.append(ctl.no);
-      });
-      raiz.append(grade);
-    });
-    const barra = el("div", null, "barra");
+    raiz.append(el("p", "O caixa aplica em instantes. Endereço da nuvem, tokens, e-mail e pastas do computador só mudam no próprio caixa.", "suave"));
+    const busca = el("input", null, "config-busca");
+    busca.type = "search";
+    busca.placeholder = "Procurar uma opção, como gaveta ou senha";
+    busca.setAttribute("aria-label", "Procurar uma opção");
+    raiz.append(busca);
+    const corpo = el("div", null, "config-corpo");
+    const menu = el("nav", null, "config-menu");
+    menu.setAttribute("aria-label", "Assuntos");
+    const area = el("div", null, "config-area");
+    corpo.append(menu, area);
+    raiz.append(corpo);
+    const semAcento = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
     const salvar = el("button", "Enviar alterações", "botao");
     salvar.type = "button";
-    salvar.addEventListener("click", async () => {
-      const valores = {};
-      const rotulos = [];
-      controles.forEach((ctl) => {
-        let valor = ctl.ler();
-        valor = ctl.sn ? (valor ? "S" : "N") : String(valor === null ? "" : valor);
-        if (valor !== ctl.atual) { valores[ctl.chave] = valor; rotulos.push(ctl.chave); }
+    const controles = [];
+    const paginas = [];
+
+    const mudancas = () => controles.filter((c) => c.ler() !== c.atual);
+    const contar = () => {
+      const n = mudancas().length;
+      salvar.textContent = !n ? "Enviar alterações" : n === 1 ? "Enviar 1 alteração" : "Enviar " + n + " alterações";
+    };
+
+    function opcao(c) {
+      const atual = config.valores[c.chave];
+      const linha = el("label", null, "opcao" + (c.tipo === "sn" ? " opcao-sn" : c.tipo === "int" || c.tipo === "decimal" ? " opcao-num" : ""));
+      const textos = el("span", null, "opcao-textos");
+      textos.append(el("strong", c.curto || c.rotulo));
+      if (c.ajuda) textos.append(el("small", c.ajuda));
+      let entrada;
+      const ctl = { chave: c.chave, nome: c.curto || c.rotulo };
+      if (c.tipo === "sn") {
+        entrada = el("input");
+        entrada.type = "checkbox";
+        entrada.checked = atual === "S";
+        ctl.ler = () => (entrada.checked ? "S" : "N");
+        linha.append(entrada, textos);
+      } else if (c.tipo === "escolha") {
+        entrada = el("select");
+        (c.opcoes || []).forEach((o) => entrada.append(new Option(o[1], o[0], false, String(o[0]) === String(atual))));
+        if (!(c.opcoes || []).some((o) => String(o[0]) === String(atual))) entrada.selectedIndex = -1;
+        ctl.ler = () => (entrada.selectedIndex < 0 ? String(atual === null || atual === undefined ? "" : atual) : entrada.value);
+        linha.append(textos, entrada);
+      } else {
+        entrada = el("input");
+        entrada.type = "text";
+        if (c.tipo === "int" || c.tipo === "decimal") entrada.inputMode = "decimal";
+        entrada.value = atual === null || atual === undefined ? "" : String(atual);
+        ctl.ler = () => entrada.value;
+        linha.append(textos, entrada);
+      }
+      ctl.atual = ctl.ler();
+      entrada.addEventListener(c.tipo === "sn" || c.tipo === "escolha" ? "change" : "input", () => { contar(); apagados(); });
+      controles.push(ctl);
+      return { no: linha, busca: semAcento([c.curto, c.ajuda, c.rotulo, c.cartao].join(" ")), chave: c.chave, ctl: ctl };
+    }
+
+    assuntos.forEach((a) => {
+      const campos = config.campos.filter((c) => (c.assunto || "") === a.chave);
+      if (!campos.length) return;
+      const pagina = { dados: a, cartoes: [], aberta: false, busca: semAcento(a.titulo + " " + (a.palavras || "")), no: el("section", null, "config-assunto") };
+      pagina.no.append(el("h2", a.titulo));
+      if (a.resumo) pagina.no.append(el("p", a.resumo, "suave"));
+      const nomes = [];
+      campos.forEach((c) => { const n = c.cartao || c.secao || ""; if (!nomes.includes(n)) nomes.push(n); });
+      nomes.forEach((nome) => {
+        const doCartao = campos.filter((c) => (c.cartao || c.secao || "") === nome);
+        const cartao = { avancado: !!doCartao[0].avancado, linhas: doCartao.map(opcao), no: el("div", null, "cartao config-cartao") };
+        if (nome) cartao.no.append(el("h3", nome));
+        cartao.linhas.forEach((l) => cartao.no.append(l.no));
+        if (cartao.avancado && !pagina.mais) {
+          pagina.mais = el("button", null, "botao secundario pequeno");
+          pagina.mais.type = "button";
+          pagina.mais.addEventListener("click", () => { pagina.aberta = !pagina.aberta; mostrar(); });
+          pagina.no.append(pagina.mais);
+        }
+        pagina.cartoes.push(cartao);
+        pagina.no.append(cartao.no);
       });
-      if (!rotulos.length) return recado("Nada foi alterado.");
+      pagina.botao = el("button", a.titulo);
+      pagina.botao.type = "button";
+      pagina.botao.addEventListener("click", () => { busca.value = ""; estado.assuntoConfig = a.chave; mostrar(); });
+      menu.append(pagina.botao);
+      area.append(pagina.no);
+      paginas.push(pagina);
+    });
+    const nada = el("p", "Nenhuma opção com essa palavra.", "suave");
+    area.append(nada);
+
+    function apagados() {
+      paginas.forEach((p) => {
+        const liga = p.dados.liga && controles.find((c) => c.chave === p.dados.liga);
+        p.botao.classList.toggle("desligado", !!liga && liga.ler() !== "S");
+      });
+    }
+
+    function mostrar() {
+      const palavras = semAcento(busca.value).split(/\s+/).filter(Boolean);
+      if (!paginas.some((p) => p.dados.chave === estado.assuntoConfig)) estado.assuntoConfig = paginas[0].dados.chave;
+      const tem = (texto) => palavras.every((x) => texto.includes(x));
+      const peloAssunto = palavras.length && !paginas.some((p) => p.cartoes.some((c) => c.linhas.some((l) => tem(l.busca))));
+      let achou = 0;
+      paginas.forEach((p) => {
+        let daPagina = 0;
+        let avancadas = 0;
+        p.cartoes.forEach((c) => {
+          let visiveis = 0;
+          c.linhas.forEach((l) => { const ok = tem(peloAssunto ? p.busca : l.busca); l.no.hidden = !ok; visiveis += ok ? 1 : 0; });
+          if (c.avancado) avancadas += c.linhas.length;
+          c.no.hidden = palavras.length ? !visiveis : c.avancado && !p.aberta;
+          daPagina += visiveis;
+        });
+        p.no.hidden = palavras.length ? !daPagina : p.dados.chave !== estado.assuntoConfig;
+        p.botao.hidden = !!palavras.length && !daPagina;
+        if (p.mais) {
+          p.mais.hidden = !!palavras.length;
+          p.mais.textContent = p.aberta ? "Esconder opções avançadas" : "Mostrar opções avançadas (" + avancadas + ")";
+        }
+        if (!palavras.length && p.dados.chave === estado.assuntoConfig) p.botao.setAttribute("aria-current", "page");
+        else p.botao.removeAttribute("aria-current");
+        achou += daPagina;
+      });
+      nada.hidden = !palavras.length || achou > 0;
+    }
+    busca.addEventListener("input", mostrar);
+
+    const barra = el("div", null, "barra config-barra");
+    salvar.addEventListener("click", async () => {
+      const lista = mudancas();
+      if (!lista.length) return recado("Nada foi alterado.");
+      const valores = {};
+      lista.forEach((c) => { valores[c.chave] = c.ler(); });
+      const nomes = lista.map((c) => c.nome);
       salvar.disabled = true;
       try {
-        await pedir("config.salvar", { valores: valores }, "Configurações: " + rotulos.slice(0, 5).join(", ") + (rotulos.length > 5 ? "…" : ""));
+        await pedir("config.salvar", { valores: valores }, "Configurações: " + nomes.slice(0, 3).join(", ") + (nomes.length > 3 ? " e mais " + (nomes.length - 3) : ""));
+        lista.forEach((c) => { c.atual = c.ler(); });
         await atualizarContador();
       } catch (erro) { recado(erro.message); }
       salvar.disabled = false;
+      contar();
     });
     barra.append(salvar);
     raiz.append(barra);
+    apagados();
+    mostrar();
     return raiz;
   }
 
