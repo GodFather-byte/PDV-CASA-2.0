@@ -14,7 +14,13 @@ from src.core import novidades
 from src.core.assuntos_config import ASSUNTOS
 from src.versao import VERSAO, chave, mais_nova
 from tests.base import BaseTeste
+from tests.test_painel_dono import BaseNuvem, TestClient, nuvem
 from tests.test_qt_caixa import BaseCaixaQt, QApplication
+
+try:
+    from backend import novidades_web
+except (ImportError, RuntimeError):
+    novidades_web = None
 
 EDICOES = ("willpdv", "willadega", "willrestaurante", "willhotel", "willvariedades")
 NOVA = "99.1.0"
@@ -247,6 +253,37 @@ class TesteTelas(BaseCaixaQt):
         with mock.patch("src.ui_qt.novidades.JanelaNovidades.exec") as abriu:
             j.btn_novidades.click()
         abriu.assert_called_once()
+
+
+@unittest.skipIf(TestClient is None or novidades_web is None, "fastapi/httpx não instalados")
+class TesteNaNuvem(BaseNuvem):
+    def test_dono_ve_o_painel_e_so_o_que_o_caixa_ja_tem(self):
+        dono = self.entrar()
+        r = self.http.get("/v1/painel/novidades?edicao=willadega&ate=1.14.70", headers=dono).json()
+        self.assertEqual(r["painel"][0]["versao"], novidades.VERSOES[0].versao)
+        self.assertIn("Aplicativo para Android", [i["titulo"] for i in r["painel"][0]["itens"]])
+        self.assertEqual(r["caixa"][0]["versao"], "1.14.70")                # a 1.15 ainda não chegou à loja: não aparece
+        self.assertNotIn("Marca exclusiva", json.dumps(r, ensure_ascii=False))
+        self.assertEqual(self.http.get("/v1/painel/novidades?ate=../../etc", headers=dono).json()["caixa"], [])
+        self.assertEqual(self.http.get("/v1/painel/novidades").status_code, 401)
+
+    def test_resumo_diz_a_versao_de_cada_caixa_e_desde_quando(self):
+        self.banco.cfg_set("painel_dono", "S")
+        self.banco.cfg_set(cliente.CHAVE_DESDE, "2026-12-31 14:00:00")
+        self.subir()
+        caixa = self.http.get("/v1/painel/resumo", headers=self.entrar()).json()["caixas"][0]
+        self.assertEqual((caixa["versao"], caixa["versao_desde"], caixa["proxima"]), (VERSAO, "2026-12-31 14:00:00", ""))
+
+    def test_contagem_por_versao_na_central(self):
+        lojas = [{"edicao": "willadega", "versao": v} for v in ("1.14.9", "1.14.72", "1.14.72", "", "estranha")]
+        self.assertEqual(novidades_web.quantos_em(lojas), {"willadega": {"total": 3, "versoes": {"1.14.72": 2, "1.14.9": 1}}})
+
+    def test_pagina_do_painel_leva_o_modulo_e_ele_entra_no_cache(self):
+        web = Path(__file__).resolve().parents[1] / "backend" / "painel_web"
+        pagina = (web / "index.html").read_text(encoding="utf-8")
+        self.assertIn('<script src="novidades.js"></script>', pagina)
+        self.assertIn('id="lista-novidades"', pagina)
+        self.assertIn('"./novidades.js"', (web / "sw.js").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

@@ -423,16 +423,24 @@ def instalar_fornecedor(app: FastAPI, sessao, obter, auditar) -> None:
 
     @router.get("/v1/fornecedor/atualizacoes/liberacao")
     def ver(_=Depends(sessao), db: Session = Depends(get_db)):
+        from backend import novidades_web
+        from src.core import novidades
         sit = situacoes(db)
+        lojas = situacao_das_lojas(db)
+        em_uso = novidades_web.quantos_em(lojas)
         edicoes: dict[str, list] = {}
         for p in sorted(db.query(PacoteAtualizacao).filter_by(canal="estavel").all(), key=lambda p: chave(p.versao),
                         reverse=True):
             lista = edicoes.setdefault(p.edicao, [])
             if len(lista) < 5:
                 lista.append({"versao": p.versao, "situacao": sit.get((p.edicao, p.versao), "liberada"),
-                              "publicada_em": p.publicada_em, "rapida": bool(p.zip_url and p.assinatura_zip)})
-        return {"piloto": lojas_piloto(db), "edicoes": [{"edicao": e, "versoes": v} for e, v in sorted(edicoes.items())],
-                "lojas": situacao_das_lojas(db)}
+                              "publicada_em": p.publicada_em, "rapida": bool(p.zip_url and p.assinatura_zip),
+                              "caixas": em_uso.get(p.edicao, {}).get("versoes", {}).get(p.versao, 0),
+                              "novidades": novidades_web.na_central(p.versao, p.edicao)})
+        return {"piloto": lojas_piloto(db),
+                "edicoes": [{"edicao": e, "versoes": v, "caixas": em_uso.get(e, {}).get("total", 0)} for e, v in sorted(edicoes.items())],
+                "lojas": lojas,
+                "central": novidades.como_dados(novidades.historico(novidades.VERSOES[0].versao, "", "central"))}
 
     @router.post("/v1/fornecedor/atualizacoes/liberacao")
     def mudar(dados: dict = Body(...), _=Depends(sessao), db: Session = Depends(get_db)):

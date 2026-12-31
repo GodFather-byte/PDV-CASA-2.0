@@ -1303,3 +1303,17 @@ label.sep-linha input { width: 5.5rem; text-align: right; }
 .oferta-app p { margin: 0; }
 .oferta-app-acoes { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1rem; }
 .oferta-app .botao-principal { margin: 0; padding: .65rem 1.1rem; text-decoration: none; }
+
+/* ---------- O que mudou em cada versão ---------- */
+.novidades-app { margin-top: 0; margin-bottom: .85rem; }
+.novidades-app p { margin: .2rem 0 0; color: var(--texto-suave); font-size: .92rem; line-height: 1.45; }
+.novidades-app .botao-link { color: var(--verde-medio); }
+.novidades-acoes { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1rem; margin-top: .7rem; }
+.novidades-itens { list-style: none; margin: .4rem 0 0; padding: 0; display: grid; gap: .7rem; }
+.novidades-itens strong { display: block; }
+.novidades-itens span { color: var(--texto-suave); font-size: .92rem; line-height: 1.45; }
+.novidades-versao { margin-top: 1.1rem; }
+.novidades-versao h3 { margin: 0 0 .3rem; }
+.novidades-versao .legenda { margin: .9rem 0 0; }
+.novidades-versao h3 + .legenda { margin-top: 0; }
+.novidades-caixas .sec { display: block; }

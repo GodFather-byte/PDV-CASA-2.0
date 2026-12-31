@@ -2374,6 +2374,11 @@
     const separado = $("separacao-hoje");
     separado.hidden = !(window.SeparacaoWill && r.separacao && r.separacao.vendas_cent > 0);
     if (!separado.hidden) separado.replaceChildren(window.SeparacaoWill.resumo(r.separacao, { compacto: true }));
+    if (window.NovidadesWill) {
+      const caixas = r.caixas || [];
+      window.NovidadesWill.montar({ cartao: $("novidades-app"), lista: $("lista-novidades"), caixas: caixas,
+        edicao: (caixas.find((c) => c.edicao) || {}).edicao, chamar: chamarApi }).catch(() => { /* é só um recado */ });
+    }
 
     // Status de atualização do PDV (relógio da loja no último envio).
     const status = $("status-atualizacao");

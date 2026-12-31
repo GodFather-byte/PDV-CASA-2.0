@@ -524,7 +524,15 @@ def _caixa_publico(linha: PainelCaixa, dados: dict) -> dict:
         "caderneta": caderneta if isinstance(caderneta, dict) else {"a_receber_cent": 0, "clientes_devendo": 0},
         "entregas_pendentes": _int(dados.get("entregas_pendentes")),
         "vendas_pendentes_envio": _int(dados.get("vendas_pendentes_envio")),
+        **_versao_do_caixa(dados),
     }
+
+
+def _versao_do_caixa(dados: dict) -> dict:
+    """O programa que este caixa roda, desde quando e o que já baixou para trocar (painel_web/novidades.js)."""
+    atual = dados.get("atualizacao") if isinstance(dados.get("atualizacao"), dict) else {}
+    return {"versao": str(dados.get("versao_programa") or "")[:20], "edicao": str(dados.get("edicao_programa") or "")[:20],
+            "versao_desde": str(dados.get("versao_desde") or "")[:19], "proxima": str(atual.get("baixada") or "")[:20]}
 
 
 def _totais_dos_caixas(caixas: list[dict]) -> dict:

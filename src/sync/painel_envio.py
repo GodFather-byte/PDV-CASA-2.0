@@ -537,7 +537,7 @@ def retrato(banco) -> dict:
     fechamentos, sangrias = _fechamentos_e_sangrias(banco, virada, hoje)
     return {
         "loja_nome": config.nome_loja(), "virada_dia_hora": virada,
-        "versao_programa": VERSAO,
+        "versao_programa": VERSAO, "versao_desde": banco.cfg("programa_desde") or "",
         "manda_folha": True,       # este caixa manda a folha do fechamento (src/sync/folhas_fechamento.py)
         "aceita_parcial": True,    # este caixa sabe responder a Leitura X pedida pela retaguarda (caixa.parcial)
         "atualizacao_travada": _atualizacao_travada(banco),

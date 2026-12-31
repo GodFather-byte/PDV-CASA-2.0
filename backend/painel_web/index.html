@@ -217,6 +217,7 @@
             <button type="button" class="botao-link" id="oferta-app-depois">Agora não</button>
           </div>
         </section>
+        <section class="bloco novidades-app" id="novidades-app" hidden></section>
         <section class="bloco" id="bloco-lojas" hidden>
           <h2>Minhas lojas</h2>
           <p id="lojas-total" class="legenda"></p>
@@ -433,6 +434,12 @@
             <button type="submit" class="botao-principal" id="botao-adicionar-loja">Adicionar ao painel</button>
           </form>
           <p id="aviso-adicionar-loja" class="aviso" role="status" hidden></p>
+        </details>
+
+        <details class="bloco" id="bloco-novidades">
+          <summary><h2>O que mudou no sistema</h2></summary>
+          <p class="legenda">A versão de cada caixa e o que cada atualização trouxe.</p>
+          <div id="lista-novidades"></div>
         </details>
 
         <details class="bloco" id="bloco-ajuda">
@@ -1117,6 +1124,7 @@
   <script src="avisos.js"></script>
   <script src="separacao.js"></script>
   <script src="rede.js"></script>
+  <script src="novidades.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
