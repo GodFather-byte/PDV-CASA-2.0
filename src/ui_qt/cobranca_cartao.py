@@ -38,7 +38,7 @@ TIPO = {"credit_card": "Crédito", "debit_card": "Débito", "voucher_card": "Val
 
 class Rede(QObject):
     """Uma chamada de rede por vez, fora da linha da tela. `depois(valor, erro)` volta na linha da tela."""
-    sincrona = False               # os testes ligam: roda e responde na hora
+    sincrona = False               # os testes ligam: responde na hora (mas de outra linha, como na loja)
 
     def __init__(self, pai=None):
         super().__init__(pai)
@@ -56,11 +56,9 @@ class Rede(QObject):
         if self._atual is not None:
             return False
         if self.sincrona:
-            try:
-                valor, erro = funcao(), None
-            except Exception as falha:  # noqa: BLE001 - quem chamou decide
-                valor, erro = None, falha
-            depois(valor, erro)
+            with ThreadPoolExecutor(max_workers=1) as linha:
+                futuro = linha.submit(funcao)
+            self._responder(futuro, depois)
             return True
         if self._executor is None:
             self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="maquininha")
@@ -77,6 +75,10 @@ class Rede(QObject):
             return
         self._atual = None
         self._relogio.stop()
+        self._responder(futuro, depois)
+
+    @staticmethod
+    def _responder(futuro, depois) -> None:
         try:
             valor, erro = futuro.result(), None
         except Exception as falha:  # noqa: BLE001 - quem chamou decide
@@ -189,6 +191,11 @@ class JanelaCobrancaCartao(QDialog):
 
     def _retomar(self, cobranca: dict) -> None:
         self.cobranca = cobranca
+        try:
+            self.point.provedor()                  # lê o Access Token na linha da tela: a rede não toca no banco
+        except ErroNegocio as erro:
+            self._mostrar("presa", "Cancele na maquininha", f"Esta conta tem uma cobrança nela. {erro}")
+            return
         if cobranca["situacao"] == "conferir":
             self._perguntar_se_aprovou()
         elif not cobranca["order_id"]:
@@ -641,6 +648,11 @@ class EscolherMaquininha(QDialog):
         self.btn_fechar.clicked.connect(self.reject)
         linha.addWidget(self.btn_fechar)
         geral.addLayout(linha)
+        try:
+            self.point.provedor()                  # lê o Access Token na linha da tela: a rede não toca no banco
+        except ErroNegocio as erro:
+            self.recado.setText(str(erro))
+            return
         self._rede.rodar(self.point.terminais, self._listou)
 
     def _listou(self, terminais, erro) -> None:

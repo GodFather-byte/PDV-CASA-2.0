@@ -16,6 +16,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import requests
 from urllib3.exceptions import MaxRetryError, NewConnectionError, ProtocolError
 
+from src.controllers import point_controller
 from src.controllers.point_controller import PointController
 from src.core import formatacao as fmt
 from src.core.erros import ErroNegocio
@@ -523,7 +524,8 @@ class BaseTela(BaseCaixaQt):
         ligar(self.banco)
         self.banco.executar("UPDATE tipos_pagamento SET acrescimo_cent = 0")
         self.provedor = ProvedorFalso()
-        for alvo, nome, valor in ((PointController, "provedor", lambda _point: self.provedor), (tela.Rede, "sincrona", True)):
+        # O Mercado Pago é trocado na ponta: quem ler o Access Token (banco) na linha da rede falha aqui, como falharia na loja.
+        for alvo, nome, valor in ((point_controller, "MercadoPagoPoint", lambda _ficha: self.provedor), (tela.Rede, "sincrona", True)):
             troca = mock.patch.object(alvo, nome, valor)
             troca.start()
             self.addCleanup(troca.stop)
@@ -837,6 +839,18 @@ class TesteCaixaComMaquininha(BaseTela):
         self.assertEqual((self.provedor.canceladas, self.cobranca()["situacao"]), (["ORD1"], "cancelado"))
         self.assertEqual([v for v, _ in self.pagamentos()], [2000])            # e o dinheiro entra, como ele queria
 
+    def test_sem_access_token_a_conta_presa_ainda_pode_receber(self):
+        self.receber(lambda janela: (janela.mandar(), janela.deixar_para_depois()))
+        self.banco.cfg_set("pix_mp_token", "")
+
+        def roteiro(janela):
+            self.assertEqual((janela.estado, self.a_vista(janela)), ("presa", {"lancar", "sair"}))
+            self.assertIn("Falta o Access Token", janela.lbl_dica.text())
+            janela.botoes["sair"].click()
+        with mock.patch.object(point_controller, "MercadoPagoPoint", MercadoPagoPoint):
+            self.receber(roteiro, "Dinheiro")
+        self.assertEqual([v for v, _ in self.pagamentos()], [1600])
+
     def test_conta_que_o_cartao_ja_pagou_nao_recebe_de_novo(self):
         self.deixar_na_maquininha()
 
@@ -965,6 +979,13 @@ class TesteEscolher(BaseTela):
         self.assertEqual((janela.escolhida.id, self.provedor.modos), (TERMINAL, [(TERMINAL, True)]))
         self.assertIn("desligue e ligue", janela.recado.text())
 
+    def test_sem_access_token_diz_o_que_falta(self):
+        self.banco.cfg_set("pix_mp_token", "")
+        with mock.patch.object(point_controller, "MercadoPagoPoint", MercadoPagoPoint):
+            janela = tela.EscolherMaquininha(self.j.point, "", self.j)
+        self.addCleanup(janela.close)
+        self.assertIn("Falta o Access Token", janela.recado.text())
+
     def test_conta_sem_maquininha_e_sem_internet(self):
         self.provedor.lista = []
         janela = tela.EscolherMaquininha(self.j.point, "", self.j)
@@ -977,7 +998,7 @@ class TesteEscolher(BaseTela):
         self.assertIn("Sem conexão", outra.recado.text())
 
 
-class TesteRedeNoutraLinha(BaseTela):
+class BaseRedeNoutraLinha(BaseTela):
     """O mesmo caminho com a rede de verdade noutra linha: a tela não trava e a resposta volta para a linha da tela."""
 
     def setUp(self):
@@ -994,6 +1015,8 @@ class TesteRedeNoutraLinha(BaseTela):
             time.sleep(0.01)
         self.assertTrue(condicao())
 
+
+class TesteRedeNoutraLinha(BaseRedeNoutraLinha):
     def janela_aberta(self):
         janela = tela.JanelaCobrancaCartao(self.j.point, self.j.venda_id, self.tipo("Cartão Crédito"), 1600, "Cartão Crédito", self.j)
         janela.show()
@@ -1034,6 +1057,85 @@ class TesteRedeNoutraLinha(BaseTela):
         solta.set()
         self.ate(lambda: janela.estado == "fim")
         self.assertEqual((janela.resultado, len(self.provedor.canceladas), self.cobranca()["situacao"]), ("voltar", 1, "cancelado"))
+
+
+class TestePontaAPonta(BaseRedeNoutraLinha):
+    """Tudo de verdade, menos o Mercado Pago: a tela do caixa, a rede noutra linha, a classe que fala com a API e um servidor de mentira
+    com as regras da documentação."""
+
+    def setUp(self):
+        super().setUp()
+        self.mp = ServidorPoint()
+        for alvo, nome, valor in ((point_controller, "MercadoPagoPoint", lambda ficha: MercadoPagoPoint(ficha, self.mp)),
+                                  (tela, "VIGIA_S", 0.05)):
+            troca = mock.patch.object(alvo, nome, valor)
+            troca.start()
+            self.addCleanup(troca.stop)
+
+    def na_tela(self, roteiro):
+        def executar(janela):
+            janela.show()
+            roteiro(janela)
+            self.ate(lambda: janela.estado == "fim")
+        return executar
+
+    def mandar(self, janela):
+        janela.botoes["mandar"].click()
+        self.ate(lambda: janela.estado == "esperando")
+
+    def test_escolhe_a_maquininha_cobra_e_devolve(self):
+        escolher = tela.EscolherMaquininha(self.j.point, "", self.j)
+        self.addCleanup(escolher.close)
+        self.ate(lambda: escolher.lista.count() == 1)
+        escolher.ligar()
+        self.ate(lambda: "desligue e ligue" in escolher.recado.text())
+        self.assertEqual((escolher.escolhida.id, self.mp.modos[TERMINAL]), (TERMINAL, "PDV"))
+
+        def paga(janela):
+            self.mandar(janela)
+            self.mp.mudar("at_terminal")
+            self.ate(lambda: "já pode passar" in janela.lbl_estado.text())
+            self.mp.mudar("processed")
+        self.receber(self.na_tela(paga))
+        self.assertEqual([v for v, _ in self.pagamentos()], [1600])
+        order, cobranca = self.mp.ultima(), self.cobranca()
+        self.assertEqual((order["external_reference"], order["expiration_time"], order["config"]["payment_method"]),
+                         (cobranca["referencia"], "PT30M", {"default_type": "credit_card"}))
+        self.assertEqual((order["transactions"]["payments"][0]["amount"], order["config"]["point"]),
+                         ("16.00", {"terminal_id": TERMINAL, "print_on_terminal": "seller_ticket"}))
+        self.assertEqual((cobranca["situacao"], cobranca["order_id"], cobranca["bandeira"]), ("aprovado", order["id"], "debvisa"))
+        self.tirar_pagamento(devolve=True)
+        self.assertEqual((self.mp.ultima()["status"], self.cobranca()["situacao"], self.pagamentos()), ("refunded", "devolvido", []))
+
+    def test_vai_ate_o_quarto_e_o_cartao_entra_sozinho(self):
+        self.receber(self.na_tela(lambda janela: (self.mandar(janela), janela.botoes["depois"].click())))
+        self.assertEqual(self.pagamentos(), [])
+        self.mp.mudar("at_terminal")
+        self.mp.mudar("processed")
+        self.ate(lambda: len(self.pagamentos()) == 1)
+        self.assertIn("Conta paga", self.j.lbl_status.text())
+        self.ate(lambda: not self.j.vigia_maquininha._relogio.isActive())           # nada pendente: para de perguntar
+
+    def test_cliente_desistiu_e_pagou_em_dinheiro(self):
+        self.receber(self.na_tela(lambda janela: (self.mandar(janela), janela.botoes["depois"].click())))
+
+        def retoma(janela):
+            self.assertEqual(janela.estado, "esperando")                            # a mesma cobrança volta à tela
+            janela.botoes["sair"].click()
+        self.receber(self.na_tela(retoma), "Dinheiro")
+        self.assertEqual((self.mp.ultima()["status"], len(self.mp.orders)), ("canceled", 1))
+        self.assertEqual([v for v, _ in self.pagamentos()], [1600])
+
+    def test_resposta_perdida_e_tentar_de_novo_nao_cobra_duas_vezes(self):
+        self.mp.perde_resposta = True
+
+        def insiste(janela):
+            janela.botoes["mandar"].click()
+            self.ate(lambda: janela.estado == "sem_resposta")
+            self.mandar(janela)
+            self.mp.mudar("processed")
+        self.receber(self.na_tela(insiste))
+        self.assertEqual((len(self.mp.orders), [v for v, _ in self.pagamentos()]), (1, [1600]))
 
 
 class TesteFechamentoEConfiguracoes(BaseTela):
