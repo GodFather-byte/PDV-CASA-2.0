@@ -365,6 +365,36 @@ jobs:
             "willhotel:WillHotel:Will Hotel:ultima-versao-hotel"
           )
 
+          # O GitHub às vezes responde 500 no meio do envio (31/12/2026: saíram quatro edições e faltou a quinta). Cada passo
+          # insiste até quatro vezes e aguenta repetir: o que a tentativa anterior deixou pela metade é refeito.
+          tenta() {
+            local n
+            for n in 1 2 3 4; do
+              "$@" && return 0
+              echo "::warning::Tentativa $n de 4 não passou: $1 ($EDICAO)"
+              [ "$n" = 4 ] || sleep $((n * 15))
+            done
+            return 1
+          }
+          achar_rascunho() {
+            id=$( { gh api --paginate "repos/$DESTINO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | .id'; gh api graphql -f dono="${DESTINO%%/*}" -f nome="${DESTINO#*/}" -f query='query($dono:String!,$nome:String!){repository(owner:$dono,name:$nome){releases(first:100,orderBy:{field:CREATED_AT,direction:DESC}){nodes{databaseId tagName}}}}' --jq '.data.repository.releases.nodes[] | select(.tagName == env.TAG) | .databaseId'; } | sed -n 1p) && [ -n "$id" ]
+          }
+          listar_rascunho() { gh api "repos/$DESTINO/releases/$id/assets" --jq '.[] | "\(.id) \(.name)"' > "$PASTA.txt" && [ -s "$PASTA.txt" ]; }
+          baixar() { gh api -H "Accept: application/octet-stream" "repos/$DESTINO/releases/assets/$1" > "$2" < /dev/null; }
+          recriar_ultima() {
+            gh release delete "$TAG_ULTIMA" --repo "$DESTINO" --cleanup-tag --yes || true
+            gh release create "$TAG_ULTIMA" --repo "$DESTINO" "${alvo[@]}" --prerelease \
+              --title "$NOME - última versão ($VERSAO, commit $CURTO)" \
+              --notes "Instalador e versão portátil de $NOME gerados a partir da main (versão $VERSAO, commit $CURTO), homologados nos autotestes e na atualização silenciosa." \
+              "$PASTA/$EXE-Instalador.exe" "$ZIP"
+          }
+          garantir_permanente() {
+            gh release view "$TAG_PERM" >/dev/null 2>&1 || gh release create "$TAG_PERM" "${alvo[@]}" --title "Pacote $EDICAO $VERSAO" \
+              --notes "Pacote permanente de atualização dos caixas. Não substituir os arquivos desta publicação." --latest=false
+          }
+          ver_arquivos() { atuais=$(gh release view "$TAG_PERM" --json assets --jq '.assets[].name'); }
+          enviar() { gh release upload "$TAG_PERM" "$1" --clobber; }
+
           for item in "${EDICOES[@]}"; do
             IFS=":" read -r EDICAO EXE NOME TAG_ULTIMA <<< "$item"
             if [ "$ESCOLHA" != "todas" ] && [ "$ESCOLHA" != "$EDICAO" ]; then
@@ -372,45 +402,38 @@ jobs:
             fi
             echo "=== Publicando $NOME ($EDICAO) $VERSAO ==="
             export TAG="rascunho-$EDICAO-$GITHUB_SHA"
-            id=$( { gh api --paginate "repos/$DESTINO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | .id'; gh api graphql -f dono="${DESTINO%%/*}" -f nome="${DESTINO#*/}" -f query='query($dono:String!,$nome:String!){repository(owner:$dono,name:$nome){releases(first:100,orderBy:{field:CREATED_AT,direction:DESC}){nodes{databaseId tagName}}}}' --jq '.data.repository.releases.nodes[] | select(.tagName == env.TAG) | .databaseId'; } | sed -n 1p)
-            [ -n "$id" ] || { echo "Rascunho $TAG não encontrado: o build não entregou o instalador."; exit 1; }
             PASTA="rascunhos/$EDICAO"
             rm -rf "$PASTA" && mkdir -p "$PASTA"
-            gh api "repos/$DESTINO/releases/$id/assets" --jq '.[] | "\(.id) \(.name)"' | while read -r aid nome; do
-              gh api -H "Accept: application/octet-stream" "repos/$DESTINO/releases/assets/$aid" > "$PASTA/$nome"
-            done
+            tenta achar_rascunho || { echo "Rascunho $TAG não encontrado: o build não entregou o instalador."; exit 1; }
+            tenta listar_rascunho
+            while read -r aid nome; do
+              tenta baixar "$aid" "$PASTA/$nome"
+            done < "$PASTA.txt"
             SETUP=$(ls "$PASTA"/"$EXE"-Setup-*.exe)
             ZIP="$PASTA/$EXE-Portatil.zip"
             cp "$SETUP" "$PASTA/$EXE-Instalador.exe"
 
             # 1) Release fixa de instalação manual (ultima-versao*).
             alvo=(); [ "$DESTINO" = "$CODIGO_REPO" ] && alvo=(--target "$GITHUB_SHA")
-            gh release delete "$TAG_ULTIMA" --repo "$DESTINO" --cleanup-tag --yes || true
-            gh release create "$TAG_ULTIMA" --repo "$DESTINO" "${alvo[@]}" --prerelease \
-              --title "$NOME - última versão ($VERSAO, commit $CURTO)" \
-              --notes "Instalador e versão portátil de $NOME gerados a partir da main (versão $VERSAO, commit $CURTO), homologados nos autotestes e na atualização silenciosa." \
-              "$PASTA/$EXE-Instalador.exe" "$ZIP"
+            tenta recriar_ultima
 
             # 2) Release permanente + manifesto assinado registrado na nuvem.
             TAG_PERM="atualizacao-$EDICAO-$GITHUB_SHA"
-            if ! gh release view "$TAG_PERM" >/dev/null 2>&1; then
-              gh release create "$TAG_PERM" "${alvo[@]}" --title "Pacote $EDICAO $VERSAO" \
-                --notes "Pacote permanente de atualização dos caixas. Não substituir os arquivos desta publicação." --latest=false
-            fi
-            atuais=$(gh release view "$TAG_PERM" --json assets --jq '.assets[].name')
+            tenta garantir_permanente
+            tenta ver_arquivos
             NOME_SETUP=$(basename "$SETUP")
             NOME_ZIP=$(basename "$ZIP")
-            grep -qxF "$NOME_SETUP" <<<"$atuais" || gh release upload "$TAG_PERM" "$SETUP"
-            grep -qxF "$NOME_ZIP" <<<"$atuais" || gh release upload "$TAG_PERM" "$ZIP"
+            grep -qxF "$NOME_SETUP" <<<"$atuais" || tenta enviar "$SETUP"
+            grep -qxF "$NOME_ZIP" <<<"$atuais" || tenta enviar "$ZIP"
             URL_SETUP="https://github.com/$GH_REPO/releases/download/$TAG_PERM/$NOME_SETUP"
             URL_ZIP="https://github.com/$GH_REPO/releases/download/$TAG_PERM/$NOME_ZIP"
             EXTRA=(--zip "$ZIP" --zip-url "$URL_ZIP")
             [ -n "$LIBERAR" ] && EXTRA+=(--liberar)
             MANIFESTO="manifestos/manifesto-$EDICAO.json"
-            python -m tools.publicar_atualizacao "$SETUP" --edicao "$EDICAO" --versao "$VERSAO" \
+            tenta python -m tools.publicar_atualizacao "$SETUP" --edicao "$EDICAO" --versao "$VERSAO" \
               --url "$URL_SETUP" --saida "$MANIFESTO" "${EXTRA[@]}"
             cp "$MANIFESTO" manifesto.json
-            gh release upload "$TAG_PERM" manifesto.json --clobber
+            tenta enviar manifesto.json
           done
 
       - name: Guardar cópia dos manifestos assinados (opcional)
