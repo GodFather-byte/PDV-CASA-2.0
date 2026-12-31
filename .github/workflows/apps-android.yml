@@ -88,6 +88,7 @@ jobs:
           cat > roteiro.sh <<'FIM'
           set -e
           mkdir -p fotos
+          falhou=0
           # Sem as boas-vindas do Chrome, que num celular de verdade o dono já passou.
           adb shell 'echo "chrome --disable-fre --no-default-browser-check --no-first-run" > /data/local/tmp/chrome-command-line'
           adb shell am set-debug-app --persistent com.android.chrome || true
@@ -97,7 +98,10 @@ jobs:
             adb shell am start -W -n "$2/com.google.androidbrowserhelper.trusted.LauncherActivity"
             sleep 25
             adb exec-out screencap -p > "fotos/$1.png"
-            adb shell dumpsys activity activities | grep -E "topResumedActivity|ResumedActivity" | head -2
+            naTela=$(adb shell dumpsys activity activities | grep -E "topResumedActivity" | head -1)
+            echo "$1: $naTela"
+            # Na tela tem de estar o Chrome, aberto pelo aplicativo: se ele caiu, volta para a tela inicial do celular.
+            case "$naTela" in *com.android.chrome*) ;; *) echo "::error::$1 não ficou aberto"; falhou=1;; esac
             adb shell pm get-app-links "$2" | head -12 || true
             adb shell am force-stop "$2"
             adb shell am force-stop com.android.chrome
@@ -105,7 +109,9 @@ jobs:
           adb shell input keyevent KEYCODE_HOME; sleep 2
           adb shell input swipe 540 1700 540 400 300; sleep 3
           adb exec-out screencap -p > fotos/tela-inicial.png
-          adb logcat -d | grep -iE "AndroidRuntime.*FATAL|digital.?asset|assetlinks|TWALauncher" | tail -30 || true
+          adb logcat -d | grep -iE "digital.?asset|assetlinks|TWALauncher|OriginVerifier" | tail -30 || true
+          adb logcat -d -b crash | tail -60 || true
+          exit $falhou
           FIM
       - uses: reactivecircus/android-emulator-runner@v2
         with:
