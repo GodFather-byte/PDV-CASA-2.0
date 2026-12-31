@@ -197,8 +197,10 @@ class MaquininhaController:
                                                             "venda. Confira o comprovante.")
         elif resposta.situacao == "conferir":
             campos["situacao"] = "conferir"
-        elif resposta.situacao in ("ocupada", "erro"):    # esta cobrança não chegou a existir
-            if not atual["provedor_id"]:
+        elif resposta.situacao in ("ocupada", "erro"):
+            # A recusa vale para ESTA tentativa. Se uma anterior pode ter chegado lá, a cobrança pode existir: continua sem
+            # resultado, até a empresa ou o operador dizer.
+            if not atual["provedor_id"] and not enviada_antes:
                 campos.update(situacao="erro", confirmacao="provedor", enviada=0, resolvida_em=fmt.agora())
         elif resposta.situacao in ("recusado", "cancelado", "expirado", "estornado"):
             campos.update(situacao=resposta.situacao, confirmacao="provedor", resolvida_em=fmt.agora())

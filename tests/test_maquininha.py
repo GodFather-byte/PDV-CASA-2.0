@@ -274,6 +274,17 @@ class TesteCobranca(BaseMaquininha):
         self.assertEqual((c["situacao"], self.maq.sem_resultado(self.vid)), ("erro", []))
         self.assertIn("Access Token", c["mensagem"])
 
+    def test_recusa_no_reenvio_nao_apaga_a_primeira_tentativa(self):
+        c = self.preparar()
+        self.mp.perde_resposta = True
+        self.enviar(c)                                      # chegou lá, mas a resposta se perdeu
+        original, self.mp.post = self.mp.post, lambda *a, **k: SimpleNamespace(status_code=401, json=lambda: {})
+        c = self.enviar(c)
+        self.assertEqual((c["situacao"], c["enviada"]), ("pendente", 1))
+        self.mp.post = original
+        self.mp.mudar("processed")
+        self.assertEqual(self.maq.revisar(self.maq.obter(c["id"]))["situacao"], "aprovado")
+
     def test_a_mao_fica_marcado_e_e_conferido_depois(self):
         c = self.enviar(self.preparar())
         self.mp.falhas = [SemInternet()]

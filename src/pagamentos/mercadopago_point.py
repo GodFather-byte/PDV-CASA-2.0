@@ -133,6 +133,8 @@ class MercadoPagoPoint:
             outra = achada.group(0) if achada else ""
             if outra:
                 atual = self.consultar(outra)
+                if atual.situacao is None:               # pode ser a nossa: sem confirmar, não diz que é de outra
+                    return Resposta(None, atual.mensagem, conectou=atual.conectou)
                 if atual.referencia == referencia:       # é a nossa: a resposta da primeira tentativa se perdeu
                     return atual
             return Resposta("ocupada", "A maquininha ainda está com outra cobrança.", ocupada_por=outra, dados=dados)

@@ -126,7 +126,7 @@ class DialogoMaquininha(QDialog):
         elif situacao == "conferir":
             self._mostrar_a_mao(f"{self.cobranca['mensagem'] or 'Confira o resultado na maquininha.'}\n"
                                 "Olhe a tela ou o comprovante dela e diga o que aconteceu.")
-        elif resposta.situacao is None:
+        elif resposta.situacao in (None, "erro", "ocupada"):
             if self.cancelando and not self.cobranca["enviada"]:
                 self._desistir_sem_envio()
                 return
