@@ -1,1 +1,1 @@
-"""Pagamentos integrados do caixa (por enquanto, o Pix do Mercado Pago)."""
+"""Pagamentos integrados do caixa: Pix com QR Code na tela e maquininha (Mercado Pago)."""

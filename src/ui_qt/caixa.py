@@ -1733,7 +1733,8 @@ class JanelaCaixa(QMainWindow):
                     "caixa_cancelamento", "exigir_senha_cancelamento", "Cancelar pedido exige autorização:"):
                 if self.dialogos.confirmar("Cancelar pedido", "Cancelar este pedido de entrega?", padrao_sim=False):
                     motivo = self._pedir_motivo("Cancelar pedido", "Motivo:", "pedido de entrega cancelado")
-                    if motivo is not None and self._executar(self.ctx.caixa.cancelar_venda, vid, motivo)[0]:
+                    if motivo is not None and self._devolver_da_maquininha({"id": vid}) \
+                            and self._executar(self.ctx.caixa.cancelar_venda, vid, motivo)[0]:
                         self._avisar_pedido_online()
         self.recarregar()
 
@@ -2404,7 +2405,7 @@ class JanelaCaixa(QMainWindow):
                 f"Trocar para {nova}?{aviso}", padrao_sim=not aviso):
             self.cmb_forma.setFocus()
             return True
-        ok, _ = self._executar(self.ctx.caixa.remover_pagamento, int(ultimo["id"]))
+        ok = self._tirar_pagamento(int(ultimo["id"]))
         if ok:
             self._divisao = None
         self.recarregar()
@@ -2892,6 +2893,9 @@ class JanelaCaixa(QMainWindow):
                     f"Você recebeu {fmt.fmt_brl(total_devolver)} em DINHEIRO de volta na gaveta? "
                     "A operação registrará entradas para estornar todas as fichas desta comanda.", padrao_sim=False):
                 return
+        if not self._devolver_da_maquininha(v):
+            self.recarregar()
+            return
         ok, _ = self._executar(self.ctx.caixa.cancelar_venda, v["id"], motivo, bool(fichas))
         if ok:
             self.venda_id = None
@@ -3220,12 +3224,15 @@ class JanelaCaixa(QMainWindow):
             self.dialogos.aviso(titulo, "Digite um número de 1 a 999.")
 
     # ========================================================= pagamento
-    def _receber(self, venda_id: int, forma_id: int, cent: int) -> tuple[int, dict]:
-        """Grava o pagamento e confere a conta; se a forma não pode ficar com a sobra (troco), desfaz tudo."""
+    def _receber(self, venda_id: int, forma_id: int, cent: int, cobranca_maq: int | None = None) -> tuple[int, dict]:
+        """Grava o pagamento e confere a conta; se a forma não pode ficar com a sobra (troco), desfaz tudo. O que passou na
+        maquininha integrada é ligado à cobrança na mesma gravação: ou entram os dois, ou nenhum."""
         caixa = self.ctx.caixa
         pago_antes = sum(p["valor_cent"] for p in caixa.pagamentos(venda_id))
         with self.ctx.banco.transacao():
             pid = caixa.adicionar_pagamento(venda_id, forma_id, cent)
+            if cobranca_maq is not None:
+                self.maquininha.vincular(cobranca_maq, pid)
             total = caixa.obter(venda_id)["total_cent"]       # já com a taxa do crédito, se esta forma a cobra
             try:
                 return pid, caixa.liquidar(venda_id, total)
@@ -3248,6 +3255,110 @@ class JanelaCaixa(QMainWindow):
         except ErroNegocio as erro:
             self.dialogos.aviso("Pix", str(erro))
             return None
+
+    # ---- maquininha integrada (src/controllers/maquininha_controller.py)
+    @property
+    def maquininha(self):
+        from src.controllers.maquininha_controller import MaquininhaController
+        return MaquininhaController(self.ctx.banco, self.ctx.operador_id)
+
+    def _cobrar_na_maquininha(self, venda_id: int, forma: int, cent: int) -> int | None:
+        """Manda o valor para a maquininha e espera. Devolve a cobrança aprovada, ou None (já avisou o motivo)."""
+        from src.ui_qt.maquininha import cobrar
+        maq = self.maquininha
+        imprimir = self.ctx.banco.cfg_bool("maquininha_comprovante", True)
+        for tentativa in range(2):
+            ok, cobranca = self._executar(maq.preparar, venda_id, forma, cent)
+            if not ok:
+                return None
+            ok, janela = self._executar(cobrar, maq, cobranca, self, imprimir=imprimir)
+            if not ok:
+                return None
+            cobranca = janela.cobranca
+            if cobranca["situacao"] == "aprovado":
+                return cobranca["id"]
+            parada = maq.abandonada(janela.ocupada_por) if janela.ocupada_por and tentativa == 0 else None
+            if parada is not None:               # sobra deste caixa (a luz caiu no meio): resolve e manda de novo
+                ok, _ = self._executar(cobrar, maq, parada, self, retomada=True)
+                if ok:
+                    continue
+            if cobranca["situacao"] == "erro":
+                self.dialogos.aviso("Maquininha", cobranca["mensagem"] + (
+                    " Termine ou cancele nela e receba de novo." if janela.ocupada_por else ""))
+            elif cobranca["situacao"] == "recusado":
+                self.dialogos.aviso("Maquininha", f"Não aprovado. {cobranca['mensagem']}")
+            elif cobranca["situacao"] != "cancelado":
+                self.dialogos.aviso("Maquininha", "O tempo acabou sem pagamento. Nada foi recebido.")
+            return None
+        return None
+
+    def _lancar_da_maquininha(self, cobranca: dict) -> bool:
+        """Põe na venda uma cobrança já aprovada que ficou de fora."""
+        return self._executar(self._receber, cobranca["venda_id"], int(cobranca["tipo_pagamento_id"]),
+                              cobranca["valor_cent"], cobranca["id"])[0]
+
+    def _maquininha_em_dia(self, v: dict) -> bool:
+        """Antes de receber (ou cancelar): resolve o que esta venda deixou na maquininha, para ninguém pagar duas vezes.
+        False = algo mudou na conta (ou continua sem resultado): o operador olha de novo antes de seguir."""
+        from src.ui_qt.maquininha import cobrar
+        maq = self.maquininha
+        if not maq.tem_pendencia(v["id"]):
+            return True
+        for cobranca in maq.sem_resultado(v["id"]):
+            ok, _ = self._executar(cobrar, maq, cobranca, self, retomada=True)
+            if not ok or maq.sem_resultado(v["id"]):
+                return False
+        for cobranca in maq.duvidosas(v["id"]):
+            ok, revista = self._executar(maq.revisar, cobranca)
+            if ok and revista["confirmacao"] == "manual" and not self.dialogos.confirmar(
+                    "Maquininha", f"O caixa ainda não conseguiu confirmar no Mercado Pago que os "
+                    f"{fmt.fmt_brl(cobranca['valor_cent'])} de antes não foram cobrados.\nVocê já olhou na maquininha e pode "
+                    "receber de novo?", padrao_sim=False):
+                return False
+        aprovadas = maq.aprovadas_sem_pagamento(v["id"])
+        for cobranca in aprovadas:
+            valor = fmt.fmt_brl(cobranca["valor_cent"])
+            if self._lancar_da_maquininha(cobranca):
+                self.dialogos.aviso("Maquininha", f"O cliente já tinha pago {valor} na maquininha. Lancei esse pagamento na "
+                                                  "venda: confira quanto falta.")
+            else:
+                self._estornar_da_maquininha(cobranca)      # passa do que falta: devolve em vez de lançar
+        return not aprovadas
+
+    def _estornar_da_maquininha(self, cobranca: dict) -> bool:
+        """Antes de tirar da venda um pagamento que passou na maquininha: devolve o dinheiro ao cliente. True = pode tirar."""
+        texto = f"{fmt.fmt_brl(cobranca['valor_cent'])} já foram cobrados do cliente na maquininha."
+        if not self.dialogos.confirmar("Estorno na maquininha", f"{texto}\nEstornar o valor inteiro para ele agora?",
+                                       padrao_sim=False):
+            return False
+        if not self.ctx.acesso.pode(self.ctx.operador, "caixa_cancelamento") and not self._pedir_supervisor(
+                "caixa_cancelamento", "Estornar exige autorização:"):
+            return False
+        ok, _ = self._executar(self.maquininha.estornar, cobranca["id"])
+        if ok:
+            return True
+        if not self.dialogos.confirmar("Estorno na maquininha", "Tirar o pagamento da venda mesmo sem o estorno?\nO cliente "
+                                                                "continua cobrado até você estornar na maquininha.",
+                                       padrao_sim=False):
+            return False
+        return self._executar(self.maquininha.soltar, cobranca["id"])[0]
+
+    def _devolver_da_maquininha(self, v: dict) -> bool:
+        """Antes de cancelar a venda: nada pendente na maquininha e tudo o que passou nela, estornado."""
+        if not self._maquininha_em_dia(v):
+            return False
+        # Um a um, cada estorno já sai da venda: se o segundo falhar, o primeiro não fica contando como pago. O que entrou
+        # num turno já fechado é estornado, mas o pagamento fica naquele turno, que já foi conferido com ele.
+        return all(self._tirar_pagamento(c["pagamento_id"]) if self.ctx.caixa.pode_remover_pagamento(c["pagamento_id"])
+                   else self._estornar_da_maquininha(c) for c in self.maquininha.da_venda(v["id"]))
+
+    def _tirar_pagamento(self, pagamento_id: int) -> bool:
+        """Remove o pagamento da venda, com o estorno se ele passou na maquininha integrada."""
+        cobranca = self.maquininha.do_pagamento(pagamento_id)
+        if cobranca is not None and self.ctx.caixa.pode_remover_pagamento(pagamento_id) \
+                and not self._estornar_da_maquininha(cobranca):
+            return False                       # se não pode ser removido, nem oferece o estorno: a recusa vem logo abaixo
+        return self._executar(self.ctx.caixa.remover_pagamento, pagamento_id)[0]
 
     def receber(self) -> None:
         if not self._pronto() or self._ocupado or self._fechando_venda:
@@ -3280,15 +3391,27 @@ class JanelaCaixa(QMainWindow):
             ok, _ = self._executar(self.ctx.caixa.adicionar_pagamento, v["id"], int(forma), cent)
             self.recarregar()
             return
-        cobranca_pix = None
+        if not self._maquininha_em_dia(v):
+            self.recarregar()
+            return
+        cobranca_pix = cobranca_maq = None
         if self.pix.usar_no_recebimento(int(forma)):
             cobranca_pix = self._cobrar_pix(v["id"], cent)
             if cobranca_pix is None:
                 self.recarregar()
                 self.cmb_forma.setFocus()
                 return
-        ok, r = self._executar(self._receber, v["id"], int(forma), cent)
+        elif self.maquininha.usar_no_recebimento(int(forma)):
+            cobranca_maq = self._cobrar_na_maquininha(v["id"], int(forma), cent)
+            if cobranca_maq is None:
+                self.recarregar()
+                self.cmb_forma.setFocus()
+                return
+        ok, r = self._executar(self._receber, v["id"], int(forma), cent, cobranca_maq)
         if not ok:
+            if cobranca_maq is not None:
+                self.dialogos.erro("Maquininha", f"Os {fmt.fmt_brl(cent)} foram pagos na maquininha, mas não entraram na venda. "
+                                                 "Tente receber de novo: o caixa lança esse pagamento sem cobrar outra vez.")
             if cobranca_pix is not None:
                 self.dialogos.erro("Pix pago", f"O Pix de {fmt.fmt_brl(cent)} foi confirmado pelo banco, mas não entrou na "
                                                "venda. Lance o pagamento em Pix com esse valor (o dinheiro já está na conta).")
@@ -3329,7 +3452,7 @@ class JanelaCaixa(QMainWindow):
         if item is None:
             self.avisar("Não há pagamento lançado para remover.", AMBAR)
             return
-        ok, _ = self._executar(self.ctx.caixa.remover_pagamento, int(item.data(Qt.UserRole)))
+        ok = self._tirar_pagamento(int(item.data(Qt.UserRole)))
         if ok:
             self._divisao = None           # removeu no meio da divisão: recomeça do zero se precisar
         self.recarregar()
@@ -3381,6 +3504,9 @@ class JanelaCaixa(QMainWindow):
         if forma is None:
             self.dialogos.aviso("Pagar itens", "Escolha a forma de pagamento.")
             return
+        if not self._maquininha_em_dia(v):
+            self.recarregar()
+            return
         ok, livres = self._executar(self.ctx.caixa.itens_para_divisao, v["id"])
         if not ok:
             return
@@ -3431,7 +3557,19 @@ class JanelaCaixa(QMainWindow):
         if not self.dialogos.confirmar("Pagar itens", f"{texto}\n\nReceber {fmt.fmt_brl(valor)} em "
                                                       f"{self.cmb_forma.currentText()}?"):
             return
-        ok, _ = self._executar(self.ctx.caixa.pagar_itens, v["id"], int(forma), selecao, valor_esperado_cent=valor)
+        cobranca_maq = None
+        if self.maquininha.usar_no_recebimento(int(forma)):
+            cobranca_maq = self._cobrar_na_maquininha(v["id"], int(forma), valor)
+            if cobranca_maq is None:
+                self.recarregar()
+                return
+
+        def gravar() -> None:
+            with self.ctx.banco.transacao():
+                pid = self.ctx.caixa.pagar_itens(v["id"], int(forma), selecao, valor_esperado_cent=valor)
+                if cobranca_maq is not None:
+                    self.maquininha.vincular(cobranca_maq, pid)
+        ok, _ = self._executar(gravar)
         self._divisao = None
         self.recarregar()
         if ok:
@@ -4066,6 +4204,9 @@ class JanelaCaixa(QMainWindow):
             self.dialogos.aviso("Troca de turno", "Não há turno aberto.")
             self.recarregar_tudo()
             return
+        ok, avisos = self._executar(self.maquininha.conferir_pendencias)
+        if ok and avisos:
+            self.dialogos.aviso("Maquininha", "Antes de fechar, confira na maquininha:\n" + "\n".join(avisos))
         maq = self.ctx.turnos.maquininha(turno["id"])
         if maq["linhas"] and not self.dialogos.maquininha(maq, self.ctx.turnos.maquininha_lancamentos(turno["id"])):
             self.recarregar_tudo()                    # não confere com a maquininha: nada é fechado

@@ -121,6 +121,9 @@ class VendasTesteController:
             return "tem fiado na caderneta"
         if self.banco.um("SELECT 1 FROM pix_cobrancas WHERE venda_id = ? AND situacao = 'aprovado' LIMIT 1", (vid,)):
             return "tem Pix recebido"
+        if self.banco.um("SELECT 1 FROM maquininha_cobrancas WHERE venda_id = ? AND situacao IN ('pendente', 'conferir', "
+                         "'aprovado', 'estornado') LIMIT 1", (vid,)):
+            return "tem cobrança na maquininha"
         return None
 
     def candidatas(self, inicio: str, fim: str) -> list[dict]:
@@ -213,8 +216,8 @@ class VendasTesteController:
             self.estoque.estornar_venda(vid)              # idempotente; devolve o que a venda baixou
         antes = {"cupom": v["cupom"], "status": v["status"], "total_cent": v["total_cent"],
                  "fechada_em": v["fechada_em"], "turno_id": v["turno_id"]}
-        for tabela in ("fila_impressao", "repiques", "quartos_vendas", "pix_cobrancas", "pedidos_mesa_importados",
-                       "nfce_notas"):
+        for tabela in ("fila_impressao", "repiques", "quartos_vendas", "pix_cobrancas", "maquininha_cobrancas",
+                       "pedidos_mesa_importados", "nfce_notas"):
             self.banco.executar(f"DELETE FROM {tabela} WHERE venda_id = ?", (vid,))
         self.banco.executar("DELETE FROM pagamentos_venda WHERE venda_id = ?", (vid,))
         self.banco.executar("DELETE FROM itens_venda WHERE venda_id = ?", (vid,))

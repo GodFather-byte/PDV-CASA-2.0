@@ -48,6 +48,7 @@ CAMPOS_MAQUINA = [
     ("impressora_remota_endereco", "Impressora remota: endereço de rede (IP:porta) ou nome da impressora do Windows", "texto"),
     ("balanca", "Balança", "escolha", [("Nenhuma", "Nenhuma"), ("Toledo", "Toledo (Prix 3 Fit, Prix 3 Plus)"), ("Filizola", "Filizola")]),
     ("balanca_porta", "Porta da balança (ex.: COM1)", "texto"),
+    ("maquininha_terminal", "Maquininha integrada: identificação dela no Mercado Pago (use Procurar maquininha)", "texto"),
     ("gaveta", "Gaveta de dinheiro instalada", "sn"), ("leitor_optico", "Leitor óptico de código de barras", "sn"),
 ]
 
@@ -161,6 +162,14 @@ CAMPOS_CONFIG = [
     ("pix_email_pagador", "Pix integrado: e-mail enviado como pagador (o Mercado Pago exige; vazio = e-mail da loja)",
      "texto", "Integrações"),
     ("pix_expira_min", "Pix integrado: minutos até o QR Code vencer", "int", "Integrações"),
+    ("maquininha_integrada", "Maquininha integrada (Point, do Mercado Pago): o valor vai sozinho para ela e a venda só "
+     "recebe quando o pagamento é aprovado. Em cada caixa, escolha a maquininha em Máquinas e periféricos", "sn",
+     "Integrações"),
+    ("maquininha_mp_token", "Maquininha integrada: Access Token de produção do Mercado Pago da loja (vazio = o mesmo do "
+     "Pix integrado)", "segredo", "Integrações"),
+    ("maquininha_pix", "Maquininha integrada: receber o Pix também por ela (com o QR Code do Pix integrado na tela, vale a "
+     "tela)", "sn", "Integrações"),
+    ("maquininha_comprovante", "Maquininha integrada: ela imprime o comprovante do cartão", "sn", "Integrações"),
     ("nfce_token_homologacao", "NFC-e: token do Focus NFe para homologação", "segredo", "Integrações"),
     ("nfce_token_producao", "NFC-e: token do Focus NFe para produção", "segredo", "Integrações"),
     ("nfce_provedor", "NFC-e: quem envia à SEFAZ", "escolha", "Integrações",
