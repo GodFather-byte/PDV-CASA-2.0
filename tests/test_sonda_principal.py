@@ -84,6 +84,17 @@ class TesteSonda(BaseRede):
         self.assertFalse(rede.principal_fora())
         self.assertEqual(self.banco.valor("SELECT 1"), 1)
 
+    def test_principal_que_reiniciou_depressa_nao_da_erro_no_primeiro_toque(self):
+        """Atualizou e voltou antes de a sonda notar: a ligação antiga morreu parada e o caixa abre outra calado."""
+        self.assertEqual(self.banco.valor("SELECT 1"), 1)
+        self.servidor.parar()
+        porta = int(self.url.rsplit(":", 1)[1])
+        novo = rede.ServidorBanco(self.caminho, self.chave, porta=porta, host="127.0.0.1")
+        novo.iniciar()
+        self.addCleanup(novo.parar)
+        time.sleep(0.2)
+        self.assertEqual(self.banco.valor("SELECT 1"), 1)
+
     def test_versao_diferente_nao_e_queda(self):
         with mock.patch.object(rede.ConexaoRemota, "perguntar", side_effect=rede.ErroVersaoDiferente("v", "9.9.9")):
             for _ in range(5):

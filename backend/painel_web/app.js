@@ -1493,6 +1493,43 @@
     }
   }
 
+  // Avisos no celular (avisos.js cuida do navegador; aqui ficam a conversa com a nuvem e os limites da loja)
+  const reaisSimples = (cent) => (Number(cent || 0) / 100).toFixed(2).replace(".", ",");
+  function centavosDoCampo(id) {
+    let t = $(id).value.trim().replace(/^R\$\s*/, "") || "0";
+    if (t.includes(",")) t = t.replace(/\./g, "").replace(",", ".");
+    if (!/^\d+(\.\d{1,2})?$/.test(t)) throw new Error("Escreva os valores em reais, como 50 ou 50,00.");
+    return Math.round(parseFloat(t) * 100);
+  }
+  async function carregarAvisosCelular() {
+    if (!window.AvisosWill) return;
+    try {
+      await window.AvisosWill.montar({
+        botao: $("avisos-ligar"), teste: $("avisos-teste"), situacao: $("avisos-situacao"),
+        enviar: (caminho, corpo) => chamarApi("/avisos" + caminho, corpo === undefined ? {} : { metodo: "POST", corpo }),
+        aoLer: (dados) => {
+          $("form-avisos").hidden = !dados.config || !dados.aparelhos;
+          if (!dados.config || $("form-avisos").contains(document.activeElement)) return;
+          $("avisos-fechamento").value = dados.config.fechamento;
+          $("avisos-diferenca").value = reaisSimples(dados.config.diferenca_cent);
+          $("avisos-sangria").value = reaisSimples(dados.config.sangria_cent);
+          $("avisos-cancelamento").value = reaisSimples(dados.config.cancelamento_cent);
+        } });
+    } catch (e) { $("avisos-situacao").textContent = e.message || "Não consegui carregar os avisos."; }
+  }
+  async function salvarLimitesDosAvisos(evento) {
+    evento.preventDefault();
+    const botao = $("avisos-salvar");
+    botao.disabled = true;
+    try {
+      await chamarApi("/avisos/config", { metodo: "POST", corpo: {
+        fechamento: $("avisos-fechamento").value, diferenca_cent: centavosDoCampo("avisos-diferenca"),
+        sangria_cent: centavosDoCampo("avisos-sangria"), cancelamento_cent: centavosDoCampo("avisos-cancelamento") } });
+      $("avisos-status").textContent = "Limites salvos.";
+    } catch (e) { $("avisos-status").textContent = e.message || "Não consegui salvar."; }
+    botao.disabled = false;
+  }
+
   async function salvarAvisoDeFechamento(evento) {
     evento.preventDefault();
     const status = $("fechamentos-status");
@@ -2270,7 +2307,7 @@
       if (estado.aba === "vendas") tarefas.push(carregarVendas());
       if (estado.aba === "periodo") tarefas.push(carregarPeriodo());
       if (estado.aba === "lucro") {
-        tarefas.push(carregarLucro(), carregarRelatorioDiario(), carregarRelatorioHorario(), carregarFechamentos(),
+        tarefas.push(carregarLucro(), carregarRelatorioDiario(), carregarRelatorioHorario(), carregarFechamentos(), carregarAvisosCelular(),
           carregarContador());
       }
       await Promise.all(tarefas);
@@ -3144,7 +3181,7 @@
     if (nome === "vendas" && estado.token) carregarVendas();
     if (nome === "periodo" && estado.token) carregarPeriodo();
     if (nome === "lucro" && estado.token) {
-      carregarLucro(); carregarRelatorioDiario(); carregarRelatorioHorario(); carregarFechamentos(); carregarContador();
+      carregarLucro(); carregarRelatorioDiario(); carregarRelatorioHorario(); carregarFechamentos(); carregarAvisosCelular(); carregarContador();
     }
     if (nome === "produtos" && estado.token) { carregarNotas(); carregarXmls(); carregarVendasTeste(); carregarImportacao(); }
   }
@@ -3724,6 +3761,7 @@
     });
     $("horario-emails").addEventListener("input", () => { horarioMexido = true; });
     $("form-fechamentos").addEventListener("submit", salvarAvisoDeFechamento);
+    $("form-avisos").addEventListener("submit", salvarLimitesDosAvisos);
     $("fechamentos-emails").addEventListener("input", () => { avisoMexido = true; });
     $("fechamentos-ativo").addEventListener("change", () => { avisoMexido = true; });
     $("fechamentos-cozinha").addEventListener("input", () => { avisoMexido = true; });

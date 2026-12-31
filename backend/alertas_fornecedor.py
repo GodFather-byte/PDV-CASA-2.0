@@ -149,13 +149,17 @@ def texto(itens: list[dict], agora: datetime) -> tuple[str, str]:
 def varrer(db, agora: datetime | None = None, enviar=None) -> dict:
     """Procura acontecimentos novos e manda um e-mail com todos. Devolve {"enviados", "motivo"}."""
     agora = agora or datetime.now()
+    from backend import avisos_celular
     para = destino()
-    if not para:
+    if not para and not avisos_celular.ha_central(db):
         return {"enviados": 0, "motivo": "Sem e-mail de destino."}
     itens = caixas_caidos(db, agora) + erros_novos(db, agora)
     if not itens:
         return {"enviados": 0, "motivo": "Nada novo."}
     itens = itens[:30]
+    avisos_celular.a_central(db, itens)
+    if not para:
+        return {"enviados": 0, "motivo": "Sem e-mail de destino."}
     if enviar is None:
         from backend.cobranca_mercadopago import enviar_email as enviar
     assunto, corpo = texto(itens, agora)
@@ -175,6 +179,11 @@ def varrer(db, agora: datetime | None = None, enviar=None) -> dict:
 def avisar_pedido_de_ajuda(db, chave_loja: str, nome_loja: str, titulo: str, descricao: str, chamado_id: int,
                            enviar=None) -> bool:
     """O dono pediu ajuda pelo painel: avisa na hora. Devolve True se o e-mail saiu."""
+    from backend import avisos_celular
+    try:
+        avisos_celular.a_central(db, [{"tipo": "ajuda", "chave": f"ajuda|{chamado_id}", "texto": f"{nome_loja}: {titulo}"}])
+    except Exception as erro:  # noqa: BLE001 - o e-mail e o chamado seguem
+        log.error("Pedido de ajuda não foi para o celular: %s", type(erro).__name__)
     para = destino()
     if not para:
         return False
@@ -210,11 +219,18 @@ def deve_varrer(agora: float | None = None) -> bool:
     return banco_acordado(JANELA_CARONA_SEG) or _loja_calou_desde_a_ultima_varredura(agora)
 
 
+def _celular_da_central() -> bool:
+    """Só memória: há celular do fornecedor cadastrado, até onde este processo sabe."""
+    from backend import avisos_celular
+    guardado = avisos_celular._destinos
+    return guardado is not None and avisos_celular.CENTRAL in guardado[1]
+
+
 def disparar_em_segundo_plano() -> bool:
     """Chamado em toda requisição: só memória. Roda a varredura no máximo a cada 10 minutos neste processo, e só de
     carona (banco recém-usado) ou quando uma loja calou."""
     global _proxima, _ultima_varredura
-    if not destino() or not deve_varrer() or not _trava.acquire(blocking=False):
+    if not (destino() or _celular_da_central()) or not deve_varrer() or not _trava.acquire(blocking=False):
         return False
     _proxima = time.monotonic() + INTERVALO_SEG
     _ultima_varredura = time.monotonic()

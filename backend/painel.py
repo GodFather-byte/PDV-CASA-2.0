@@ -1323,6 +1323,8 @@ def instalar(app: FastAPI, Loja, autenticar) -> APIRouter:
                                                                  len(vendas))
         if ha_trabalho:
             tarefas.add_task(fechamentos.enviar_pendentes)   # e-mail do fechamento: também depois da resposta
+        from backend import avisos_celular
+        tarefas.add_task(avisos_celular.do_envio, acesso.loja, retrato, vendas)
         resposta = {"recebidas": len(recebidos), "uuids": recebidos}
         if folhas_a_pedir:
             resposta["fechamentos_folhas"] = folhas_a_pedir

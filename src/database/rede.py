@@ -24,6 +24,7 @@ import logging
 import os
 import re
 import secrets
+import select
 import socket
 import sqlite3
 import struct
@@ -598,13 +599,32 @@ class ConexaoRemota:
 
     def cortar(self) -> None:
         """Chamado pela sonda, de outra linha e SEM a trava: quem espera a resposta segura a trava. Fechar o socket faz a
-        espera terminar na hora, e o `_chamar` cuida do resto (transação perdida, mensagem ao operador)."""
+        espera terminar na hora, e o `_chamar` cuida do resto (transação perdida, mensagem ao operador). Ligação parada é
+        descartada aqui mesmo: quando o principal voltar, a primeira operação já abre outra."""
+        if self._trava.acquire(blocking=False):
+            try:
+                self._cair()
+            finally:
+                self._trava.release()
+            return
         canal = self._canal
         if canal is not None:
             try:
                 canal.sock.shutdown(socket.SHUT_RDWR)
             except OSError:
                 pass
+
+    def _descartar_se_morta(self) -> None:
+        """O principal fechou a ligação enquanto ela estava parada (reiniciou, atualizou): o aviso já está no socket. Nada
+        foi enviado ainda, então abrir outra não repete operação nenhuma. No meio de uma transação não vale: ela se perdeu."""
+        if self._canal is None or self.in_transaction:
+            return
+        try:
+            morta = bool(select.select([self._canal.sock], [], [], 0)[0])     # parada, ela nunca tem o que ler
+        except (OSError, ValueError):
+            morta = True
+        if morta:
+            self._cair()
 
     def _cair(self) -> None:
         if self._canal is not None:
@@ -621,6 +641,7 @@ class ConexaoRemota:
                 erro = ErroLigacao("O caixa principal não respondeu a tempo.")
                 registrar_queda("tela", erro)
                 raise erro
+            self._descartar_se_morta()
             if self._canal is None and limite is None and principal_fora():
                 raise ErroLigacao(MSG_FORA)          # sem repetir 4 s por endereço a cada toque do operador
             if self._canal is None:

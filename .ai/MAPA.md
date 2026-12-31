@@ -135,6 +135,10 @@ PostgreSQL fica na nuvem, sem dependência de internet para vender no caixa.
 | Financeiro da central (recebido, atrasado, previsão, saídas) | `backend/financeiro_fornecedor.py`; vista "Financeiro" em `backend/central_web/` |
 | Recado às lojas e pedido de ajuda do dono | `backend/recados.py`; caixa `src/sync/recado_nuvem.py` + faixa em `ui_qt/app.py` (`mostrar_recado`); painel `recado-fornecedor` e `form-ajuda` |
 | Caixa ao vivo e parcial X de longe | `backend/caixa_ao_vivo.py`; caixa `RetaguardaController.parcial` e `src/sync/retaguarda.py`; página `backend/retaguarda_web/app.js` (`telaCaixa`) |
+| Aviso no celular (Web Push) do dono e do fornecedor | `backend/avisos_celular.py`; navegador `backend/painel_web/avisos.js` e os `sw.js` do painel e da central |
+| Travadas por loja e "atualizar todas" | `backend/saude_caixas.py`; página `backend/central_web/` (`carregarSaude`) |
+| Mais vendidos, quantidade e dinheiro rápidos, venda em espera (adega) | `src/controllers/mais_vendidos_controller.py`, `src/ui_qt/mais_vendidos.py`, `src/ui_qt/caixa.py` |
+| Caixa 2 sem travar e trabalho fora da linha da tela | `src/database/rede.py` (`SondaPrincipal`), `src/ui_qt/trabalho.py` |
 | Alterar quantidade da linha no caixa | `CaixaController.alterar_quantidade`; UI `ui_qt/caixa.py` (`alterar_quantidade`, Ctrl+Q) |
 | Promoção da gelada | `ProdutoController.regra_preco_gelada`; campos em `entidades.py` (aba Promoções) |
 | Cascos emprestados ao cliente | `itens_venda.cascos_emprestados`, `CaixaController._cascos_emprestados`, `RetornaveisController.devedores` |
