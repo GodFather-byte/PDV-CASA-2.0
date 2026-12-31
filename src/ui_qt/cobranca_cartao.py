@@ -23,7 +23,8 @@ from src.ui_qt.tema import texto
 
 log = logging.getLogger("pdv.maquininha")
 CONSULTA_S = 2.5                   # de quanto em quanto tempo pergunta pela cobrança aberta na tela
-VIGIA_S = 5.0                      # e pelas que ficaram para trás
+VIGIA_S = 5.0                      # e pela que foi até o cliente
+VIGIA_LARGADA_S = 30.0             # as que o operador largou ou que perderam a resposta podem esperar mais
 DEMORA_S = 20                      # sem aparecer na maquininha depois disto, a tela diz o que fazer
 CANCELE_NELA = ("Esta maquininha não deixa cancelar daqui. Cancele nela: na Point Smart, saia da tela da cobrança; na Point Pro, "
                 "segure o botão vermelho.")
@@ -92,7 +93,8 @@ class JanelaCobrancaCartao(QDialog):
     """`resultado`: "aprovado" (com `cobranca`), "lancar" (só no sistema), "depois" (a vigia acompanha) ou "voltar"."""
 
     def __init__(self, point, venda_id: int, forma_id: int, valor_cent: int, nome_forma: str, parent=None,
-                 pode_levar: bool = True):
+                 pode_levar: bool = True, cobranca: dict | None = None):
+        """`cobranca`: volta a acompanhar uma que esta conta já tem na maquininha, em vez de perguntar o caminho."""
         super().__init__(parent)
         self.point, self.venda_id, self.forma_id, self.valor_cent = point, venda_id, forma_id, valor_cent
         self.pode_levar = pode_levar       # divisão por item: o pagamento precisa casar com os itens na hora
@@ -140,7 +142,10 @@ class JanelaCobrancaCartao(QDialog):
             self.botoes[chave] = botao
         self.botoes["mandar"].setObjectName("primario")
         self.botoes["aprovou"].setObjectName("primario")
-        self._mostrar("escolha", "Como o cliente vai pagar?", "Só lançar serve para maquininha de outra marca ou já passada.")
+        if cobranca is None:
+            self._mostrar("escolha", "Como o cliente vai pagar?", "Só lançar serve para maquininha de outra marca ou já passada.")
+        else:
+            self._retomar(cobranca)
 
     # ------------------------------------------------------------ tela
     BOTOES = {"escolha": ("mandar", "lancar", "sair"), "enviando": ("sair",), "esperando": ("depois", "lancar", "sair"),
@@ -180,6 +185,17 @@ class JanelaCobrancaCartao(QDialog):
             return
         super().keyPressEvent(evento)
 
+    def _retomar(self, cobranca: dict) -> None:
+        self.cobranca = cobranca
+        if cobranca["situacao"] == "conferir":
+            self._perguntar_se_aprovou()
+        elif not cobranca["order_id"]:
+            self._sem_resposta("Esta conta já tem uma cobrança que saiu para a maquininha.")
+        else:
+            self._desde = time.monotonic()
+            self._esperar(cobranca["situacao"])
+            QTimer.singleShot(0, self.consultar)
+
     # ------------------------------------------------------------ mandar
     def mandar(self) -> None:
         if self._rede.ocupada:
@@ -192,21 +208,29 @@ class JanelaCobrancaCartao(QDialog):
                 self._mostrar("falhou", "Não foi para a maquininha", str(erro))
                 return
         self._mostrar("enviando", "Mandando para a maquininha…")
-        cobranca = self.cobranca
+        self.cobranca = cobranca = self.point.marcar_envio(self.cobranca["id"])
         self._rede.rodar(lambda: self.point.enviar(cobranca), self._mandou)
 
     def _mandou(self, resposta, erro) -> None:
         if erro is not None or resposta is None or (resposta.situacao is None and not resposta.order_id):
             if self._ao_cancelar:
                 self._sair_sem_resposta()
-                return
-            self._mostrar("sem_resposta", "Sem resposta do Mercado Pago", (resposta.mensagem if resposta is not None else str(erro))
-                          + " Veja a internet. Se a cobrança apareceu na maquininha, tente de novo: ela não cobra duas vezes.")
+            else:
+                self._sem_resposta(resposta.mensagem if resposta is not None else str(erro))
             return
         self._desde = time.monotonic()
         self._aplicar(resposta)
         if self._ao_cancelar and self.estado == "cancelando":        # Esc apertado enquanto ela ainda ia
             self._cancelar()
+
+    def _sem_resposta(self, motivo: str) -> None:
+        self._mostrar("sem_resposta", "Sem resposta do Mercado Pago", f"{motivo} Veja a internet. Se a cobrança apareceu na maquininha, "
+                                                                      "tente de novo: ela não cobra duas vezes.")
+
+    def _perguntar_se_aprovou(self) -> None:
+        self._relogio.stop()
+        self._mostrar("conferir", "Olhe na maquininha", self.cobranca["mensagem"] or
+                      "Ela não disse o resultado ao Mercado Pago. A compra foi aprovada?")
 
     def _aplicar(self, resposta) -> None:
         situacao = self.point.aplicar(self.cobranca["id"], resposta)
@@ -214,8 +238,12 @@ class JanelaCobrancaCartao(QDialog):
         if situacao == "aprovado":
             self._terminar("aprovado")
         elif situacao == "conferir":
-            self._relogio.stop()
-            self._mostrar("conferir", "Olhe na maquininha", "Ela não disse o resultado ao Mercado Pago. A compra foi aprovada?")
+            self._perguntar_se_aprovou()
+        elif situacao == "enviando":               # o reenvio foi recusado, mas o primeiro pode ter chegado
+            if self._ao_cancelar:
+                self._sair_sem_resposta()
+            else:
+                self._sem_resposta(resposta.mensagem)
         elif situacao in ("recusado", "vencida", "erro", "devolvido"):
             self._relogio.stop()
             if self._ao_cancelar:
@@ -352,7 +380,10 @@ class VigiaMaquininha(QObject):
     def esperando(self) -> list[dict]:
         try:
             point = self._point_de()
-            return [c for c in point.no_caminho() if c["order_id"]] if point.ligada() else []
+            if not point.ligada():
+                return []
+            point.esquecer_sem_resposta()
+            return point.no_caminho()
         except Exception:  # noqa: BLE001 - a vigia nunca atrapalha a venda
             log.exception("Não consegui ver as cobranças da maquininha.")
             return []
@@ -364,15 +395,15 @@ class VigiaMaquininha(QObject):
         if not cobrancas:
             self._relogio.stop()
             return
-        self._relogio.start()
+        alguem_espera = any(c["order_id"] and not c["desistiu"] for c in cobrancas)
+        self._relogio.start(int((VIGIA_S if alguem_espera else VIGIA_LARGADA_S) * 1000))
         point = self._point_de()
         try:
             point.provedor()                                   # lê o token na linha da tela: a rede não toca no banco
         except ErroNegocio:
             self._relogio.stop()
             return
-        self._rede.rodar(lambda: [(c, point.pedir_cancelamento(c) if c["desistiu"] and c["situacao"] == "enviada"
-                                   else point.consultar(c["order_id"])) for c in cobrancas], self._chegou)
+        self._rede.rodar(lambda: [(c, point.acompanhar(c)) for c in cobrancas], self._chegou)
 
     def _chegou(self, respostas, erro) -> None:
         if erro is not None:
@@ -487,8 +518,8 @@ class JanelaCobrancas(QDialog):
         no_olho = situacao == "conferir"           # a maquininha não disse: quem responde é o operador, olhando nela
         self.botoes["lancar"].setText("Aprovou: pôr na conta" if no_olho else "Pôr na conta")
         self.botoes["cancelar"].setText("Não aprovou" if no_olho else "Cancelar a cobrança")
-        self.botoes["conferir"].setEnabled(livre and bool(c["order_id"]) and situacao != "devolvido")
-        self.botoes["cancelar"].setEnabled(livre and (no_olho or situacao in ("enviada", "na_maquininha")))
+        self.botoes["conferir"].setEnabled(livre and situacao != "devolvido")
+        self.botoes["cancelar"].setEnabled(livre and (no_olho or situacao in ("enviando", "enviada", "na_maquininha")))
         self.botoes["lancar"].setEnabled(livre and (no_olho or situacao == "aprovado" and not c["pagamento_id"]))
         self.botoes["devolver"].setEnabled(livre and not self.point.pode_devolver(c))
 
@@ -507,8 +538,9 @@ class JanelaCobrancas(QDialog):
                 self.recarregar()
                 if resposta.situacao == "erro":
                     self._recado(CANCELE_NELA if resposta.codigo == "cannot_cancel_order" else resposta.mensagem)
-                elif recado and situacao == "devolvido":
-                    self._recado(recado)
+                elif recado:
+                    self._recado(recado if situacao == "devolvido" else "O Mercado Pago recebeu o pedido e ainda não confirmou. "
+                                                                        "Confira em alguns minutos.")
             self._escolheu()
         self._rede.rodar(funcao, depois)
         self._escolheu()
@@ -520,7 +552,7 @@ class JanelaCobrancas(QDialog):
     def conferir(self) -> None:
         c = self.atual()
         if c is not None:
-            self._pedir(lambda: self.point.consultar(c["order_id"]), c)
+            self._pedir(lambda: self.point.acompanhar({**c, "desistiu": 0}), c)
 
     def cancelar(self) -> None:
         c = self.atual()
@@ -529,6 +561,11 @@ class JanelaCobrancas(QDialog):
         if c["situacao"] == "conferir":
             self.point.conferir_no_olho(c["id"], False)
             self.recarregar()
+            return
+        if not c["order_id"]:
+            self.point.desistir(c["id"])
+            self.recarregar()
+            self._recado("Olhe na maquininha: se a cobrança apareceu lá, cancele nela.")
             return
         self._pedir(lambda: self.point.pedir_cancelamento(c), c)
 

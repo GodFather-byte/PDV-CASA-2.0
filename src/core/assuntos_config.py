@@ -87,7 +87,7 @@ ASSUNTOS = (
         Cartao("Ajustes do QR Code", ("pix_expira_min", "pix_email_pagador"), avancado=True)),
             liga="pix_integrado", palavras="mercado pago qr code"),
     Assunto("maquininha", "Maquininha de cartão", "O valor vai do caixa para a maquininha e volta aprovado.", (
-        Cartao("Mercado Pago Point", ("point_ativa", "point_terminal_id", "point_imprimir")),),
+        Cartao("Mercado Pago Point", ("point_ativa", "point_terminal_id", "point_imprimir", "point_pix")),),
             liga="point_ativa", palavras="cartão crédito débito mercado pago point tef terminal"),
     Assunto("fiscal", "Nota fiscal (NFC-e)", "Cupom fiscal eletrônico. Confirme com o contador antes de mudar.", (
         Cartao("Emissão", ("nfce_emissao", "nfce_provedor", "nfce_regime_tributario", "nfce_imprimir", "nfce_pedir_cpf")),
@@ -238,7 +238,9 @@ TEXTOS = {
     "point_ativa": ("Ligar a maquininha ao caixa", "Ao receber no cartão, o caixa pergunta: mandar para a maquininha ou só lançar "
                                                    "no sistema."),
     "point_terminal_id": ("Maquininha deste caixa", "Use Escolher a maquininha. O Access Token é o mesmo do Pix no caixa."),
-    "point_imprimir": ("Imprimir a via da loja na maquininha", "Só nos modelos com impressora."),
+    "point_imprimir": ("Imprimir o comprovante na maquininha", "Só nos modelos com impressora."),
+    "point_pix": ("Receber também o Pix nela", "O QR Code aparece na maquininha, só nos modelos Smart. Com o Pix no caixa ligado, vale a "
+                                              "tela do caixa."),
     # fiscal
     "nfce_emissao": ("Emitir cupom fiscal", ""), "nfce_provedor": ("Quem envia para a SEFAZ", ""),
     "nfce_regime_tributario": ("Regime tributário", ""),

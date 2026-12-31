@@ -358,6 +358,7 @@ TABELAS = [
         terminal_id TEXT NOT NULL,
         descricao TEXT NOT NULL DEFAULT '',
         imprimir INTEGER NOT NULL DEFAULT 0,
+        envios INTEGER NOT NULL DEFAULT 0,
         order_id TEXT,
         situacao TEXT NOT NULL DEFAULT 'enviando' CHECK (situacao IN ('enviando','enviada','na_maquininha','conferir',
             'aprovado','recusado','cancelado','vencida','devolvido','erro')),

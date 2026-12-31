@@ -1427,6 +1427,7 @@ class CaixaController(DivisaoContaMixin):
         self.banco.executar("UPDATE itens_venda SET venda_id = ? WHERE venda_id = ?", (destino_id, origem_id))
         self.banco.executar("UPDATE pagamentos_venda SET venda_id = ? WHERE venda_id = ?", (destino_id, origem_id))
         self.banco.executar("UPDATE repiques SET venda_id = ? WHERE venda_id = ?", (destino_id, origem_id))
+        self.banco.executar("UPDATE point_cobrancas SET venda_id = ? WHERE venda_id = ?", (destino_id, origem_id))
         # O desconto dado na origem vale também na conta juntada: soma ao do destino, em valor (o percentual de cada uma
         # vira o valor que ele dava, que é o que o cliente já viu na pré-conta).
         desconto = self.banco.valor("SELECT desconto_cent FROM vendas WHERE id = ?", (origem_id,), 0)

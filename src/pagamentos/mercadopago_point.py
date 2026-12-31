@@ -6,17 +6,22 @@ cabeçalho `x-allow-cancelable-status`, e nem todo modelo aceita); devolver é `
 90 dias. A maquininha precisa estar no modo PDV (`PATCH /terminals/v1/setup`) e ser religada depois da mudança.
 
 O número do cartão nunca passa por aqui: quem lê o cartão é a maquininha. O dinheiro cai na conta Mercado Pago da loja.
-Aqui só tem rede: nada toca no banco, para a tela chamar noutra linha.
+Aqui só tem rede: nada toca no banco, para a tela chamar noutra linha. O contrato foi lido em 31/12/2026; a prova contra o terminal
+virtual do Mercado Pago é `python -m tools.testar_point`.
 """
 from __future__ import annotations
 
+import json
 import re
+import uuid
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation
 
 BASE = "https://api.mercadopago.com"
 
 # status da order -> situação da cobrança no PDV
-SITUACOES = {"created": "enviada", "at_terminal": "na_maquininha", "processed": "aprovado", "action_required": "conferir",
+SITUACOES = {"created": "enviada", "at_terminal": "na_maquininha", "processing": "na_maquininha", "processed": "aprovado", "action_required": "conferir",
              "failed": "recusado", "canceled": "cancelado", "cancelled": "cancelado", "expired": "vencida", "refunded": "devolvido"}
 
 MOTIVOS = {
@@ -34,8 +39,9 @@ MOTIVOS = {
     "canceled_by_api": "Cancelado no caixa.",
 }
 
+OCUPADA = ("already_queued_order_on_terminal", "already_queued_order_for_terminal")       # a documentação usa os dois nomes
 ERROS = {
-    "already_queued_order_for_terminal": "A maquininha já tem uma cobrança esperando. Termine ou cancele nela e tente de novo.",
+    **dict.fromkeys(OCUPADA, "A maquininha já tem uma cobrança esperando. Termine ou cancele nela e tente de novo."),
     "forbidden_checking_terminal_owner": "Esta maquininha não é da conta do Mercado Pago deste Access Token.",
     "store_pos_not_found": "A maquininha ainda não tem loja e caixa no Mercado Pago. Ligue os dois no aplicativo ou no site deles.",
     "terminal_not_allowed_action": "Este modelo de maquininha não aceita ficar ligado ao caixa.",
@@ -43,13 +49,19 @@ ERROS = {
 }
 
 
+_ORDEM = re.compile(r"\bORD[A-Z0-9]{8,}\b")
+
+
 @dataclass
 class Resposta:
-    """O que o Mercado Pago respondeu, já traduzido. `situacao` None = não deu para saber (sem internet, serviço fora)."""
+    """O que o Mercado Pago respondeu, já traduzido. `situacao` None = não deu para saber (sem internet, serviço fora).
+    `referencia` e `valor_cent` são os que ele guardou, para o caixa conferir que a aprovação é da cobrança certa."""
     situacao: str | None
     mensagem: str = ""
     codigo: str = ""
     order_id: str = ""
+    referencia: str = ""
+    valor_cent: int | None = None
     tipo: str = ""
     bandeira: str = ""
     parcelas: int = 0
@@ -84,6 +96,18 @@ class ErroPoint(Exception):
 def valor_em_reais(cent: int) -> str:
     """O Mercado Pago exige texto com duas casas ("24.00"). Só inteiro: nada de conta com vírgula flutuante."""
     return f"{cent // 100}.{cent % 100:02d}"
+
+
+def _centavos(reais) -> int | None:
+    try:
+        return int((Decimal(str(reais)) * 100).to_integral_value())
+    except (InvalidOperation, ValueError):
+        return None
+
+
+def referencia_valida(referencia: str) -> str:
+    """Letras, números, hífen e sublinhado, até 64: o que o Mercado Pago aceita."""
+    return re.sub(r"[^A-Za-z0-9_-]", "-", referencia)[:64]
 
 
 class MercadoPagoPoint:
@@ -138,7 +162,8 @@ class MercadoPagoPoint:
         situacao = SITUACOES.get(str(dados.get("status") or ""), "enviada")
         parcelas = str(meio.get("installments") or "")
         return Resposta(
-            situacao, MOTIVOS.get(detalhe, ""), detalhe, str(dados.get("id") or ""), str(meio.get("type") or ""),
+            situacao, MOTIVOS.get(detalhe, ""), detalhe, str(dados.get("id") or ""), str(dados.get("external_reference") or ""),
+            _centavos(pagamento["amount"]) if pagamento.get("amount") is not None else None, str(meio.get("type") or ""),
             str(meio.get("id") or ""), int(parcelas) if parcelas.isdigit() else 0, str(pagamento.get("reference_id") or ""),
             detalhe == "cancellation_requested", dados)
 
@@ -151,28 +176,61 @@ class MercadoPagoPoint:
             config["payment_method"] = {"default_type": tipo}
         corpo = {
             "type": "point",
-            "external_reference": re.sub(r"[^A-Za-z0-9_-]", "-", referencia)[:64],
+            "external_reference": referencia_valida(referencia),
             "expiration_time": f"PT{min(max(int(expira_min), 1), 180)}M",
             "transactions": {"payments": [{"amount": valor_em_reais(valor_cent)}]},
             "config": config,
             "description": (descricao or "Venda")[:80],
         }
-        return self._ordem(*self._chamar("post", "/v1/orders", referencia, json=corpo))
+        r = self._ordem(*self._chamar("post", "/v1/orders", referencia, json=corpo))
+        if r.codigo == "idempotency_key_already_used":       # a tentativa anterior chegou lá e a resposta dela se perdeu
+            return self.procurar(referencia)
+        if r.codigo in OCUPADA:
+            achada = _ORDEM.search(json.dumps(r.dados))
+            if achada:
+                atual = self.consultar(achada.group(0))
+                if atual.situacao is None or atual.referencia == referencia_valida(referencia):
+                    return atual                             # é a nossa (ou pode ser): não diz que é de outra
+        return r
+
+    def procurar(self, referencia: str) -> Resposta:
+        """A cobrança pela referência do caixa, quando a resposta da criação se perdeu. Não achar é "não sei", nunca "não existe"."""
+        agora, formato = datetime.now(timezone.utc), "%Y-%m-%dT%H:%M:%SZ"
+        codigo, dados, erro = self._chamar("get", "/v1/orders", params={
+            "external_reference": referencia_valida(referencia), "begin_date": (agora - timedelta(days=2)).strftime(formato),
+            "end_date": agora.strftime(formato)})
+        lista = dados.get("data") if codigo and codigo < 400 else None
+        for ordem in lista if isinstance(lista, list) else []:
+            if isinstance(ordem, dict) and ordem.get("external_reference") == referencia_valida(referencia) and ordem.get("id"):
+                return self.consultar(str(ordem["id"]))
+        return Resposta(None, erro or "O Mercado Pago não disse se a cobrança chegou à maquininha.")
 
     def consultar(self, order_id: str) -> Resposta:
         return self._ordem(*self._chamar("get", f"/v1/orders/{order_id}"))
 
-    def cancelar(self, order_id: str, chave: str) -> Resposta:
-        """200 = cancelada. 202 = a maquininha recebeu o pedido e pode ainda aprovar: `cancelando`, continue consultando."""
-        codigo, dados, erro = self._chamar("post", f"/v1/orders/{order_id}/cancel", f"cancelar-{chave}",
+    def cancelar(self, order_id: str) -> Resposta:
+        """Pede o cancelamento e diz como a cobrança ficou. `cancelando` = a maquininha recebeu o pedido e ainda pode aprovar:
+        continue consultando. "erro" com `cannot_cancel_order` = só no botão dela."""
+        codigo, dados, erro = self._chamar("post", f"/v1/orders/{order_id}/cancel", str(uuid.uuid4()),
                                            {"x-allow-cancelable-status": "at_terminal"})
         r = self._ordem(codigo, dados, erro)
-        if codigo == 202:
-            r.cancelando = True
-        return r
+        r.order_id = r.order_id or order_id
+        if r.situacao in (None, "cancelado"):
+            return r
+        atual = self.consultar(order_id)
+        if atual.situacao in ("enviada", "na_maquininha", None):
+            if codigo >= 400:
+                return r
+            atual.situacao, atual.cancelando, atual.order_id = atual.situacao or "na_maquininha", True, order_id
+        return atual                                         # aprovou, venceu ou já estava cancelada
 
-    def devolver(self, order_id: str, chave: str) -> Resposta:
-        return self._ordem(*self._chamar("post", f"/v1/orders/{order_id}/refund", f"devolver-{chave}"))
+    def devolver(self, order_id: str) -> Resposta:
+        """Sempre o valor inteiro. Pedir de novo não devolve duas vezes: a já devolvida é recusada, e a consulta diz isso."""
+        r = self._ordem(*self._chamar("post", f"/v1/orders/{order_id}/refund", str(uuid.uuid4())))
+        if r.situacao in (None, "devolvido"):
+            return r
+        atual = self.consultar(order_id)
+        return atual if atual.situacao == "devolvido" or r.situacao != "erro" else r
 
     # ------------------------------------------------------------ maquininhas da conta
     def terminais(self) -> list[Terminal]:

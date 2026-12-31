@@ -19,8 +19,10 @@ from src.core.posicao import padrao_valido, rotulo as rotulo_posicao
 # (CaixaController.cancelar_venda). Pagamento antigo sem turno (anterior à v9) conta no turno da venda, como antes.
 RECEBIDO_NO_TURNO = ("COALESCE(p.turno_id, v.turno_id) = ? "
                      "AND (v.status <> 'cancelada' OR COALESCE(p.turno_id, v.turno_id) <> v.turno_id)")
-# O Mercado Pago aprovou pelo próprio sistema (maquininha ligada ao caixa ou Pix integrado): não depende de comprovante.
-CONFIRMADO = ("(EXISTS (SELECT 1 FROM point_cobrancas c WHERE c.pagamento_id = p.id AND c.situacao = 'aprovado') "
+# O Mercado Pago aprovou pelo próprio sistema (maquininha ligada ao caixa ou Pix integrado): não depende de comprovante. A que o
+# operador confirmou olhando a maquininha conta como lançada à mão.
+CONFIRMADO = ("(EXISTS (SELECT 1 FROM point_cobrancas c WHERE c.pagamento_id = p.id AND c.situacao = 'aprovado' "
+              "AND c.confirmada_por IS NULL) "
               "OR EXISTS (SELECT 1 FROM pix_cobrancas x WHERE x.pagamento_id = p.id AND x.situacao = 'aprovado'))")
 
 

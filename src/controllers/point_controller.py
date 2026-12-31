@@ -14,14 +14,15 @@ import uuid
 from datetime import timedelta
 
 from src.controllers.caixa_controller import ABERTAS, CaixaController
+from src.controllers.turno_controller import TurnoController
 from src.core import formatacao as fmt
 from src.core.erros import ErroNegocio
 from src.core.posicao import nome as nome_posicao
 from src.fiscal import nfce
-from src.pagamentos.mercadopago_point import ErroPoint, MercadoPagoPoint, Resposta, Terminal
+from src.pagamentos.mercadopago_point import ErroPoint, MercadoPagoPoint, Resposta, Terminal, referencia_valida
 
 # forma fiscal (tPag da NFC-e) -> o que a maquininha aceita nesta cobrança. Assim o débito não passa como crédito.
-TIPOS = {"03": "credit_card", "04": "debit_card", "10": "voucher_card", "11": "voucher_card"}
+TIPOS = {"03": "credit_card", "04": "debit_card", "10": "voucher_card", "11": "voucher_card", "17": "qr"}
 NO_CAMINHO = ("enviando", "enviada", "na_maquininha")       # ainda pode aprovar
 FINAIS = ("aprovado", "recusado", "cancelado", "vencida", "devolvido", "erro")
 VALIDADE_MIN = 30                  # tempo de levar a maquininha até o quarto ou a mesa
@@ -48,7 +49,10 @@ class PointController:
         return TIPOS.get(nfce.forma_fiscal(forma["tipo"], forma["forma_fiscal"]), "") if forma is not None else ""
 
     def usar_no_recebimento(self, tipo_pagamento_id: int) -> bool:
-        return self.ligada() and bool(self.tipo_da_forma(tipo_pagamento_id))
+        if not self.ligada():
+            return False
+        tipo = self.tipo_da_forma(tipo_pagamento_id)
+        return bool(tipo) and (tipo != "qr" or self.banco.cfg_bool("point_pix", False))
 
     def provedor(self) -> MercadoPagoPoint:
         if self._provedor is None:
@@ -89,6 +93,7 @@ class PointController:
         falta = self._falta(venda_id, tipo_pagamento_id)
         if valor_cent > falta:
             raise ErroNegocio(f"Cartão não dá troco: o valor não pode passar do que falta ({fmt.fmt_brl(falta)}).")
+        self.provedor()                                      # sem Access Token: avisa antes de gravar
         presa = next((c for c in self.no_caminho() if not c["desistiu"]), None)
         if presa is not None:
             raise ErroNegocio(f"A maquininha está com outra cobrança: {fmt.fmt_brl(presa['valor_cent'])}, {self.onde(presa)}. "
@@ -107,6 +112,11 @@ class PointController:
         pago = sum(p["valor_cent"] for p in caixa.pagamentos(venda_id))
         return max(caixa.obter(venda_id)["total_cent"] - pago + caixa.acrescimo_da_forma(venda_id, tipo_pagamento_id), 0)
 
+    def marcar_envio(self, cobranca_id: int) -> dict:
+        """Chame antes de cada `enviar`: se o caixa cair no meio, fica gravado que o pedido pode ter saído."""
+        self.banco.executar("UPDATE point_cobrancas SET envios = envios + 1 WHERE id = ?", (cobranca_id,))
+        return self.obter(cobranca_id)
+
     def enviar(self, cobranca: dict) -> Resposta:
         """Só rede. Repetir depois de uma queda manda o mesmo pedido com a mesma referência: não cobra duas vezes."""
         return self.provedor().criar(cobranca["valor_cent"], cobranca["referencia"], cobranca["terminal_id"], cobranca["tipo"],
@@ -118,8 +128,14 @@ class PointController:
 
     def pedir_cancelamento(self, cobranca: dict) -> Resposta:
         """Só rede."""
-        r = self.provedor().cancelar(cobranca["order_id"], cobranca["referencia"])
-        r.order_id = r.order_id or cobranca["order_id"]
+        return self.provedor().cancelar(cobranca["order_id"])
+
+    def acompanhar(self, cobranca: dict) -> Resposta:
+        """Só rede: como está a cobrança que ficou para trás. A que perdeu a resposta do envio é procurada pela referência (nunca
+        mandada de novo: a maquininha pode estar com outro cliente); a que o operador largou, cancelada."""
+        r = self.provedor().consultar(cobranca["order_id"]) if cobranca["order_id"] else self.provedor().procurar(cobranca["referencia"])
+        if cobranca["desistiu"] and r.situacao == "enviada" and r.order_id:
+            return self.provedor().cancelar(r.order_id)
         return r
 
     def aplicar(self, cobranca_id: int, r: Resposta) -> str:
@@ -129,17 +145,20 @@ class PointController:
         campos: dict = {}
         if r.order_id and not atual["order_id"]:
             campos["order_id"] = r.order_id
-        nova = r.situacao
+        nova, mensagem = r.situacao, r.mensagem
         if nova == "erro":
-            # Recusa ao criar encerra a cobrança; recusa ao cancelar (já está na maquininha) não.
-            nova = "erro" if atual["situacao"] == "enviando" and not atual["order_id"] and r.codigo != "cannot_cancel_order" else None
+            # A recusa do primeiro envio encerra a cobrança. A de um reenvio não (o primeiro pode ter chegado lá), nem a de cancelar
+            # ou consultar.
+            nova = "erro" if atual["situacao"] == "enviando" and not atual["order_id"] and atual["envios"] <= 1 else None
             campos["mensagem"] = r.mensagem[:300]
-        if nova is None or (atual["situacao"] in FINAIS and nova not in ("aprovado", "devolvido")) or atual["situacao"] == nova:
-            nova = atual["situacao"]
-        elif atual["situacao"] == "devolvido" or (atual["situacao"] == "conferir" and nova in NO_CAMINHO):
+        elif nova == "aprovado" and (r.valor_cent, r.referencia) != (atual["valor_cent"], referencia_valida(atual["referencia"])):
+            nova, mensagem = "conferir", "O Mercado Pago aprovou outro valor ou outra venda. Confira o comprovante."
+        final = atual["situacao"] in FINAIS
+        if (nova is None or nova == atual["situacao"] or atual["situacao"] == "devolvido"
+                or final and nova not in ("aprovado", "devolvido") or atual["situacao"] == "conferir" and nova in NO_CAMINHO):
             nova = atual["situacao"]
         if nova != atual["situacao"]:
-            campos.update(situacao=nova, mensagem=r.mensagem[:300])
+            campos.update(situacao=nova, mensagem=mensagem[:300])
             if nova == "aprovado":
                 campos.update(aprovada_em=fmt.agora(), bandeira=r.bandeira[:20], parcelas=r.parcelas,
                               pagamento_mp=r.pagamento_mp[:40], tipo=r.tipo or atual["tipo"])
@@ -149,17 +168,17 @@ class PointController:
             self._gravar(cobranca_id, **campos)
         return nova
 
-    def desistir(self, cobranca_id: int) -> str:
-        """O operador seguiu por outro caminho e a cobrança não pôde ser cancelada. A que está na maquininha continua vigiada (se
-        aprovar, avisa e não entra sozinha na conta); a que nem teve resposta do Mercado Pago encerra aqui."""
-        atual = self.obter(cobranca_id)
-        if atual["situacao"] not in NO_CAMINHO:
-            return atual["situacao"]
-        if atual["order_id"]:
+    def desistir(self, cobranca_id: int) -> None:
+        """O operador seguiu por outro caminho e a cobrança não pôde ser cancelada. Ela continua vigiada: some se cancelar ou vencer e,
+        se aprovar, avisa em vez de entrar sozinha na conta."""
+        if self.obter(cobranca_id)["situacao"] in NO_CAMINHO:
             self._gravar(cobranca_id, desistiu=1)
-            return atual["situacao"]
-        self._gravar(cobranca_id, desistiu=1, situacao="cancelado", mensagem="Sem resposta do Mercado Pago. Confira na maquininha.")
-        return "cancelado"
+
+    def esquecer_sem_resposta(self) -> None:
+        """A que nunca teve resposta do envio e já passou da validade não aprova mais."""
+        limite = (fmt.agora_dt() - timedelta(minutes=VALIDADE_MIN + 5)).strftime("%Y-%m-%d %H:%M:%S")
+        self.banco.executar("UPDATE point_cobrancas SET situacao = 'vencida', mensagem = 'Sem resposta do Mercado Pago ao mandar.' "
+                            "WHERE situacao = 'enviando' AND order_id IS NULL AND criada_em < ?", (limite,))
 
     def conferir_no_olho(self, cobranca_id: int, aprovou: bool) -> str:
         """A maquininha não disse o resultado e o operador olhou nela."""
@@ -207,14 +226,20 @@ class PointController:
         linha = self.banco.um("SELECT * FROM point_cobrancas WHERE pagamento_id = ? AND situacao = 'aprovado'", (pagamento_id,))
         return dict(linha) if linha is not None else None
 
+    def da_venda(self, venda_id: int) -> dict | None:
+        """A cobrança desta conta que ainda não tem resultado: receber de outro jeito agora é arriscar cobrar duas vezes."""
+        linha = self.banco.um("SELECT * FROM point_cobrancas WHERE venda_id = ? AND desistiu = 0 AND envios > 0 AND situacao IN "
+                              "('enviando','enviada','na_maquininha','conferir') ORDER BY id DESC LIMIT 1", (venda_id,))
+        return dict(linha) if linha is not None else None
+
     # ------------------------------------------------------------ o que ficou para trás
     def no_caminho(self) -> list[dict]:
         """As desta maquininha que ainda podem aprovar, inclusive as de antes de o programa fechar. Passadas 3 horas, o Mercado Pago
         já venceu a cobrança."""
         desde = (fmt.agora_dt() - timedelta(hours=HORAS_VIVAS)).strftime("%Y-%m-%d %H:%M:%S")
         return [dict(l) for l in self.banco.todos(
-            "SELECT * FROM point_cobrancas WHERE situacao IN ('enviando','enviada','na_maquininha') AND criada_em >= ? "
-            "AND terminal_id = ? ORDER BY id", (desde, self.terminal))]
+            "SELECT * FROM point_cobrancas WHERE situacao IN ('enviando','enviada','na_maquininha') AND envios > 0 "
+            "AND criada_em >= ? AND terminal_id = ? ORDER BY id", (desde, self.terminal))]
 
     def sem_venda(self) -> list[dict]:
         """Dinheiro na conta que não está em venda nenhuma (nunca entrou, foi tirado ou a venda foi cancelada) e o que a maquininha
@@ -225,18 +250,12 @@ class PointController:
 
     def do_turno(self, turno_id: int) -> dict:
         """Quanto do cartão deste turno a maquininha confirmou e quanto foi lançado à mão."""
-        linhas = self.banco.todos(
-            "SELECT p.valor_cent, t.tipo, t.forma_fiscal, c.id AS cobranca FROM pagamentos_venda p "
-            "JOIN tipos_pagamento t ON t.id = p.tipo_pagamento_id JOIN vendas v ON v.id = p.venda_id "
-            "LEFT JOIN point_cobrancas c ON c.pagamento_id = p.id AND c.situacao = 'aprovado' "
-            "WHERE p.turno_id = ? AND v.status <> 'cancelada'", (turno_id,))
         total = {"confirmado_cent": 0, "confirmados": 0, "a_mao_cent": 0, "a_mao": 0}
-        for l in linhas:
-            if nfce.forma_fiscal(l["tipo"], l["forma_fiscal"]) not in TIPOS:
-                continue
-            lado = ("confirmado_cent", "confirmados") if l["cobranca"] else ("a_mao_cent", "a_mao")
-            total[lado[0]] += l["valor_cent"]
-            total[lado[1]] += 1
+        for l in TurnoController(self.banco).maquininha_lancamentos(turno_id):
+            if self.tipo_da_forma(l["tipo_id"]) not in ("", "qr"):
+                lado = ("confirmado_cent", "confirmados") if l["confirmado"] else ("a_mao_cent", "a_mao")
+                total[lado[0]] += l["valor"]
+                total[lado[1]] += 1
         return total
 
     def recentes(self, limite: int = 60) -> list[dict]:
@@ -257,7 +276,7 @@ class PointController:
 
     def devolver(self, cobranca: dict) -> Resposta:
         """Só rede: devolve o valor inteiro no cartão do cliente. Chame `aplicar` com a resposta."""
-        return self.provedor().devolver(cobranca["order_id"], cobranca["referencia"])
+        return self.provedor().devolver(cobranca["order_id"])
 
     # ------------------------------------------------------------ configuração
     def terminais(self) -> list[Terminal]:

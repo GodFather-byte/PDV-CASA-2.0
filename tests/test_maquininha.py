@@ -5,6 +5,7 @@ import os
 import threading
 import time
 import unittest
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest import mock
 
@@ -14,10 +15,10 @@ from src.controllers.point_controller import PointController
 from src.core.erros import ErroNegocio
 from src.pagamentos.mercadopago_point import ErroPoint, MercadoPagoPoint, Resposta, Terminal, valor_em_reais
 from src.ui_qt import cobranca_cartao as tela
+from tests.servidor_point import TERMINAL, ServidorPoint
 from tests.test_caixa import BaseCaixa
 from tests.test_qt_caixa import BaseCaixaQt
 
-TERMINAL = "NEWLAND_N950__N950NCB801293324"
 FICHA = "TESTE-LOCAL"                       # não é credencial: aqui ninguém fala com o Mercado Pago de verdade
 
 
@@ -89,21 +90,11 @@ class TesteProvedor(unittest.TestCase):
         for resposta in (OSError("sem rede"), (503, {}), (429, {})):
             self.assertIsNone(self.point(resposta).consultar("ORD1").situacao)
 
-    def test_cancelar_na_tela_da_maquininha_pede_o_cabecalho_e_espera(self):
-        r = self.point((202, ordem("at_terminal", "cancellation_requested"))).cancelar("ORD1", "ref")
-        self.assertEqual((r.situacao, r.cancelando), ("na_maquininha", True))
-        pedido = self.http.pedidos[0]
-        self.assertTrue(pedido.url.endswith("/v1/orders/ORD1/cancel"))
-        self.assertEqual(pedido.cabecalho["x-allow-cancelable-status"], "at_terminal")
-        self.assertEqual(pedido.cabecalho["X-Idempotency-Key"], "cancelar-ref")
-
     def test_erros_conhecidos_dizem_o_que_fazer(self):
-        fila = {"errors": [{"code": "already_queued_order_for_terminal", "message": "There is already a queued order"}]}
-        r = self.point((409, fila)).criar(100, "r", TERMINAL)
-        self.assertEqual((r.situacao, r.codigo), ("erro", "already_queued_order_for_terminal"))
-        self.assertIn("já tem uma cobrança esperando", r.mensagem)
-        r = self.point((409, {"errors": [{"code": "cannot_cancel_order"}]})).cancelar("ORD1", "r")
-        self.assertEqual(r.codigo, "cannot_cancel_order")
+        for nome in ("already_queued_order_for_terminal", "already_queued_order_on_terminal"):
+            r = self.point((409, {"errors": [{"code": nome, "message": "There is already a queued order"}]})).criar(100, "r", TERMINAL)
+            self.assertEqual((r.situacao, r.codigo), ("erro", nome))
+            self.assertIn("já tem uma cobrança esperando", r.mensagem)
         self.assertIn("Access Token", self.point((401, {"message": "unauthorized"})).criar(100, "r", TERMINAL).mensagem)
 
     def test_lista_as_maquininhas_e_liga_no_modo_do_caixa(self):
@@ -121,11 +112,68 @@ class TesteProvedor(unittest.TestCase):
             MercadoPagoPoint("  ")
 
 
+class TesteContraOServidor(unittest.TestCase):
+    """A classe que fala com o Mercado Pago contra um servidor de mentira com as regras da documentação: idempotência, uma cobrança
+    por maquininha, cancelamento por modelo e devolução inteira."""
+
+    def setUp(self):
+        self.mp = ServidorPoint()
+        self.point = MercadoPagoPoint(FICHA, self.mp)
+
+    def criar(self, valor=1234, referencia="venda-1"):
+        return self.point.criar(valor, referencia, TERMINAL, "debit_card", "Loja", 30)
+
+    def test_resposta_perdida_nao_cria_outra_cobranca(self):
+        for repetida in ("mesma", "409"):                # as duas formas de o Mercado Pago responder à chave repetida
+            with self.subTest(repetida):
+                self.setUp()
+                self.mp.repetida, self.mp.perde_resposta = repetida, True
+                self.assertIsNone(self.criar().situacao)
+                r = self.criar()
+                self.assertEqual((r.situacao, r.valor_cent, r.referencia, len(self.mp.orders)), ("enviada", 1234, "venda-1", 1))
+                self.assertTrue(r.order_id)
+
+    def test_busca_que_nao_acha_nao_diz_que_nao_existe(self):
+        self.mp.repetida, self.mp.perde_resposta, self.mp.busca_funciona = "409", True, False
+        self.criar()
+        self.assertIsNone(self.criar().situacao)
+        self.assertIsNone(self.point.procurar("venda-1").situacao)
+
+    def test_maquininha_ocupada_por_outra_e_pela_propria(self):
+        primeira = self.criar()
+        r = self.criar(500, "venda-2")
+        self.assertEqual((r.situacao, r.codigo), ("erro", "already_queued_order_on_terminal"))
+        self.mp.chaves.clear()                           # o servidor esqueceu a chave: a fila diz que é a nossa
+        self.assertEqual(self.criar().order_id, primeira.order_id)
+
+    def test_cancela_no_modelo_que_deixa_e_explica_no_que_nao_deixa(self):
+        r = self.criar()
+        self.assertEqual(self.point.cancelar(r.order_id).situacao, "cancelado")
+        r = self.criar(500, "venda-2")
+        self.mp.mudar("at_terminal")
+        pedido = self.point.cancelar(r.order_id)
+        self.assertEqual((pedido.situacao, pedido.cancelando), ("na_maquininha", True))
+        self.mp.modelo_cancela = False
+        self.mp.mudar("at_terminal")
+        negado = self.point.cancelar(r.order_id)
+        self.assertEqual((negado.situacao, negado.codigo), ("erro", "cannot_cancel_order"))
+        self.mp.mudar("processed")
+        self.assertEqual(self.point.cancelar(r.order_id).situacao, "aprovado")         # passou o cartão antes: vale
+
+    def test_devolve_uma_vez_so(self):
+        r = self.criar()
+        self.assertEqual(self.point.devolver(r.order_id).situacao, "erro")             # nada foi pago ainda
+        self.mp.mudar("processed")
+        self.assertEqual(self.point.devolver(r.order_id).situacao, "devolvido")
+        self.assertEqual(self.point.devolver(r.order_id).situacao, "devolvido")        # pedir de novo não devolve de novo
+
+
 class ProvedorFalso:
-    """Uma maquininha de mentira: o teste diz o que ela responde."""
+    """Uma maquininha de mentira: o teste diz o que ela responde. Aprovação sem valor nem referência ganha os da última cobrança."""
 
     def __init__(self):
-        self.criadas, self.canceladas, self.devolvidas = [], [], []
+        self.criadas, self.canceladas, self.devolvidas, self.procuradas = [], [], [], []
+        self.ao_procurar = Resposta(None, "O Mercado Pago não disse se a cobrança chegou à maquininha.")
         self.ao_criar = Resposta("enviada", order_id="ORD1")
         self.ao_consultar = Resposta("na_maquininha", order_id="ORD1")
         self.ao_cancelar = Resposta("cancelado", "Cancelado no caixa.", order_id="ORD1")
@@ -133,19 +181,28 @@ class ProvedorFalso:
         self.lista = [Terminal(TERMINAL, "PDV")]
         self.modos = []
 
+    def _certa(self, resposta):
+        if resposta.situacao == "aprovado" and resposta.valor_cent is None:
+            return replace(resposta, valor_cent=self.criadas[-1][0], referencia=self.criadas[-1][1])
+        return resposta
+
     def criar(self, valor, referencia, terminal, tipo="", descricao="", expira_min=15, imprimir=False):
         self.criadas.append((valor, referencia, terminal, tipo, descricao, expira_min, imprimir))
-        return self.ao_criar
+        return self._certa(self.ao_criar)
 
     def consultar(self, order_id):
-        return self.ao_consultar
+        return self._certa(self.ao_consultar)
 
-    def cancelar(self, order_id, chave):
-        self.canceladas.append((order_id, chave))
-        return self.ao_cancelar
+    def procurar(self, referencia):
+        self.procuradas.append(referencia)
+        return self.ao_procurar
 
-    def devolver(self, order_id, chave):
-        self.devolvidas.append((order_id, chave))
+    def cancelar(self, order_id):
+        self.canceladas.append(order_id)
+        return self._certa(self.ao_cancelar)
+
+    def devolver(self, order_id):
+        self.devolvidas.append(order_id)
         return self.ao_devolver
 
     def terminais(self):
@@ -176,9 +233,13 @@ class BasePoint(BaseCaixa):
 
     def cobrar(self, valor=1600, forma=None):
         """Até a maquininha receber a cobrança."""
-        c = self.point.preparar(self.vid, valor, forma or self.credito)
+        c = self.point.marcar_envio(self.point.preparar(self.vid, valor, forma or self.credito)["id"])
         self.point.aplicar(c["id"], self.point.enviar(c))
         return self.point.obter(c["id"])
+
+    def aprovar(self, c, **mudou):
+        """A maquininha aprovou esta cobrança."""
+        return self.point.aplicar(c["id"], replace(APROVADO, valor_cent=c["valor_cent"], referencia=c["referencia"], **mudou))
 
 
 class TesteControlador(BasePoint):
@@ -195,11 +256,11 @@ class TesteControlador(BasePoint):
     def test_manda_o_valor_e_acompanha_ate_aprovar(self):
         c = self.cobrar()
         valor, referencia, terminal, tipo, descricao, expira, imprimir = self.provedor.criadas[0]
-        self.assertEqual((valor, referencia, terminal, tipo, expira, imprimir), (1600, c["referencia"], TERMINAL, "credit_card", 30, False))
+        self.assertEqual((valor, referencia, terminal, tipo, expira, imprimir), (1600, c["referencia"], TERMINAL, "credit_card", 30, True))
         self.assertEqual(descricao, "ADEGA - Balcão")
         self.assertEqual((c["situacao"], c["order_id"]), ("enviada", "ORD1"))
         self.assertEqual(self.point.aplicar(c["id"], Resposta("na_maquininha", order_id="ORD1")), "na_maquininha")
-        self.assertEqual(self.point.aplicar(c["id"], APROVADO), "aprovado")
+        self.assertEqual(self.aprovar(c), "aprovado")
         c = self.point.obter(c["id"])
         self.assertEqual((c["bandeira"], c["parcelas"], c["pagamento_mp"]), ("visa", 1, "999"))
         self.assertTrue(c["aprovada_em"])
@@ -217,7 +278,7 @@ class TesteControlador(BasePoint):
     def test_taxa_do_cartao_entra_no_valor(self):
         self.banco.executar("UPDATE tipos_pagamento SET acrescimo_cent = 500 WHERE id = ?", (self.credito,))
         c = self.cobrar(2100)                            # 16,00 mais 5,00 da taxa do crédito
-        self.point.aplicar(c["id"], APROVADO)
+        self.aprovar(c)
         self.point.lancar(c["id"])
         self.assertEqual(self.caixa.liquidar(self.vid)["falta"], 0)
 
@@ -230,9 +291,13 @@ class TesteControlador(BasePoint):
         self.provedor.ao_criar = Resposta(None, "Sem conexão")
         c = self.cobrar()
         self.assertEqual(c["situacao"], "enviando")      # não se sabe se chegou: não é recusa
+        self.provedor.ao_criar = Resposta("erro", "O Mercado Pago recusou o Access Token.")
+        c = self.point.marcar_envio(c["id"])
+        self.assertEqual(self.point.aplicar(c["id"], self.point.enviar(c)), "enviando")       # a primeira pode ter chegado lá
         self.provedor.ao_criar = Resposta("enviada", order_id="ORD1")
+        c = self.point.marcar_envio(c["id"])
         self.point.aplicar(c["id"], self.point.enviar(c))
-        self.assertEqual(self.provedor.criadas[0], self.provedor.criadas[1])      # a mesma chave e o mesmo pedido
+        self.assertEqual(len(set(self.provedor.criadas)), 1)                      # sempre a mesma chave e o mesmo pedido
         self.assertEqual(self.point.obter(c["id"])["situacao"], "enviada")
 
     def test_recusa_ao_criar_encerra_e_libera_a_maquininha(self):
@@ -248,24 +313,59 @@ class TesteControlador(BasePoint):
         self.assertEqual(self.point.aplicar(c["id"], Resposta("erro", "HTTP 404", "not_found")), "na_maquininha")
         self.assertEqual(len(self.point.no_caminho()), 1)
 
-    def test_desistir_libera_o_caixa_e_a_que_esta_na_maquininha_segue_vigiada(self):
-        self.provedor.ao_criar = Resposta(None, "Sem conexão")
-        sem_resposta = self.cobrar()
-        self.assertEqual(self.point.desistir(sem_resposta["id"]), "cancelado")
-        self.assertEqual(self.point.no_caminho(), [])
-        self.provedor.ao_criar = Resposta("enviada", order_id="ORD1")
+    def test_desistir_libera_o_caixa_e_a_cobranca_segue_vigiada(self):
         c = self.cobrar()
-        self.assertEqual(self.point.desistir(c["id"]), "enviada")
+        self.point.desistir(c["id"])
         self.assertEqual([x["id"] for x in self.point.no_caminho()], [c["id"]])
-        self.point.preparar(self.vid, 1600, self.credito)                                   # e não prende a próxima
-        self.point.aplicar(c["id"], APROVADO)
+        self.assertIsNone(self.point.da_venda(self.vid))                                    # a conta fica livre
+        self.point.preparar(self.vid, 1600, self.credito)                                   # e a maquininha também
+        self.point.acompanhar({**self.point.obter(c["id"]), "situacao": "enviada"})
+        self.aprovar(c)
         self.assertEqual([x["id"] for x in self.point.sem_venda()], [c["id"]])              # o dinheiro aparece para resolver
+
+    def test_a_que_perdeu_a_resposta_e_procurada_e_depois_esquecida(self):
+        self.provedor.ao_criar = Resposta(None, "Sem conexão")
+        c = self.cobrar()
+        self.assertIsNone(self.point.aplicar(c["id"], self.point.acompanhar(c)) == "aprovado" or None)
+        self.assertEqual((self.provedor.procuradas, len(self.provedor.criadas)), ([c["referencia"]], 1))     # nunca manda de novo
+        self.point.esquecer_sem_resposta()
+        self.assertEqual(self.point.obter(c["id"])["situacao"], "enviando")
+        self.banco.executar("UPDATE point_cobrancas SET criada_em = '2020-01-01 00:00:00'")
+        self.point.esquecer_sem_resposta()
+        self.assertEqual(self.point.obter(c["id"])["situacao"], "vencida")
+
+    def test_aprovacao_de_outro_valor_ou_outra_venda_nao_entra(self):
+        for mudou in ({"valor_cent": 1}, {"referencia": "outra"}):
+            c = self.cobrar()
+            r = replace(APROVADO, **{"valor_cent": 1600, "referencia": c["referencia"], **mudou})
+            self.assertEqual(self.point.aplicar(c["id"], r), "conferir")
+            self.assertIn("outro valor ou outra venda", self.point.obter(c["id"])["mensagem"])
+            self.point.conferir_no_olho(c["id"], False)
+
+    def test_a_conta_com_cartao_pendente_e_a_transferida(self):
+        self.assertIsNone(self.point.da_venda(self.vid))
+        c = self.cobrar()
+        self.assertEqual(self.point.da_venda(self.vid)["id"], c["id"])
+        origem, _ = self.caixa.abrir_mesa(5, 0, False)
+        destino, _ = self.caixa.abrir_mesa(6, 0, False)
+        for mesa in (origem, destino):
+            self.caixa.lancar(mesa, self.skol, 1)
+        self.banco.executar("UPDATE point_cobrancas SET venda_id = ? WHERE id = ?", (origem, c["id"]))
+        self.caixa.transferir_mesa(origem, 6)
+        self.assertEqual(self.point.obter(c["id"])["venda_id"], destino)       # o cartão vai junto com a conta
+
+    def test_pix_na_maquininha_so_para_quem_liga(self):
+        self.assertFalse(self.point.usar_no_recebimento(self.tipo("Pix")))
+        self.banco.cfg_set("point_pix", "S")
+        self.assertTrue(self.point.usar_no_recebimento(self.tipo("Pix")))
+        self.cobrar(forma=self.tipo("Pix"))
+        self.assertEqual(self.provedor.criadas[0][3], "qr")
 
     def test_aprovou_no_meio_do_cancelamento_vale_a_aprovacao(self):
         c = self.cobrar()
         self.point.aplicar(c["id"], Resposta("cancelado", order_id="ORD1"))
         self.assertEqual(self.point.aplicar(c["id"], Resposta("na_maquininha", order_id="ORD1")), "cancelado")     # não volta atrás
-        self.assertEqual(self.point.aplicar(c["id"], APROVADO), "aprovado")
+        self.assertEqual(self.aprovar(c), "aprovado")
         self.assertEqual([x["id"] for x in self.point.sem_venda()], [c["id"]])
         self.assertEqual(self.point.aplicar(c["id"], Resposta("cancelado", order_id="ORD1")), "aprovado")
 
@@ -273,7 +373,7 @@ class TesteControlador(BasePoint):
         c = self.cobrar()
         with self.assertRaisesRegex(ErroNegocio, "aprovado"):
             self.point.lancar(c["id"])
-        self.point.aplicar(c["id"], APROVADO)
+        self.aprovar(c)
         pid = self.point.lancar(c["id"])
         self.assertEqual(self.point.lancar(c["id"]), pid)                         # chamar de novo não lança outra vez
         pagamentos = self.caixa.pagamentos(self.vid)
@@ -283,7 +383,7 @@ class TesteControlador(BasePoint):
 
     def test_conta_encerrada_ou_ja_paga_nao_perde_o_dinheiro(self):
         c = self.cobrar()
-        self.point.aplicar(c["id"], APROVADO)
+        self.aprovar(c)
         dinheiro = self.caixa.adicionar_pagamento(self.vid, self.tipo("Dinheiro"), 1600)
         with self.assertRaisesRegex(ErroNegocio, "já recebeu de outro jeito"):
             self.point.lancar(c["id"])
@@ -295,7 +395,7 @@ class TesteControlador(BasePoint):
 
     def test_pagamento_removido_volta_a_pendencia_e_pode_devolver(self):
         c = self.cobrar()
-        self.point.aplicar(c["id"], APROVADO)
+        self.aprovar(c)
         pid = self.point.lancar(c["id"])
         self.assertIn("ainda está na venda", self.point.pode_devolver(self.point.obter(c["id"])))
         self.caixa.remover_pagamento(pid)
@@ -303,7 +403,7 @@ class TesteControlador(BasePoint):
         self.assertIsNone(c["pagamento_id"])
         self.assertEqual(self.point.pode_devolver(c), "")
         self.assertEqual(self.point.aplicar(c["id"], self.point.devolver(c)), "devolvido")
-        self.assertEqual(self.provedor.devolvidas, [("ORD1", c["referencia"])])
+        self.assertEqual(self.provedor.devolvidas, ["ORD1"])
         self.assertEqual(self.point.sem_venda(), [])
         self.assertIn("aprovado", self.point.pode_devolver(self.point.obter(c["id"])))        # uma vez só
 
@@ -318,12 +418,14 @@ class TesteControlador(BasePoint):
 
     def test_separa_o_confirmado_do_lancado_a_mao(self):
         c = self.cobrar(1000)
-        self.point.aplicar(c["id"], APROVADO)
+        self.aprovar(c)
         self.point.lancar(c["id"])
         self.caixa.adicionar_pagamento(self.vid, self.tipo("Cartão Débito"), 400)
         self.caixa.adicionar_pagamento(self.vid, self.tipo("Dinheiro"), 200)
         turno = self.banco.valor("SELECT id FROM turnos WHERE fechado_em IS NULL")
         self.assertEqual(self.point.do_turno(turno), {"confirmado_cent": 1000, "confirmados": 1, "a_mao_cent": 400, "a_mao": 1})
+        self.banco.executar("UPDATE point_cobrancas SET confirmada_por = 1")               # quem disse foi o operador, não o Mercado Pago
+        self.assertEqual(self.point.do_turno(turno)["a_mao_cent"], 1400)
 
     def test_ligar_a_maquininha_muda_o_modo_uma_vez(self):
         self.assertFalse(self.point.ligar_terminal(Terminal(TERMINAL, "PDV")))
@@ -333,7 +435,7 @@ class TesteControlador(BasePoint):
     def test_venda_com_cartao_aprovado_nao_se_apaga_como_teste(self):
         from src.controllers.vendas_teste_controller import VendasTesteController
         c = self.cobrar()
-        self.point.aplicar(c["id"], APROVADO)
+        self.aprovar(c)
         self.point.lancar(c["id"])
         self.caixa.fechar(self.vid)
         venda = self.caixa.obter(self.vid)
