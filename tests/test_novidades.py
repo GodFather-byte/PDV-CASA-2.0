@@ -255,6 +255,58 @@ class TesteTelas(BaseCaixaQt):
         abriu.assert_called_once()
 
 
+@unittest.skipIf(QApplication is None, "PySide6 não instalado")
+class TesteNoPrograma(unittest.TestCase):
+    """O programa de verdade, com banco em arquivo: quem entra depois de atualizar vê o que mudou, uma vez."""
+
+    def setUp(self):
+        import tempfile
+        from src.database.conexao import BancoDados
+        from src.ui_qt.app import App
+        pasta = tempfile.TemporaryDirectory()
+        self.addCleanup(pasta.cleanup)
+        self.banco = BancoDados(str(Path(pasta.name) / "loja.db"))
+        self.addCleanup(self.banco.fechar)
+        self.aplicacao = QApplication.instance() or QApplication([])
+        self.aplicacao.setQuitOnLastWindowClosed(False)
+        self.app = App(self.banco, self.aplicacao)
+        self.addCleanup(self.app.finalizar)
+        self.banco.executar("INSERT INTO vendas(uuid, status, aberta_em, operador_id, terminal) "
+                            "SELECT 'u-1', 'fechada', '2026-12-31 10:00:00', MIN(id), 1 FROM operadores")
+
+    def entrar(self):
+        self.app.entrar()
+        self.app.login.operador = self.app.ctx.acesso.autenticar("ADM", "ADM")
+        self.app._autenticado()
+
+    def test_mostra_uma_vez_depois_de_entrar(self):
+        with mock.patch("src.ui_qt.novidades.JanelaNovidades.exec") as abriu, \
+                mock.patch("src.ui_qt.novidades.novidades.entre", return_value=novidades.historico("1.15.0", "willpdv")[:1]):
+            self.entrar()
+            self.assertTrue(self.app.principal._novidades_timer.isActive())
+            self.assertTrue(self.app.principal.contar_novidades())
+            self.assertFalse(self.app.principal.contar_novidades())
+        abriu.assert_called_once()
+
+    def test_botao_do_aviso_troca_a_versao_pronta(self):
+        from PySide6.QtWidgets import QMessageBox
+        from src.ui_qt.hora_de_atualizar import HoraDeAtualizar
+        pedidos = []
+        self.app.hora_de_atualizar = HoraDeAtualizar(self.app, trocar=lambda caminho: pedidos.append(caminho) or {"acao": "trocar"})
+        self.banco.cfg_set(cliente.CHAVE_ESTADO, json.dumps({"versao": NOVA, "arquivo": "x.exe", "preparo": "pronta"}))
+        with mock.patch("src.ui_qt.app.JanelaPrincipal.consultar_atualizacoes"):
+            self.entrar()
+        principal = self.app.principal
+        principal._mostrar_aviso_atualizacao(None)
+        self.assertFalse(principal.btn_trocar_versao.isHidden())
+        self.assertIn(f"Versão {NOVA} pronta", principal.aviso_atualizacao.text())
+        with mock.patch("src.ui_qt.app.QMessageBox.question", return_value=QMessageBox.StandardButton.Yes), \
+                mock.patch.object(self.aplicacao, "quit"):
+            self.assertTrue(principal.trocar_versao())
+        self.assertEqual(pedidos, [self.banco.caminho])
+        self.assertTrue(self.app._finalizada)                              # fechou sozinho, sem esperar o Windows derrubar
+
+
 @unittest.skipIf(TestClient is None or novidades_web is None, "fastapi/httpx não instalados")
 class TesteNaNuvem(BaseNuvem):
     def test_dono_ve_o_painel_e_so_o_que_o_caixa_ja_tem(self):

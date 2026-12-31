@@ -123,7 +123,6 @@ QLabel#vazio { color: $suave; font-size: 11pt; }
 LINHAS_COMISSAO = {"claro": ("#fbe0ee", "#dcebdf", "#8e1452"), "escuro": ("#4a1240", "#12382a", "#ffc4e4")}   # rosa: comissão
 # Consumo da garota (código escolhido nas Configurações): vermelho, para não confundir com a comissão (rosa). (a descontar, descontado, texto)
 LINHAS_CONSUMO = {"claro": ("#fde0dc", "#ececec", "#b3261e"), "escuro": ("#5a1414", "#2b2b2b", "#ff8a80")}
-LINHA_NOVA = {"claro": ("#d6efe0", "#0b5a3c"), "escuro": ("#123a35", "#7cf0c8")}     # o item que acabou de ser lançado
 # Etiqueta da venda no alto da coluna do meio: (fundo, texto, borda) por tipo e modo. A da garota é rosa, como o cartão dela.
 ETIQUETAS = {
     "claro": {"garota": ("#fbe0ee", "#a3215f", "#d6488f"), "balcao": ("#dcefe5", "#0b6648", "#4a9a7a"),
@@ -1176,6 +1175,7 @@ class JanelaCaixa(QMainWindow):
         itens = caixa.itens(v["id"]) if v else []
         if not itens:
             self._mostrar_foto(None)                  # venda nova ou fechada: a foto do último item sai junto
+        paleta = cores_do_caixa(self._modo_visual())
         for it in itens:
             linha = self.tabela.rowCount()
             self.tabela.insertRow(linha)
@@ -1185,9 +1185,9 @@ class JanelaCaixa(QMainWindow):
                 explicacao = ProdutoController.explicacao_preco_adega(it, v["modalidade"])
                 if explicacao["rotulo"]:
                     nome += f"  [{explicacao['rotulo']}]"
-                detalhe_preco = explicacao["detalhe"]
-                if detalhe_preco:
-                    nome += f" — {detalhe_preco}"
+                detalhe_preco = explicacao["detalhe"]              # a conta inteira fica na dica (parar o mouse na linha)
+                if explicacao["economia_cent"]:
+                    nome += f"  economia de {fmt.fmt_brl(explicacao['economia_cent'])}"
             if it.get("garota_quarto"):
                 garota = self.ctx.quartos.garota_cadastrada(it["garota_quarto"]) or {}
                 nome += f"  · garota {it['garota_quarto']} {garota.get('nome', '')}".rstrip()
@@ -1206,10 +1206,9 @@ class JanelaCaixa(QMainWindow):
                 if detalhe_preco:
                     celula.setToolTip(detalhe_preco)
                 celula.setData(Qt.UserRole, int(it["id"]))
-                if nova:                              # o que acabou de ser lançado fica verde até o próximo
-                    fundo, letra = LINHA_NOVA[self._modo_visual()]
-                    celula.setBackground(QColor(fundo))
-                    celula.setForeground(QColor(letra))
+                if nova:                              # o que acabou de ser lançado fica em destaque até o próximo
+                    celula.setBackground(QColor(paleta["linha_nova"]))
+                    celula.setForeground(QColor(paleta["linha_nova_texto"]))
                     fonte = celula.font()
                     fonte.setBold(True)
                     celula.setFont(fonte)

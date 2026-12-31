@@ -51,7 +51,7 @@ CORES = {
         "verde": "#55dfb0", "ambar": "#ffce82", "vermelho": "#ff9a98", "rosa": "#efacd1",
         "sobre_marca": "#0d2a22", "sobre_botao": "#85edc5", "selecao": "#234c42",
         # O botão principal, o foco e os detalhes são verdes como o "certo, em dia"; a marca exclusiva separa os dois.
-        "acao": "#55dfb0", "foco": "#55dfb0", "detalhe": "#55dfb0", "resumo": "#163c33", "resumo_borda": "#356352",
+        "acao": "#55dfb0", "foco": "#55dfb0", "detalhe": "#55dfb0", "linha_nova": "#123a35", "linha_nova_texto": "#7cf0c8", "resumo": "#163c33", "resumo_borda": "#356352",
         "resumo_texto": "#c5e2d1", "resumo_total": "#f4fff7", "resumo_troco": "#85ebbb",
     },
     "claro": {
@@ -60,7 +60,7 @@ CORES = {
         "texto": "#162b28", "suave": "#425c55", "mudo": "#546b63", "azul": "#266280",
         "verde": "#11694f", "ambar": "#875310", "vermelho": "#a33437", "rosa": "#913969",
         "sobre_marca": "#ffffff", "sobre_botao": "#0b5943", "selecao": "#dceee3",
-        "acao": "#11694f", "foco": "#11694f", "detalhe": "#11694f", "resumo": "#163c33", "resumo_borda": "#356352",
+        "acao": "#11694f", "foco": "#11694f", "detalhe": "#11694f", "linha_nova": "#d6efe0", "linha_nova_texto": "#0b5a3c", "resumo": "#163c33", "resumo_borda": "#356352",
         "resumo_texto": "#c5e2d1", "resumo_total": "#f4fff7", "resumo_troco": "#85ebbb",
     },
 }
