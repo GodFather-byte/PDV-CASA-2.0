@@ -76,7 +76,7 @@ CONFIG_PADRAO = {
     "tempo_inatividade_min": "30", "num_turnos": "3", "pergunta_pessoas": "N",
     "exigir_senha_gaveta": "S", "exigir_senha_sangria": "S",
     "exigir_senha_cancelamento": "S", "exigir_motivo_cancelamento": "N", "consumacao_minima": "0", "limite_comanda": "200", "sangria_horarios": "", "fechamento_horarios": "", "fechamento_tolerancia_min": "30", "fechamento_travar": "S", "fechamento_automatico": "N", "consumacao_minima_de": "0", "consumacao_minima_ate": "0", "exigir_senha_desconto": "N",
-    "imprimir_cupom": "S", "terminal": "1", "codigo_comissao": "50", "codigo_consumo_garota": "", "exigir_senha_comissao": "N",
+    "imprimir_cupom": "S", "terminal": "1", "codigo_comissao": "50", "codigo_consumo_garota": "", "exigir_senha_comissao": "N", "exigir_senha_pagar_comissao": "S",
     "codigo_ficha_sangria": "",  # vazio = desativado; configure 31 apenas nas lojas que usam ficha em dinheiro
     "codigo_saida": "1002",          # digitado na comanda sem consumo: libera a saída e imprime o comprovante
     "imprimir_saida_ao_pagar": "S",  # comanda/mesa paga: junto com o cupom sai o ticket de saída para a portaria
@@ -243,6 +243,9 @@ def aplicar(banco) -> None:
         if banco.valor("SELECT valor FROM config WHERE chave = 'forma_inicial_venda'") is None:
             banco.executar("INSERT OR IGNORE INTO config(chave, valor) VALUES ('forma_inicial_venda', ?)",
                            (_forma_inicial_de_quem_ja_arrumou_a_lista(banco),))
+        # Até a 1.14.68 pagar a garota seguia a senha da sangria: quem já usa o programa começa com o valor que tinha.
+        banco.executar("INSERT OR IGNORE INTO config(chave, valor) SELECT 'exigir_senha_pagar_comissao', valor "
+                       "FROM config WHERE chave = 'exigir_senha_sangria'")
         for chave, valor in CONFIG_PADRAO.items():
             banco.executar("INSERT OR IGNORE INTO config(chave, valor) VALUES (?, ?)", (chave, valor))
         from src.controllers.turno_controller import aplicar_fechamento_automatico

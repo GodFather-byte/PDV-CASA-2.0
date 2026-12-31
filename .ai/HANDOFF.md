@@ -1,3 +1,12 @@
+# Handoff: versão 1.14.69, senha para pagar a garota separada da sangria
+
+Pedido do dono em 31/12 (Casa Verde pedia senha com a opção desligada). Pagar a garota obedecia a `exigir_senha_sangria`;
+agora tem a própria, `exigir_senha_pagar_comissao`, que nasce com o valor que a da sangria tinha (`sementes.aplicar`). O
+pedido de senha diz qual opção o causou (`caixa._autorizar`). Continuam sempre pedindo, sem opção: cadastrar produto pelo
+leitor, reimprimir fechamento e devolução. Testes: `tests.test_qt_comissao`.
+
+---
+
 # Handoff: versão 1.14.68, entrar como ADM sem fechar o sistema
 
 Pedido do dono em 31/12. O modo ADM já existia no caixa, mas no Windows o caixa (janela filha, em tela cheia) ficava por

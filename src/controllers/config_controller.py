@@ -97,6 +97,7 @@ CAMPOS_CONFIG = [
     ("exigir_motivo_cancelamento", "Exigir o motivo para cancelar item ou venda", "sn", "Caixa"),
     ("exigir_senha_desconto", "Exigir senha de supervisor para desconto", "sn", "Caixa"),
     ("exigir_senha_comissao", "Exigir senha de supervisor para lançar comissão das garotas", "sn", "Caixa"),
+    ("exigir_senha_pagar_comissao", "Exigir senha de supervisor para pagar a garota (acerto da comissão)", "sn", "Caixa"),
     ("codigo_comissao", "Código que lança a comissão das garotas no caixa (vazio = desligado)", "texto", "Caixa"),
     ("codigo_consumo_garota", "Código (só números) que lança na comanda da garota a bebida que ela consumiu, descontada no acerto "
      "(vazio = desligado)", "texto", "Caixa"),

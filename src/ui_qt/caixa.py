@@ -881,7 +881,10 @@ class JanelaCaixa(QMainWindow):
         supervisor (3 tentativas; senhas erradas demais bloqueiam pelo AcessoController)."""
         if not self.ctx.acesso.precisa_senha(self.ctx.operador, modulo, chave_config):
             return True
-        return self._pedir_supervisor(modulo, motivo)
+        # Diz qual opção está pedindo: há uma por operação, e desligar a errada parecia não adiantar.
+        from src.controllers.config_controller import CAMPOS_CONFIG
+        rotulo = next((c[1] for c in CAMPOS_CONFIG if c[0] == chave_config), "")
+        return self._pedir_supervisor(modulo, motivo + (f"\n(Configurações: {rotulo})" if rotulo else ""))
 
     def _pedir_supervisor(self, modulo: str, motivo: str) -> bool:
         """Autorização obrigatória, inclusive quando as senhas opcionais do caixa estão desligadas."""
@@ -1999,7 +2002,7 @@ class JanelaCaixa(QMainWindow):
         if not self._pode_operar():
             return
         if not self.ctx.acesso.pode(self.ctx.operador, "rel_caixa") and not self._pedir_supervisor(
-                "rel_caixa", "Reimprimir o fechamento de um turno exige autorização:"):
+                "rel_caixa", "Reimprimir o fechamento de um turno sempre exige autorização:"):
             return
         fechados = self.ctx.turnos.fechados_recentes(15)
         if not fechados:
@@ -2232,7 +2235,7 @@ class JanelaCaixa(QMainWindow):
                                        f"O código {cbarra} não está cadastrado.\nCadastrar o produto agora?"):
             return None
         if not self.ctx.acesso.pode(self.ctx.operador, "cad_produtos") and not self._pedir_supervisor(
-                "cad_produtos", "Cadastrar produto exige autorização:"):
+                "cad_produtos", "Cadastrar produto pelo caixa sempre exige autorização:"):
             return None
         achado = self._buscar_produto_na_internet(cbarra)
         achado.update({"categoria": "", "ncm": "", "fonte": "internet" if achado.get("nome") else ""})

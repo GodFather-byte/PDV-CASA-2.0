@@ -224,7 +224,7 @@ class TestReimprimirFechamento(BaseCaixaQt):
         with patch.object(type(self.ctx.impressao), "deve_mostrar_na_tela", return_value=True):
             j.reimprimir_fechamento()
             self.assertEqual(len(j.documentos), 0)
-            self.assertIn("Reimprimir o fechamento de um turno exige autorização", j.dialogos.perguntas[-1])
+            self.assertIn("Reimprimir o fechamento de um turno sempre exige autorização", j.dialogos.perguntas[-1])
             j.dialogos.textos = ["ADM"]                       # a senha de um supervisor libera
             j.reimprimir_fechamento()
         self.assertEqual(len(j.documentos), 1)
