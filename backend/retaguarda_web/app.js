@@ -173,7 +173,8 @@
     montarMenu();
     montarCopiloto();
     const existe = estado.secao && (estado.secao.indexOf("cadastro:") !== 0 || entidade(estado.secao.slice(9)));
-    await abrir(existe ? estado.secao : "cadastro:produtos", true);
+    const pedida = !estado.secao && location.hash === "#caixa" ? "caixa" : "";       // link direto do painel e da central
+    await abrir(existe ? estado.secao : pedida || "cadastro:produtos", true);
   }
 
   function entidade(chave) {
@@ -204,6 +205,8 @@
       opcao.value = secao;
       grupoCompacto.append(opcao);
     };
+    abrirGrupo("Agora");
+    botao("caixa", "Caixa ao vivo");
     GRUPOS.forEach(([grupo, titulo]) => {
       const itens = estado.esquema.entidades.filter((e) => e.grupo === grupo);
       const extras = grupo === "financeiro" && (estado.esquema.contas || estado.esquema.caderneta);
@@ -246,6 +249,7 @@
     try {
       let no;
       if (secao.indexOf("cadastro:") === 0) no = await telaCadastro(entidade(secao.slice(9)));
+      else if (secao === "caixa") no = await telaCaixa();
       else if (secao === "contas") no = await telaContas();
       else if (secao === "caderneta") no = await telaCaderneta();
       else if (secao === "combos") no = await telaCombos();
@@ -3098,6 +3102,187 @@
   }
 
   // ---------------------------------------------------------------- alterações enviadas
+  // ---------------------------------------------------------------- caixa ao vivo e parcial (Leitura X)
+  const esperar = (ms) => new Promise((pronto) => setTimeout(pronto, ms));
+  function haQuanto(minutos) {
+    if (minutos === null || minutos === undefined) return "sem envio";
+    if (minutos < 2) return "agora há pouco";
+    if (minutos < 60) return "há " + minutos + " min";
+    return minutos < 1440 ? "há " + Math.floor(minutos / 60) + " h" : "há " + Math.floor(minutos / 1440) + " dia(s)";
+  }
+
+  async function baixarParcial(id, botao) {
+    botao.disabled = true;
+    try {
+      const r = await fetch(estado.base + "/caixa/parcial/" + id + "/pdf",
+        { credentials: "same-origin", cache: "no-store", headers: estado.modo === "dono" ? cabecalhosDoDono() : {} });
+      if (!r.ok) throw new Error("Não consegui gerar o PDF. Tente de novo.");
+      const nome = /filename="([^"]+)"/.exec(r.headers.get("Content-Disposition") || "");
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(await r.blob());
+      link.download = nome ? nome[1] : "parcial.pdf";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 2000);
+    } catch (erro) { recado(erro.message); }
+    botao.disabled = false;
+  }
+
+  function folhaDaParcial(p) {
+    const cartao = el("section", null, "cartao parcial-folha");
+    cartao.append(el("h2", "Parcial de " + quando(p.situacao_em)), el("pre", p.texto || "O caixa respondeu sem a folha. Tire outra parcial."));
+    if (p.texto) {
+      const acoes = el("div", null, "botoes-foto");
+      const pdf = el("button", "Baixar PDF", "botao");
+      pdf.type = "button";
+      pdf.addEventListener("click", () => baixarParcial(p.id, pdf));
+      const copiar = el("button", "Copiar texto", "botao secundario");
+      copiar.type = "button";
+      copiar.addEventListener("click", async () => {
+        try { await navigator.clipboard.writeText(p.texto); recado("Parcial copiada."); }
+        catch (_) { recado("Não consegui copiar. Use Baixar PDF."); }
+      });
+      acoes.append(pdf, copiar);
+      cartao.append(acoes);
+    }
+    return cartao;
+  }
+
+  function cartaoDoCaixa(c, semContato) {
+    const cartao = el("section", null, "cartao caixa-vivo");
+    const topo = el("div", null, "caixa-vivo-topo");
+    const calado = c.minutos === null || c.minutos >= semContato;
+    topo.append(el("h2", c.rotulo), el("span", c.turno ? "Turno aberto" : "Turno fechado", "selo " + (c.turno ? "ok" : "espera")));
+    cartao.append(topo, el("p", (calado ? "Sem contato: último envio " : "Números enviados ") + haQuanto(c.minutos)
+      + (c.versao ? " · versão " + c.versao : ""), calado ? "caixa-calado" : "suave"));
+    if (c.turno) {
+      const t = c.turno;
+      cartao.append(el("p", "Turno " + t.numero + " de " + (t.operador || "operador não informado") + ", desde " + quando(t.aberto_em)));
+      const numeros = el("dl", null, "caixa-numeros");
+      const linha = (rotulo, valor, forte) => {
+        const d = el("div", null, forte ? "forte" : "");
+        d.append(el("dt", rotulo), el("dd", valor));
+        numeros.append(d);
+      };
+      linha("Esperado na gaveta", dinheiro(t.esperado_gaveta_cent), true);
+      linha("Recebido no turno", dinheiro(t.recebido_cent), true);
+      t.recebimentos.forEach((r) => linha(r.tipo, dinheiro(r.valor_cent)));
+      linha("Fundo de caixa", dinheiro(t.valor_inicial_cent));
+      if (t.suprimentos_cent) linha("Suprimentos", dinheiro(t.suprimentos_cent));
+      if (t.sangrias_cent) linha("Sangrias e saídas", dinheiro(t.sangrias_cent));
+      linha("Vendas fechadas", numero(t.tc));
+      linha("Ticket médio", dinheiro(t.tm_cent));
+      if (t.cancelamentos) linha("Cancelamentos", numero(t.cancelamentos));
+      if (c.comandas) linha("Mesas e comandas abertas", numero(c.comandas) + " (" + dinheiro(c.comandas_cent) + " a receber)");
+      cartao.append(numeros);
+    }
+    return cartao;
+  }
+
+  async function telaCaixa() {
+    const dados = await api("/caixa");
+    const raiz = el("section");
+    let aberta = true;
+    estado.aoSair = () => { aberta = false; };
+    raiz.append(el("h1", "Caixa ao vivo"));
+    raiz.append(el("p", "A parcial é a Leitura X do caixa, tirada daqui. Não imprime na loja, não fecha o turno e não aparece "
+      + "na tela de venda. Cada pedido fica registrado em Alterações enviadas.", "suave"));
+    const aceita = dados.caixas.some((c) => c.aceita_parcial);
+    const acoes = el("div", null, "botoes-foto caixa-acoes");
+    const tirar = el("button", "Tirar parcial agora", "botao");
+    tirar.type = "button";
+    tirar.id = "tirar-parcial";
+    const atualizar = el("button", "Atualizar números", "botao secundario");
+    atualizar.type = "button";
+    acoes.append(tirar, atualizar);
+    const situacao = el("p", "", "caixa-situacao");
+    situacao.setAttribute("role", "status");
+    const folha = el("div");
+    raiz.append(acoes, situacao, folha);
+    if (!aceita) {
+      tirar.disabled = true;
+      situacao.textContent = "Para tirar a parcial, atualize o programa desta loja para a versão " + dados.versao_minima
+        + " ou mais nova. Os números abaixo já valem.";
+    }
+
+    async function abrirFolha(id) {
+      const p = await api("/caixa/parcial/" + id);
+      if (!aberta) return p;
+      if (p.situacao === "aplicado") {
+        limpar(folha).append(folhaDaParcial(p));
+        situacao.textContent = "";
+      } else if (p.situacao === "recusado") situacao.textContent = p.detalhe || "O caixa não conseguiu tirar a parcial.";
+      return p;
+    }
+    tirar.addEventListener("click", async () => {
+      tirar.disabled = true;
+      limpar(folha);
+      situacao.textContent = "Pedindo ao caixa…";
+      try {
+        const r = await api("/comandos", "POST", { tipo: "caixa.parcial", dados: {}, resumo: "Parcial do caixa (Leitura X)" });
+        let resposta = null;
+        for (let volta = 0; volta < 36 && aberta; volta++) {
+          await esperar(2500);
+          if (!aberta) return;
+          resposta = await abrirFolha(r.comando.id);
+          if (resposta.situacao !== "pendente") break;
+          if (volta === 5) situacao.textContent = "O caixa ainda não respondeu. Ele precisa estar ligado e com internet.";
+        }
+        if (aberta && resposta && resposta.situacao === "pendente")
+          situacao.textContent = "O caixa não respondeu. Se ele ligar nos próximos minutos, a parcial aparece na lista abaixo.";
+      } catch (erro) { situacao.textContent = erro.message; }
+      tirar.disabled = false;
+    });
+    atualizar.addEventListener("click", async () => {
+      atualizar.disabled = true;
+      situacao.textContent = "Pedindo os números ao caixa…";
+      const antes = dados.caixas.map((c) => c.momento).join("|");
+      try {
+        await api("/caixa/atualizar", "POST", {});
+        for (let volta = 0; volta < 10 && aberta; volta++) {
+          await esperar(3000);
+          if (!aberta) return;
+          const novo = await api("/caixa");
+          if (novo.caixas.map((c) => c.momento).join("|") !== antes) { await recarregar(); return; }
+        }
+        if (aberta) situacao.textContent = "O caixa não respondeu. Os números são os do último envio.";
+      } catch (erro) { situacao.textContent = erro.message; }
+      atualizar.disabled = false;
+    });
+
+    const grade = el("div", null, "caixa-grade");
+    dados.caixas.forEach((c) => grade.append(cartaoDoCaixa(c, dados.sem_contato_min)));
+    raiz.append(dados.caixas.length ? grade : el("p", "Nenhum caixa enviou dados ainda.", "vazio cartao"));
+    if (dados.parciais.length) {
+      raiz.append(el("h2", "Últimas parciais"));
+      const lista = el("ul", null, "lista");
+      dados.parciais.forEach((p) => {
+        const li = el("li");
+        const principal = el("div", null, "principal");
+        principal.append(el("strong", quando(p.criado_em)),
+          el("span", "Pedida por " + (p.autor === "fornecedor" ? "fornecedor" : "dono") + (p.detalhe ? " · " + p.detalhe : ""), "suave"));
+        const lado = el("div", null, "acoes");
+        if (p.situacao === "aplicado") {
+          const ver = el("button", "Ver", "botao pequeno secundario");
+          ver.type = "button";
+          ver.addEventListener("click", async () => {
+            ver.disabled = true;
+            try { await abrirFolha(p.id); folha.scrollIntoView({ behavior: "smooth", block: "start" }); }
+            catch (erro) { recado(erro.message); }
+            ver.disabled = false;
+          });
+          lado.append(ver);
+        } else {
+          const [rotulo, classe] = p.situacao === "pendente" ? SITUACOES.pendente : ["Não saiu", "erro"];
+          lado.append(el("span", rotulo, "selo " + classe));
+        }
+        li.append(principal, lado);
+        lista.append(li);
+      });
+      raiz.append(lista);
+    }
+    return raiz;
+  }
+
   async function telaAlteracoes() {
     const dados = await api("/comandos");
     const raiz = el("section");

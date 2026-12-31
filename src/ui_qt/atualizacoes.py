@@ -10,6 +10,7 @@ consulta invisível. consultar() força a consulta manual.
 """
 from __future__ import annotations
 
+import logging
 import webbrowser
 
 from PySide6.QtCore import QObject, QRunnable, QThreadPool, QTimer, Qt, Signal, Slot
@@ -22,9 +23,12 @@ from src.sync import atualizacoes
 from src.ui_qt.tema import texto
 from src.versao import VERSAO, mais_nova
 
+log = logging.getLogger("pdv.atualizacao")
+
 
 class _Sinais(QObject):
     concluida = Signal(int, object, object)
+    instalada = Signal(object, object)
 
 
 def consultar_pacote(url: str, loja: str) -> dict | None:
@@ -58,6 +62,41 @@ class _Consulta(QRunnable):
         except Exception:                           # a consulta do pacote é um extra: falhar nela não esconde o aviso
             pacote = None
         self.sinais.concluida.emit(self.numero, (dados, pacote), None)
+
+
+def instalar_agora(banco) -> dict:
+    """Uma rodada pedida na tela: consulta, baixa e instala se o caixa seguir livre no fim do download."""
+    from src.atualizacao import rapida
+    from src.atualizacao.cliente import disparar_instalacao, rodada
+    try:
+        import requests
+    except ImportError:
+        requests = None
+    return rodada(banco, requests, forcar=True, instalar=disparar_instalacao,
+                  preparar=rapida.pedir_preparo, trocar=rapida.disparar_troca) or {}
+
+
+class _Instalacao(QRunnable):
+    """O download passa de 100 MB: na linha da tela ele congelava o caixa. Aqui o banco é outra ligação com o mesmo
+    arquivo (a do caixa pertence à linha da tela)."""
+
+    def __init__(self, caminho, sinais):
+        super().__init__()
+        self.caminho, self.sinais = caminho, sinais
+
+    def run(self):
+        from src.database.conexao import BancoDados
+        banco = None
+        try:
+            banco = BancoDados(self.caminho, semear=False)
+            resultado, erro = instalar_agora(banco), None
+        except Exception:
+            log.exception("Falha ao instalar a atualização pedida na tela.")
+            resultado, erro = {}, "Não foi possível baixar a atualização agora. Confira a internet e tente de novo."
+        finally:
+            if banco is not None:
+                banco.fechar()
+        self.sinais.instalada.emit(resultado, erro)
 
 
 class JanelaAtualizacoes(QDialog):
@@ -103,6 +142,7 @@ class JanelaAtualizacoes(QDialog):
         self._sinais = _Sinais()
         self._sinais.concluida.connect(
             self._receber, Qt.ConnectionType.QueuedConnection)
+        self._sinais.instalada.connect(self._instalada, Qt.ConnectionType.QueuedConnection)
         self._limite = QTimer(self)
         self._limite.setSingleShot(True)
         self._limite.setInterval(15000)
@@ -271,7 +311,7 @@ class JanelaAtualizacoes(QDialog):
         return True
 
     def instalar_se_livre(self):
-        from src.atualizacao.cliente import caixa_ocupado, rodada, disparar_instalacao
+        from src.atualizacao.cliente import caixa_ocupado
         try:
             self.exigir_acesso()
         except ErroPermissao as erro:
@@ -281,13 +321,27 @@ class JanelaAtualizacoes(QDialog):
         if motivo:
             self.mensagem.setText(f"Ainda não: {motivo}. A instalação espera o caixa ficar livre.")
             return False
-        try:
-            import requests
-        except ImportError:
-            requests = None
-        from src.atualizacao import rapida
-        resultado = rodada(self.ctx.banco, requests, forcar=True, instalar=disparar_instalacao,
-                           preparar=rapida.pedir_preparo, trocar=rapida.disparar_troca)
+        if not self.btn_instalar.isEnabled():
+            return False                            # já está baixando
+        caminho = getattr(self.ctx.banco, "caminho", ":memory:")
+        if caminho == ":memory:" or getattr(self.ctx.banco, "remoto", False):
+            return self._instalada(instalar_agora(self.ctx.banco))
+        self.btn_instalar.setEnabled(False)
+        self.mensagem.setText("Baixando a atualização. Pode continuar usando o caixa: se houver venda aberta quando "
+                              "terminar, a instalação espera.")
+        QThreadPool.globalInstance().start(_Instalacao(caminho, self._sinais))
+        return True
+
+    @Slot(object, object)
+    def _instalada(self, resultado, erro=None) -> bool:
+        self.btn_instalar.setEnabled(True)
+        if erro:
+            self.mensagem.setText(erro)
+            return False
+        if resultado.get("acao") == "esperar":
+            self.mensagem.setText(f"A versão {resultado['versao']} já está baixada. A instalação espera o caixa ficar "
+                                  f"livre ({resultado['motivo']}).")
+            return False
         if resultado.get("acao") == "trocar":
             self.mensagem.setText(f"Trocando para a versão {resultado['versao']}. O programa fecha e volta em segundos.")
             return True

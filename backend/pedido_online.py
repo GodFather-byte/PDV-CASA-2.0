@@ -23,10 +23,12 @@ from __future__ import annotations
 import json
 import math
 import re
+import threading
+import time
 from datetime import datetime, timedelta
 from urllib.parse import quote
 
-from fastapi import APIRouter, Body, Depends, FastAPI, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, FastAPI, Header, HTTPException, Query
 from sqlalchemy import Column, Integer, String, Text, UniqueConstraint
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -71,6 +73,41 @@ class PedidoOnline(Base):
     motivo = Column(String, nullable=True)
     criado_em = Column(String, nullable=False, index=True)
     atualizado_em = Column(String, nullable=False)
+
+
+class _SemPedidos:
+    """Lojas que acabaram de responder "nenhum pedido novo". Só memória deste processo."""
+    TTL_SEG = 60
+
+    def __init__(self):
+        self._trava = threading.Lock()
+        self._ate: dict[str, float] = {}
+        self._chegadas = 0
+
+    def vale(self, chave: str) -> bool:
+        with self._trava:
+            return self._ate.get(chave, 0) > time.monotonic()
+
+    def antes_de_ler(self) -> int:
+        with self._trava:
+            return self._chegadas
+
+    def anotar(self, chave: str, marca: int) -> None:
+        with self._trava:
+            if marca == self._chegadas:             # chegou pedido enquanto o banco era lido: não guarda o vazio
+                self._ate[chave] = time.monotonic() + self.TTL_SEG
+
+    def chegou(self, chave: str) -> None:
+        with self._trava:
+            self._chegadas += 1
+            self._ate.pop(chave, None)
+
+    def zerar(self) -> None:
+        with self._trava:
+            self._ate.clear()
+
+
+sem_pedidos = _SemPedidos()
 
 
 def _agora() -> datetime:
@@ -454,6 +491,7 @@ def instalar(app: FastAPI, Loja, autenticar, loja_ativa, catalogo_da_loja) -> AP
             db.add(pedido)
             try:
                 db.commit()
+                sem_pedidos.chegou(loja.chave_loja)
                 break
             except IntegrityError:
                 db.rollback()
@@ -488,10 +526,19 @@ def instalar(app: FastAPI, Loja, autenticar, loja_ativa, catalogo_da_loja) -> AP
         return acesso.loja
 
     @router.get("/v1/pedidos-online")
-    def listar(acesso=Depends(autenticar), db: Session = Depends(get_db)):
-        chave = _do_caixa(acesso, db)
+    def listar(authorization: str | None = Header(None), db: Session = Depends(get_db)):
+        """O caixa pergunta a cada 10 a 30 segundos e quase sempre não há pedido: a resposta vazia fica um minuto na
+        memória e não vai ao banco. Pedido novo limpa a marca na hora, então ele não espera esse minuto."""
+        from backend.memoria_nuvem import memoria, token_do_cabecalho
+        conhecida = memoria.chave_do_token(token_do_cabecalho(authorization))
+        if conhecida and sem_pedidos.vale(conhecida):
+            return {"pedidos": []}
+        chave = _do_caixa(autenticar(authorization, db), db)
+        marca = sem_pedidos.antes_de_ler()
         pedidos = (db.query(PedidoOnline).filter(PedidoOnline.chave_loja == chave, PedidoOnline.situacao == "novo")
                    .order_by(PedidoOnline.id).limit(50).all())
+        if not pedidos:
+            sem_pedidos.anotar(chave, marca)
         return {"pedidos": [_publico(p) for p in pedidos]}
 
     @router.post("/v1/pedidos-online/{pedido_id}/pix")

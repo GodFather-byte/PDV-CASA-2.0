@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import json
 
-from src.controllers.retaguarda_controller import CHAVE_LIGADA, RetaguardaController
+from src.controllers.retaguarda_controller import CHAVE_LIGADA, TIPO_PARCIAL, RetaguardaController
+from src.core.erros import ErroNegocio
 
 CHAVE_AVISO = "retaguarda_na_nuvem"          # "S" quando a nuvem disse que há comando para buscar
 CHAVE_ENVIADO = "retaguarda_espelho_enviado"  # JSON {seção: impressão digital} do que a nuvem já tem
@@ -113,13 +114,25 @@ def baixar_e_aplicar(banco, http=None) -> int:
     return feitos
 
 
+def _resultado(banco, linha) -> dict:
+    """O que a nuvem precisa saber de um comando. A parcial leva a folha, montada agora: se a internet caiu no meio, a
+    folha que chega é a do momento em que ela voltou, não uma antiga guardada no caixa."""
+    r = {"id": linha["id"], "situacao": linha["situacao"], "detalhe": linha["detalhe"] or "", "novo_id": linha["novo_id"]}
+    if linha["tipo"] == TIPO_PARCIAL and linha["situacao"] == "aplicado":
+        try:
+            r["resultado"] = RetaguardaController(banco).parcial()
+        except ErroNegocio as erro:                  # o turno fechou entre o pedido e a resposta
+            r.update(situacao="recusado", detalhe=str(erro)[:300])
+    return r
+
+
 def empurrar_resultados(banco, http=None) -> int:
     """Conta à nuvem o que foi aplicado ou recusado e ela ainda não confirmou."""
-    linhas = banco.todos("SELECT id, situacao, detalhe, novo_id FROM retaguarda_comandos WHERE aviso_ok = 0 LIMIT 100")
+    linhas = banco.todos("SELECT id, tipo, situacao, detalhe, novo_id FROM retaguarda_comandos WHERE aviso_ok = 0 LIMIT 100")
     if not linhas:
         return 0
     resposta = _pedir(banco, "POST", "/v1/retaguarda/confirmar", http, {"resultados": [
-        {"id": l["id"], "situacao": l["situacao"], "detalhe": l["detalhe"] or "", "novo_id": l["novo_id"]} for l in linhas]})
+        _resultado(banco, l) for l in linhas]})
     confirmados = [i for i in (resposta.get("confirmados") or []) if type(i) is int]
     for ident in confirmados:
         banco.executar("UPDATE retaguarda_comandos SET aviso_ok = 1 WHERE id = ?", (ident,))

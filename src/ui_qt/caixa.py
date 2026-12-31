@@ -217,6 +217,11 @@ class Dialogos:
         dlg.setTextEchoMode(QLineEdit.Password if senha else QLineEdit.Normal)
         return dlg.textValue() if dlg.exec() == QDialog.Accepted else None
 
+    def pedir_motivo(self, titulo: str, rotulo: str) -> str | None:
+        """Motivo do cancelamento: uma tecla (1 a 6) ou um clique nos comuns; o campo aceita qualquer outro."""
+        dlg = MotivoRapido(self.pai, titulo, rotulo)
+        return dlg.motivo if dlg.exec() == QDialog.Accepted else None
+
     def escolher(self, titulo: str, rotulo: str, opcoes: list[tuple]):
         """`opcoes` = [(valor, texto)]. Devolve o valor escolhido ou None."""
         if not opcoes:
@@ -227,6 +232,60 @@ class Dialogos:
         if dlg.exec() != QDialog.Accepted:
             return None
         return next((v for v, t in opcoes if t == dlg.textValue()), None)
+
+
+MOTIVOS_CANCELAMENTO = ("Cliente desistiu", "Lançado errado", "Quantidade errada", "Troca de produto", "Produto em falta",
+                        "Produto com defeito")
+
+
+class MotivoRapido(QDialog):
+    def __init__(self, pai: QWidget | None, titulo: str, rotulo: str):
+        super().__init__(pai)
+        self.motivo = ""
+        self.setWindowTitle(titulo)
+        self.setMinimumWidth(420)
+        coluna = QVBoxLayout(self)
+        aviso = QLabel(rotulo)
+        aviso.setWordWrap(True)
+        coluna.addWidget(aviso)
+        self.botoes = []
+        for n, texto in enumerate(MOTIVOS_CANCELAMENTO, 1):
+            b = QPushButton(f"{n}   {texto}")
+            b.setMinimumHeight(38)
+            b.setStyleSheet("text-align: left; padding-left: 12px;")
+            b.setAutoDefault(False)
+            b.clicked.connect(lambda _=False, t=texto: self._usar(t))
+            coluna.addWidget(b)
+            self.botoes.append(b)
+        self.campo = QLineEdit()
+        self.campo.setPlaceholderText("Outro motivo: escreva e tecle Enter")
+        self.campo.setMaxLength(200)
+        self.campo.returnPressed.connect(lambda: self._usar(self.campo.text()))
+        self.campo.installEventFilter(self)
+        coluna.addWidget(self.campo)
+        cancelar = QPushButton("Voltar sem cancelar (Esc)")
+        cancelar.setAutoDefault(False)
+        cancelar.clicked.connect(self.reject)
+        coluna.addWidget(cancelar)
+        self.campo.setFocus()
+
+    def _usar(self, texto: str) -> None:
+        self.motivo = texto.strip()
+        if self.motivo:
+            self.accept()
+        else:
+            self.campo.setPlaceholderText("Escolha de 1 a 6 ou escreva o motivo")
+
+    def eventFilter(self, alvo, evento):
+        """Com o campo vazio, o número é a escolha; depois de começar a escrever, é texto. Tecla presa não escolhe: o
+        operador pode estar com a mesma tecla que abriu a janela ainda apertada."""
+        if alvo is self.campo and evento.type() == QEvent.KeyPress and not self.campo.text():
+            tecla = evento.text()
+            if tecla.isdigit() and 1 <= int(tecla) <= len(MOTIVOS_CANCELAMENTO):
+                if not evento.isAutoRepeat():
+                    self._usar(MOTIVOS_CANCELAMENTO[int(tecla) - 1])
+                return True
+        return super().eventFilter(alvo, evento)
 
 
 class Documento(QDialog):
@@ -907,7 +966,7 @@ class JanelaCaixa(QMainWindow):
         if not self.ctx.banco.cfg_bool("exigir_motivo_cancelamento", False):
             return padrao
         while True:
-            texto = self.dialogos.pedir_texto(titulo, rotulo)
+            texto = self.dialogos.pedir_motivo(titulo, rotulo)
             if texto is None:
                 return None
             if texto.strip():
@@ -1932,16 +1991,22 @@ class JanelaCaixa(QMainWindow):
         if ok:
             self.avisar("Nome da comanda gravado." if texto.strip() else "Nome da comanda removido.")
 
+    def _liberar_numeros_do_turno(self, acao: str) -> bool:
+        """Parcial e Redução Z mostram quanto deve haver na gaveta: só supervisor ou ADM, sem opção que desligue. As duas
+        têm a mesma trava porque a Z do dia entrega os números que a parcial esconde."""
+        return self.ctx.acesso.pode(self.ctx.operador, "rel_caixa") or self._pedir_supervisor(
+            "rel_caixa", f"{acao} sempre exige senha de supervisor ou ADM:")
+
     def leitura_x(self) -> None:
         """Parcial gerencial do turno aberto (não fiscal), como em Impressora > Leitura X do caixa clássico."""
         turno = self._turno() if self._pode_operar() else None
-        if turno is None:
+        if turno is None or not self._liberar_numeros_do_turno("Tirar a parcial (Leitura X)"):
             return
         self._documento_operacao("Leitura X", lambda: self.ctx.impressao.leitura_x(turno["id"]), "leitura_x", "fechamento")
 
     def reducao_z(self) -> None:
         """Fechamento gerencial do dia (não fiscal), como em Impressora > Redução Z do caixa clássico."""
-        if not self._pode_operar():
+        if not self._pode_operar() or not self._liberar_numeros_do_turno("Tirar a Redução Z"):
             return
         self._documento_operacao("Redução Z", self.ctx.impressao.reducao_z, "reducao_z", "relatorio")
 
@@ -2866,7 +2931,7 @@ class JanelaCaixa(QMainWindow):
 
     def _pedir_motivo_obrigatorio(self, titulo: str, rotulo: str) -> str | None:
         while True:
-            texto = self.dialogos.pedir_texto(titulo, rotulo)
+            texto = self.dialogos.pedir_motivo(titulo, rotulo)
             if texto is None:
                 return None
             if texto.strip():

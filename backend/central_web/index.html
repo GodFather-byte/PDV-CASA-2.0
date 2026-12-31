@@ -139,18 +139,20 @@
 
 <section id="view-recados" hidden>
   <h2>Recado às lojas</h2>
-  <p>Aparece no painel de todos os donos e numa faixa no caixa, até vencer ou você encerrar. Bom para manutenção, mudança de horário do suporte ou novidade.</p>
+  <p>Aparece no painel do dono e numa faixa no caixa, em todas as lojas ou só na que você escolher, até vencer ou você encerrar. Bom para manutenção, mudança de horário do suporte ou novidade.</p>
   <div id="recadoVigente" class="cartao"></div>
   <form method="post" id="formRecado" class="cartao">
     <h3>Novo recado</h3>
+    <label for="lojaRecado">Para quem</label>
+    <select id="lojaRecado"><option value="">Todas as lojas</option></select>
     <label for="textoRecado">Texto (até 300 letras)</label>
     <textarea id="textoRecado" required maxlength="300" rows="3" placeholder="Hoje às 23h a nuvem passa por manutenção de 10 minutos. Os caixas continuam vendendo normalmente."></textarea>
     <label for="nivelRecado">Tipo</label>
     <select id="nivelRecado"><option value="info">Informação</option><option value="alerta">Importante</option></select>
     <label for="horasRecado">Mostrar por</label>
     <select id="horasRecado"><option value="6">6 horas</option><option value="24" selected>1 dia</option><option value="72">3 dias</option><option value="168">7 dias</option><option value="720">30 dias</option></select>
-    <p class="nota">Publicar um recado novo encerra o anterior.</p>
-    <button>Publicar para todas as lojas</button>
+    <p class="nota">Publicar um recado novo encerra o anterior do mesmo destino.</p>
+    <button>Publicar recado</button>
   </form>
   <h3>Últimos recados</h3>
   <div id="historicoRecados" class="lista"></div>

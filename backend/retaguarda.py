@@ -24,8 +24,9 @@ from fastapi import APIRouter, Body, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import Column, Integer, String, Text, UniqueConstraint
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, deferred
 
+from backend import caixa_ao_vivo
 from backend.database import Base, engine, get_db
 
 PASTA_WEB = Path(__file__).resolve().parent / "retaguarda_web"
@@ -40,7 +41,7 @@ SECAO_VALIDA = re.compile(r"^(esquema|financeiro|combos|fichas|impressora|cadast
 TIPOS_COMANDO = ("cadastro.salvar", "cadastro.excluir", "estoque.movimento", "config.salvar", "produtos.importar",
                  "produtos.desfazer", "produto.foto", "produto.combo", "impressora.ajustar", "conta.incluir",
                  "conta.alterar", "conta.quitar", "conta.desfazer", "conta.excluir", "vendas.caderno",
-                 "produto.ficha", "produto.dose", "produto.copiar_ficha")
+                 "produto.ficha", "produto.dose", "produto.copiar_ficha", "caixa.parcial")
 TIPOS_DA_FICHA = ("produto.ficha", "produto.dose", "produto.copiar_ficha")     # só caixa que manda a seção `fichas`
 SITUACOES_FINAIS = ("aplicado", "recusado")
 SO_FORNECEDOR = ("produtos.importar",)      # pela rota genérica, o lote continua serviço do fornecedor
@@ -87,7 +88,8 @@ class PrecoServico(Base):
     por_unidade = Column(Integer, nullable=False, default=0)
 
 
-COLUNAS_NOVAS = {"retaguarda_servicos": {"pix_id": "VARCHAR", "pix_copia_cola": "TEXT", "pix_url": "VARCHAR"}}
+COLUNAS_NOVAS = {"retaguarda_servicos": {"pix_id": "VARCHAR", "pix_copia_cola": "TEXT", "pix_url": "VARCHAR"},
+                 "retaguarda_comandos": {"resultado": "TEXT"}}
 
 
 def garantir_colunas(bind=None) -> None:
@@ -117,6 +119,8 @@ class RetaguardaComando(Base):
     situacao_em = Column(String, nullable=False)
     detalhe = Column(String, nullable=False, default="")
     novo_id = Column(Integer, nullable=True)
+    # Texto que o caixa devolveu (a folha da parcial), comprimido. `deferred`: só sai do banco quando alguém abre a folha.
+    resultado = deferred(Column(Text, nullable=True))
 
 
 def _agora() -> str:
@@ -477,6 +481,12 @@ def criar(db: Session, chave_loja: str, corpo: dict, autor: str, *, liberar_impo
         if conhecidas and estranha is not None:
             raise HTTPException(status_code=422, detail="A retaguarda desta loja não mexe na configuração "
                                                         f"{str(estranha)[:60]}. Recarregue a página.")
+    if tipo == caixa_ao_vivo.TIPO:
+        ja = caixa_ao_vivo.preparar(db, chave_loja)       # toque repetido devolve o pedido que já espera o caixa
+        if ja is not None:
+            avisar_caixa(chave_loja)
+            return ja
+        texto = "{}"
     if pendentes(db, chave_loja) >= LIMITE_PENDENTES:
         raise HTTPException(status_code=409, detail="Há alterações demais esperando o caixa. Aguarde a loja aplicar as que já estão na fila.")
     agora = _agora()
@@ -485,14 +495,18 @@ def criar(db: Session, chave_loja: str, corpo: dict, autor: str, *, liberar_impo
                                 criado_em=agora, situacao="pendente", situacao_em=agora, detalhe="")
     db.add(comando)
     db.commit()
-    # O caixa já pergunta, a cada poucos segundos, se o celular pediu envio. Esse pedido fica só na memória
-    # do Render (não acorda o banco). Assim o lote não espera o ciclo de 15 minutos.
+    avisar_caixa(chave_loja)
+    return comando
+
+
+def avisar_caixa(chave_loja: str) -> None:
+    """O caixa já pergunta, a cada poucos segundos, se o celular pediu envio. Esse pedido fica só na memória
+    do Render (não acorda o banco). Assim o lote não espera o ciclo de 15 minutos."""
     try:
         from backend.memoria_nuvem import memoria
         memoria.pedir(chave_loja)
     except Exception:
         pass
-    return comando
 
 
 def rearmar_pedidos_pendentes() -> int:
@@ -704,6 +718,8 @@ def _rotas_de_leitura_e_escrita(router: APIRouter, prefixo: str, loja_da_sessao,
         lido.update(vendas_caderno.conferir_produtos(lido["vendas"], espelho))
         return lido
 
+    caixa_ao_vivo.rotas(router, prefixo, loja_da_sessao)
+
     @router.get(prefixo + "/comandos")
     def fila(chave_loja: str = Depends(loja_da_sessao), db: Session = Depends(get_db)):
         return historico(db, chave_loja)
@@ -823,6 +839,7 @@ def instalar(app: FastAPI, Loja, autenticar) -> APIRouter:
     @router.get("/v1/retaguarda/comandos")
     def buscar(chave_loja: str = Depends(loja_do_caixa), db: Session = Depends(get_db)):
         """Os comandos pendentes, mais antigos primeiro. Continuam pendentes até o caixa contar o resultado."""
+        caixa_ao_vivo.vencer(db, chave_loja)
         fila = (db.query(RetaguardaComando).filter_by(chave_loja=chave_loja, situacao="pendente")
                 .order_by(RetaguardaComando.id).limit(LOTE_ENTREGA).all())
         saida = []
@@ -853,6 +870,8 @@ def instalar(app: FastAPI, Loja, autenticar) -> APIRouter:
                 comando.situacao, comando.situacao_em = item["situacao"], agora
                 comando.detalhe = str(item.get("detalhe") or "")[:300]
                 comando.novo_id = item["novo_id"] if type(item.get("novo_id")) is int else None
+                if comando.tipo == caixa_ao_vivo.TIPO and isinstance(item.get("resultado"), str):
+                    comando.resultado = _guardar_json(item["resultado"][:caixa_ao_vivo.LIMITE_TEXTO])
                 try:                                     # a senha digitada não fica guardada depois de entregue
                     comando.dados = json.dumps(_sem_senha(json.loads(comando.dados)), ensure_ascii=False,
                                                separators=(",", ":"))

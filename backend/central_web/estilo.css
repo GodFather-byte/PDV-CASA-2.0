@@ -219,6 +219,10 @@ button:hover { filter: brightness(1.12); }
 button:disabled { opacity: .5; cursor: wait; }
 button.secundario { background: transparent; color: var(--texto); border-color: var(--borda); font-weight: 600; }
 button.secundario:hover { border-color: var(--marca); }
+a.botao { display: inline-block; border: 1px solid var(--borda); border-radius: 8px; padding: 10px 15px; color: var(--texto);
+  font-weight: 600; text-align: center; text-decoration: none; }
+a.botao:hover { border-color: var(--marca); }
+a.botao:focus-visible { outline: 2px solid var(--marca); outline-offset: 2px; }
 input, textarea, select {
   background: var(--superficie-2);
   color: var(--texto);
@@ -251,7 +255,11 @@ td:first-child { font-weight: 700; }
 td small { font-weight: 400; margin-top: 2px; }
 tr.inativa { opacity: .55; }
 .acoes-linha { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
-.acoes-linha button { padding: 8px 12px; font-size: 13px; }
+@media (min-width: 761px) {
+  table.lojas td { white-space: normal; }
+  table.lojas .acoes-linha { flex-direction: column; align-items: stretch; min-width: 132px; }
+}
+.acoes-linha button, .acoes-linha a.botao { padding: 8px 12px; font-size: 13px; }
 
 .etiqueta, .conexao, .selo {
   display: inline-block;
@@ -435,7 +443,7 @@ details[open] summary { margin-bottom: 10px; }
   table.lojas td small { margin: 0; }
   .selos { margin: 0; }
   .acoes-linha { justify-content: stretch; margin-top: 8px; }
-  .acoes-linha button { flex: 1; }
+  .acoes-linha button, .acoes-linha a.botao { flex: 1; }
   .versao { grid-template-columns: 90px 1fr 70px; }
 }
 
