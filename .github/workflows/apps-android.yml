@@ -92,16 +92,26 @@ jobs:
           # Sem as boas-vindas do Chrome, que num celular de verdade o dono já passou.
           adb shell 'echo "chrome --disable-fre --no-default-browser-check --no-first-run" > /data/local/tmp/chrome-command-line'
           adb shell am set-debug-app --persistent com.android.chrome || true
-          for par in "WillPainel br.com.willpdv.painel" "CentralWB br.com.willpdv.central" "EA br.com.willpdv.ea"; do
-            set -- $par
-            adb install -r "prontos/$1.apk"
+          abrir() {  # $1 nome, $2 pacote: abre e confere, 25 s depois, se o Chrome aberto por ele continua na tela
             adb shell am start -W -n "$2/com.google.androidbrowserhelper.trusted.LauncherActivity"
             sleep 25
             adb exec-out screencap -p > "fotos/$1.png"
             naTela=$(adb shell dumpsys activity activities | grep -E "topResumedActivity" | head -1)
             echo "$1: $naTela"
-            # Na tela tem de estar o Chrome, aberto pelo aplicativo: se ele caiu, volta para a tela inicial do celular.
-            case "$naTela" in *com.android.chrome*) ;; *) echo "::error::$1 não ficou aberto"; falhou=1;; esac
+            case "$naTela" in *com.android.chrome*) return 0;; *) return 1;; esac
+          }
+          for par in "WillPainel br.com.willpdv.painel" "CentralWB br.com.willpdv.central" "EA br.com.willpdv.ea"; do
+            set -- $par
+            adb install -r "prontos/$1.apk"
+            # O Chrome do emulador (sem placa de vídeo) às vezes é morto pelo sistema: uma segunda chance separa isso de um
+            # aplicativo que cai sempre, e o motivo do Android fica no registro.
+            if ! abrir "$1" "$2"; then
+              cp "fotos/$1.png" "fotos/$1-primeira.png"
+              adb shell dumpsys activity exit-info com.android.chrome | head -30 || true
+              adb shell dumpsys activity exit-info "$2" | head -30 || true
+              adb logcat -d -b events | grep -E "am_(kill|proc_died|crash|anr)|wm_(finish|destroy)_activity" | tail -20 || true
+              if ! abrir "$1" "$2"; then echo "::error::$1 não ficou aberto"; falhou=1; fi
+            fi
             adb shell pm get-app-links "$2" | head -12 || true
             adb shell am force-stop "$2"
             adb shell am force-stop com.android.chrome
