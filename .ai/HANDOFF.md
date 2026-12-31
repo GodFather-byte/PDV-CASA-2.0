@@ -38,6 +38,8 @@ próprio da E&A Superações, aplicativo Android do painel e da central, nuvem r
 - Comanda com tentativa de Pix ou pedido do totem volta a poder ser juntada a outra, e a limpeza de movimento volta a rodar em loja com
   Pix, totem, quartos, drinks das garotas ou NFC-e (a venda com nota fica guardada). Tabela nova presa à venda ou ao turno:
   `tests/test_venda_com_cobranca.py` cobra o tratamento.
+- Recolher pela central uma versão que subiu o banco não faz mais o caixa voltar para uma que não o abre. **A 1.15.0 ainda não tem esta
+  trava**: caixa que for da 1.14.63 ou antes direto para ela (banco 64 para 65) não pode ser mandado voltar.
 
 ## Regras que continuam valendo
 
@@ -49,8 +51,9 @@ próprio da E&A Superações, aplicativo Android do painel e da central, nuvem r
 - Caixa 2 em rede não vende sem o principal: só deixa de congelar. O dono não quer mais ligar caixas novos em rede.
 - Quem gravar `PedidoOnline` por outro caminho precisa chamar `sem_pedidos.chegou`.
 
-**Próxima versão, já combinada: maquininha Mercado Pago Point em todas as lojas.** Regra do dono: sempre dois caminhos,
-mandar para a Point ou só lançar no sistema. Na boate a maquininha vai até o quarto e o pagamento é lançado depois.
+**Maquininha Mercado Pago Point: pronta na branch `maquininha-dois-caminhos` (PR 304, rascunho) e parada.** Dono, 31/12 16:32: ainda não é
+para levar aos caixas, porque falta criar as contas do Mercado Pago dos clientes. Não juntar nem publicar até ele pedir; as próximas versões
+dos caixas saem sem ela. Regra dele: sempre dois caminhos, mandar para a Point ou só lançar no sistema.
 
 ## Continua pendente com o dono
 

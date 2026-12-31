@@ -8,7 +8,8 @@ próprio juiz. Olhe só o diff (`git diff main...HEAD`). Classifique cada achado
 
 - Dinheiro em centavos inteiros (`*_cent`), nunca `float`; quantidade com até 4 casas; datas ISO local.
 - Venda só pelo `CaixaController`; regra nova com teste em `tests/`; textos e mensagens em português.
-- Coluna ou tabela nova no caixa: migração em `src/database/esquema.py` (`VERSAO_ESQUEMA`, `MIGRACOES`).
+- Coluna nova no caixa: migração em `src/database/esquema.py` (`VERSAO_ESQUEMA`, `MIGRACOES`). Tabela só nova: em `TABELAS`, sem subir
+  `VERSAO_ESQUEMA` (subir tira a volta para a versão anterior).
 - Nada de token, senha, URL do banco, e-mail de cliente ou certificado em log, teste, commit ou resposta de rota.
 - A mensagem do commit traz `Verificado: ...` (ver `.claude/skills/verify`).
 

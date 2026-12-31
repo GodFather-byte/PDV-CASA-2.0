@@ -16,6 +16,9 @@ from src.atualizacao import cliente, rapida, tarefa
 from src.atualizacao.manifesto import assinar, assinar_zip, conferir_zip
 from src.core import ed25519
 from src.core import formatacao as fmt
+from src.database.conexao import BancoDados
+from src.database.esquema import VERSAO_ESQUEMA
+from src.versao import VERSAO
 from tests.test_caixa import BaseCaixa
 from tests.test_nuvem import TestClient, nuvem
 
@@ -276,6 +279,45 @@ class TesteCaixaVendendo(BaseCaixa):
             self.assertEqual((r["acao"], r["versao"]), ("voltar", "1.0.0"))
             voltar.assert_called_once_with(None, modo="voltar")
             self.assertEqual(cliente.voltar_se_pedido(self.banco, voltar, programa, "WillPDV.exe")["acao"], "")
+
+    def test_banco_que_subiu_com_a_versao_nao_deixa_voltar(self):
+        """A anterior recusa banco mais novo: voltar deixaria a loja sem caixa."""
+        with tempfile.TemporaryDirectory() as raiz:
+            programa = Path(raiz) / "WillPDV"
+            anterior = rapida.pasta_anterior(programa)
+            for pasta in (programa, anterior):
+                pasta.mkdir()
+            (anterior / "WillPDV.exe").write_bytes(b"velho")
+            (anterior / rapida.MARCA).write_text("1.0.0", encoding="utf-8")
+            self.banco.executar("UPDATE turnos SET status = 'fechado' WHERE status = 'aberto'")
+            self.banco.cfg_set(cliente.CHAVE_VOLTAR, "S")
+            self.banco.cfg_set(cliente.CHAVE_SEM_VOLTA, VERSAO)
+            voltar = Mock()
+            with self.assertLogs("pdv.atualizacao", "WARNING"):
+                r = cliente.voltar_se_pedido(self.banco, voltar, programa, "WillPDV.exe")
+            self.assertEqual(r["acao"], "sem_volta")
+            self.assertEqual(cliente.ultimo_resultado(self.banco)["situacao"], "sem_volta")
+            self.assertEqual(cliente.voltar_se_pedido(self.banco, voltar, programa, "WillPDV.exe")["acao"], "")     # avisa uma vez
+            voltar.assert_not_called()
+
+    def test_so_a_abertura_que_sobe_o_banco_tira_a_volta(self):
+        with tempfile.TemporaryDirectory() as raiz:
+            caminho = str(Path(raiz) / "loja.db")
+
+            def abrir(depois=None) -> str:
+                """Abre o banco como o programa faz, lê a marca e fecha (o Windows não apaga arquivo aberto)."""
+                banco = BancoDados(caminho)
+                try:
+                    marca = banco.cfg(cliente.CHAVE_SEM_VOLTA)
+                    if depois is not None:
+                        depois(banco)
+                    return marca
+                finally:
+                    banco.fechar()
+            banco_antigo = f"PRAGMA user_version = {VERSAO_ESQUEMA - 1}"
+            self.assertEqual(abrir(lambda b: b.executar(banco_antigo)), "")                            # banco novo
+            self.assertEqual(abrir(lambda b: b.cfg_set(cliente.CHAVE_SEM_VOLTA, "1.0.0")), VERSAO)     # subiu nesta versão
+            self.assertEqual(abrir(), "1.0.0")                                                         # já estava certo: não mexe
 
 
 @unittest.skipIf(TestClient is None, "Dependências da nuvem ausentes")
