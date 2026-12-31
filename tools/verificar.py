@@ -7,7 +7,8 @@
 O que roda:
   1. Fumaça do caixa (sempre): venda, pagamento, troco, fechamento, troca de forma, recebimento direto e as
      propriedades do dinheiro e do estoque. É o fluxo que não pode quebrar em loja nenhuma.
-  2. Os testes ligados ao que mudou: o teste com o mesmo nome do arquivo e todo teste que importa o módulo alterado.
+  2. Os testes ligados ao que mudou: o teste com o mesmo nome do arquivo, todo teste que importa o módulo alterado e os que
+     varrem a pasta ou a versão do banco sem importar (`VARREM`).
   3. `node --check` em cada .js alterado.
 No fim imprime a linha "Verificado: ..." para colar na mensagem do commit (ou "Verificado: nenhum" se nada rodou).
 Saída com código 1 se algo falhou.
@@ -26,6 +27,8 @@ RAIZ = Path(__file__).resolve().parents[1]
 FUMACA = ("tests.test_caixa", "tests.test_propriedades_dinheiro", "tests.test_e2e_caixa", "tests.test_qt_trocar_forma",
           "tests.test_qt_pagamento_direto")
 IGNORAR = re.compile(r"^(\.ai/|docs/|.*\.md$)")
+# (começo do caminho mudado, o que o texto do teste tem): sem isto a regra das tabelas e a versão do banco só falhavam no GitHub.
+VARREM = (("src/ui_qt/", ("ui_qt", "glob(")), ("src/database/esquema.py", ("user_version",)))
 
 
 def _git(*args: str) -> list[str]:
@@ -50,8 +53,11 @@ def modulo(caminho: str) -> str | None:
 
 def testes_para(arquivos: list[str]) -> list[str]:
     testes = set()
-    todos = sorted((RAIZ / "tests").glob("test_*.py"))
+    todos = {t.stem: t.read_text(encoding="utf-8", errors="ignore") for t in sorted((RAIZ / "tests").glob("test_*.py"))}
     for arq in arquivos:
+        for comeco, marcas in VARREM:
+            if arq.startswith(comeco):
+                testes.update(f"tests.{nome}" for nome, texto in todos.items() if all(m in texto for m in marcas))
         if arq.startswith("tests/test_") and arq.endswith(".py"):
             testes.add(modulo(arq))
             continue
@@ -62,9 +68,7 @@ def testes_para(arquivos: list[str]) -> list[str]:
         if (RAIZ / "tests" / f"test_{curto}.py").exists():
             testes.add(f"tests.test_{curto}")
         padrao = re.compile(rf"(from|import)\s+{re.escape(mod)}\b|from\s+{re.escape(mod.rsplit('.', 1)[0])}\s+import\s+[^\n]*\b{curto}\b")
-        for t in todos:
-            if padrao.search(t.read_text(encoding="utf-8", errors="ignore")):
-                testes.add(f"tests.{t.stem}")
+        testes.update(f"tests.{nome}" for nome, texto in todos.items() if padrao.search(texto))
     return sorted(testes)
 
 

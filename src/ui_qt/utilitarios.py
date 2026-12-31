@@ -227,7 +227,8 @@ class JanelaUtilitarios(QDialog):
                 f"Turnos apagados: {resultado['turnos']}\n"
                 f"Movimentos de estoque: {resultado['movimentos_estoque']}\n"
                 f"Comissões pagas ou canceladas: {resultado.get('comissoes', 0)}\n"
-                f"Backup anterior à limpeza:\n{resultado['backup']}")
+                + (f"Vendas com nota fiscal, que ficam guardadas: {resultado['com_nota']}\n" if resultado.get("com_nota") else "")
+                + f"Backup anterior à limpeza:\n{resultado['backup']}")
             return True
         return self._executar(acao)
 
