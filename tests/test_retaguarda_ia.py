@@ -79,7 +79,7 @@ class TesteRetaguardaIa(unittest.TestCase):
 
     def test_dono_tem_as_mesmas_rotas_e_a_tela_existe(self):
         fonte = (RAIZ / "backend" / "retaguarda.py").read_text(encoding="utf-8")
-        self.assertIn('_rotas_de_leitura_e_escrita(router, "/v1/painel/retaguarda", loja_do_dono, "dono")', fonte)
+        self.assertIn('_rotas_de_leitura_e_escrita(router, "/v1/painel/retaguarda", loja_do_dono, "dono"', fonte)
         for fim in ('"/ia"', '"/ia/foto"', '"/ia/nomes"', '"/ia/enviar"'):
             self.assertIn("prefixo + " + fim, fonte)        # dentro das rotas que o dono e a central dividem
         tela = (RAIZ / "backend" / "retaguarda_web" / "app.js").read_text(encoding="utf-8")

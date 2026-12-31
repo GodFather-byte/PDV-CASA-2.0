@@ -136,6 +136,8 @@ PostgreSQL fica na nuvem, sem dependência de internet para vender no caixa.
 | Recado às lojas e pedido de ajuda do dono | `backend/recados.py`; caixa `src/sync/recado_nuvem.py` + faixa em `ui_qt/app.py` (`mostrar_recado`); painel `recado-fornecedor` e `form-ajuda` |
 | Caixa ao vivo e parcial X de longe | `backend/caixa_ao_vivo.py`; caixa `RetaguardaController.parcial` e `src/sync/retaguarda.py`; página `backend/retaguarda_web/app.js` (`telaCaixa`) |
 | Aviso no celular (Web Push) do dono e do fornecedor | `backend/avisos_celular.py`; navegador `backend/painel_web/avisos.js` e os `sw.js` do painel e da central |
+| Custo separado do lucro (mercadoria, taxas, comissão, despesas, a conferir) | `backend/separacao.py`; página `backend/painel_web/separacao.js` |
+| Caixas da mesma rede: preços diferentes, igualar, estoque somado | `backend/rede_produtos.py`; página `backend/painel_web/rede.js`; `lojas.unidade` junta os do mesmo endereço |
 | Travadas por loja e "atualizar todas" | `backend/saude_caixas.py`; página `backend/central_web/` (`carregarSaude`) |
 | Mais vendidos, quantidade e dinheiro rápidos, venda em espera (adega) | `src/controllers/mais_vendidos_controller.py`, `src/ui_qt/mais_vendidos.py`, `src/ui_qt/caixa.py` |
 | Caixa 2 sem travar e trabalho fora da linha da tela | `src/database/rede.py` (`SondaPrincipal`), `src/ui_qt/trabalho.py` |
