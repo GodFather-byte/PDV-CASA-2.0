@@ -68,6 +68,9 @@ class TesteAppsAndroid(unittest.TestCase):
     def test_manifesto_do_android_entrega_o_aviso_no_nome_do_aplicativo(self):
         raiz = ElementTree.parse(APPS / "src" / "main" / "AndroidManifest.xml").getroot()
         self.assertIn("android.permission.POST_NOTIFICATIONS", {p.get(ANDROID + "name") for p in raiz.iter("uses-permission")})
+        telas = {a.get(ANDROID + "name").rsplit(".", 1)[-1] for a in raiz.iter("activity")}
+        self.assertLessEqual({"LauncherActivity", "FocusActivity", "ManageDataLauncherActivity",      # sem uma delas ele cai
+                              "NotificationPermissionRequestActivity"}, telas)
         servico = next(raiz.iter("service"))
         self.assertEqual(servico.get(ANDROID + "name"), "com.google.androidbrowserhelper.trusted.DelegationService")
         filtros = {d.get(ANDROID + "host") for d in raiz.iter("data")}
