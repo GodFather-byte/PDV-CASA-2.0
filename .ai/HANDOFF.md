@@ -2,7 +2,8 @@
 
 **1.15.0** está na nuvem e, nos caixas, só na CASA-VERDE (piloto). O dono decide quando liberar para as outras.
 
-**1.16.0, maquininha Mercado Pago Point** (branch `maquininha-point`, guia `docs/MAQUININHA.md`): o caixa manda o valor, a Point aprova e o
+**1.16.0, maquininha Mercado Pago Point** (branch `maquininha-dois-caminhos`, guia `docs/MAQUININHA.md`; substitui o PR 291, de outra
+conversa, e traz as travas e a prova virtual dele): o caixa manda o valor, a Point aprova e o
 pagamento entra; só lançar no sistema continua na mesma tela. Só juntar na main depois de a 1.15.0 rodar bem, para uma correção urgente
 não levar a maquininha junto. Falta a prova com cartão e maquininha de verdade na Casa Verde (Access Token colado pelo dono).
 

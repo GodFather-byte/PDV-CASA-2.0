@@ -1,10 +1,12 @@
 """Maquininha Mercado Pago Point ligada ao caixa: cobrança, acompanhamento, cancelamento e o dinheiro que nunca se perde."""
 from __future__ import annotations
 
+import io
 import os
 import threading
 import time
 import unittest
+from contextlib import redirect_stdout
 from dataclasses import replace
 from types import SimpleNamespace
 from unittest import mock
@@ -168,6 +170,24 @@ class TesteContraOServidor(unittest.TestCase):
         self.assertEqual(self.point.devolver(r.order_id).situacao, "devolvido")        # pedir de novo não devolve de novo
 
 
+    def test_a_prova_com_o_terminal_virtual_passa_e_so_aceita_credencial_de_teste(self):
+        """`python -m tools.testar_point` roda na conta de teste do dono; aqui, contra o servidor de mentira."""
+        from tools import testar_point
+
+        def rodar():
+            with mock.patch.dict(os.environ, {"MP_POINT_TOKEN_TESTE": FICHA}), redirect_stdout(io.StringIO()) as saida, \
+                    mock.patch.object(testar_point, "MercadoPagoPoint", lambda ficha: MercadoPagoPoint(ficha, self.mp)):
+                return testar_point.main(), saida.getvalue()
+        self.mp.prefixo = "ORDTST"
+        codigo, saida = rodar()
+        self.assertEqual(codigo, 0, saida)
+        self.assertIn("6 de 6 cenários passaram", saida)
+        self.assertNotIn(FICHA, saida)
+        self.mp = ServidorPoint()                        # credencial de verdade: cancela a cobrança e para
+        codigo, saida = rodar()
+        self.assertEqual((codigo, len(self.mp.orders), self.mp.ultima()["status"]), (1, 1, "canceled"))
+
+
 class ProvedorFalso:
     """Uma maquininha de mentira: o teste diz o que ela responde. Aprovação sem valor nem referência ganha os da última cobrança."""
 
@@ -326,7 +346,7 @@ class TesteControlador(BasePoint):
     def test_a_que_perdeu_a_resposta_e_procurada_e_depois_esquecida(self):
         self.provedor.ao_criar = Resposta(None, "Sem conexão")
         c = self.cobrar()
-        self.assertIsNone(self.point.aplicar(c["id"], self.point.acompanhar(c)) == "aprovado" or None)
+        self.assertEqual(self.point.aplicar(c["id"], self.point.acompanhar(c)), "enviando")
         self.assertEqual((self.provedor.procuradas, len(self.provedor.criadas)), ([c["referencia"]], 1))     # nunca manda de novo
         self.point.esquecer_sem_resposta()
         self.assertEqual(self.point.obter(c["id"])["situacao"], "enviando")
@@ -346,12 +366,9 @@ class TesteControlador(BasePoint):
         self.assertIsNone(self.point.da_venda(self.vid))
         c = self.cobrar()
         self.assertEqual(self.point.da_venda(self.vid)["id"], c["id"])
-        origem, _ = self.caixa.abrir_mesa(5, 0, False)
-        destino, _ = self.caixa.abrir_mesa(6, 0, False)
-        for mesa in (origem, destino):
-            self.caixa.lancar(mesa, self.skol, 1)
+        origem, destino = self.vender((self.skol, 1), mesa=5), self.vender((self.skol, 1), mesa=6)
         self.banco.executar("UPDATE point_cobrancas SET venda_id = ? WHERE id = ?", (origem, c["id"]))
-        self.caixa.transferir_mesa(origem, 6)
+        self.caixa.transferir_mesa(5, 6)
         self.assertEqual(self.point.obter(c["id"])["venda_id"], destino)       # o cartão vai junto com a conta
 
     def test_pix_na_maquininha_so_para_quem_liga(self):
@@ -473,8 +490,8 @@ class BaseTela(BaseCaixaQt):
     def cobranca(self):
         return dict(self.banco.um("SELECT * FROM point_cobrancas ORDER BY id DESC LIMIT 1"))
 
-    def tirar_pagamento(self):
-        self.j.dialogos.confirmacoes = [True]
+    def tirar_pagamento(self, devolve=False):
+        self.j.dialogos.confirmacoes = [True, devolve]             # tirar mesmo assim? devolver agora?
         self.j.remover_pagamento()
 
     @staticmethod
@@ -654,29 +671,118 @@ class TesteCaixaComMaquininha(BaseTela):
         self.assertEqual([v for v, _ in self.pagamentos()], [1600])
 
 
-    def test_tirar_o_pagamento_avisa_que_o_dinheiro_ja_entrou(self):
+    def test_tirar_o_pagamento_avisa_e_oferece_devolver(self):
         self.provedor.ao_criar = APROVADO
         self.receber(lambda janela: janela.mandar())
         self.j.dialogos.confirmacoes = [False]
         self.j.remover_pagamento()
         self.assertEqual([v for v, _ in self.pagamentos()], [1600])
-        self.tirar_pagamento()
-        self.assertEqual(self.pagamentos(), [])
-        self.assertIn("devolva em Operações > Maquininha", self.j.lbl_status.text())
+        self.tirar_pagamento()                                     # tira e deixa a devolução para depois
+        self.assertEqual((self.pagamentos(), self.provedor.devolvidas), ([], []))
+        self.assertIn("Resolva em Operações > Maquininha", self.j.lbl_status.text())
         self.assertIn("resolver (1)", self.j.btn_maquininha.text())
+
+    def test_tirar_e_devolver_na_hora(self):
+        self.provedor.ao_criar = APROVADO
+        self.receber(lambda janela: janela.mandar())
+        self.tirar_pagamento(devolve=True)
+        self.assertEqual((self.provedor.devolvidas, self.cobranca()["situacao"]), (["ORD1"], "devolvido"))
+        self.assertIn("devolvidos no cartão", self.j.lbl_status.text())
+        self.assertTrue(self.j.btn_maquininha.isHidden())
+
+    def test_devolucao_que_falha_fica_para_resolver(self):
+        self.provedor.ao_criar = APROVADO
+        self.receber(lambda janela: janela.mandar())
+        self.provedor.ao_devolver = Resposta(None, "Sem conexão com o Mercado Pago (Timeout).")
+        self.tirar_pagamento(devolve=True)
+        self.assertEqual(self.cobranca()["situacao"], "aprovado")
+        self.assertIn("Sem conexão", self.j.dialogos.erros[0])
+        self.assertIn("resolver (1)", self.j.btn_maquininha.text())
+
+    def test_devolver_pede_supervisor_para_quem_nao_pode(self):
+        self.provedor.ao_criar = APROVADO
+        self.receber(lambda janela: janela.mandar())
+        with mock.patch.object(self.ctx.acesso, "pode", return_value=False), \
+                mock.patch.object(self.j, "_pedir_supervisor", return_value=False) as supervisor:
+            self.tirar_pagamento(devolve=True)
+        supervisor.assert_called_once()
+        self.assertEqual((self.provedor.devolvidas, self.cobranca()["situacao"]), ([], "aprovado"))
+
+    def cancelar_venda(self, *confirmacoes, roteiro=None):
+        self.j.dialogos.confirmacoes = list(confirmacoes)
+        with mock.patch.object(self.j, "_pedir_motivo", return_value="teste"), \
+                mock.patch.object(tela.JanelaCobrancaCartao, "exec", roteiro or (lambda _j: self.fail("não era para abrir"))):
+            self.j.cancelar_venda()
 
     def test_venda_cancelada_com_cartao_aprovado_fica_para_devolver(self):
         self.provedor.ao_criar = APROVADO
         self.receber(lambda janela: janela.mandar())
         venda = self.j.venda_id
-        self.j.dialogos.confirmacoes = [True]
-        with mock.patch.object(self.j, "_pedir_motivo", return_value="teste"):
-            self.j.cancelar_venda()
+        self.cancelar_venda(True, False)
         self.assertEqual(self.banco.valor("SELECT status FROM vendas WHERE id = ?", (venda,)), "cancelada")
-        self.assertIn("16,00 continua aprovado", self.j.lbl_status.text())
+        self.assertIn("16,00 continua cobrado", self.j.lbl_status.text())
         point = self.j.point
         self.assertEqual([c["id"] for c in point.sem_venda()], [self.cobranca()["id"]])
         self.assertEqual(point.pode_devolver(self.cobranca()), "")
+
+    def test_cancelar_a_venda_devolve_na_hora(self):
+        self.provedor.ao_criar = APROVADO
+        self.receber(lambda janela: janela.mandar())
+        self.cancelar_venda(True, True)
+        self.assertEqual((self.provedor.devolvidas, self.cobranca()["situacao"]), (["ORD1"], "devolvido"))
+
+    def deixar_na_maquininha(self):
+        self.receber(lambda janela: (janela.mandar(), janela.deixar_para_depois()))
+
+    def test_conta_com_cartao_na_maquininha_nao_recebe_em_dinheiro_sem_cancelar(self):
+        self.deixar_na_maquininha()
+
+        def roteiro(janela):
+            self.assertEqual((janela.estado, janela.valor_cent), ("esperando", 1600))
+            self.assertEqual(self.pagamentos(), [])
+            janela.reject()
+        self.receber(roteiro, "Dinheiro", "20,00")
+        self.assertEqual((self.provedor.canceladas, self.cobranca()["situacao"]), (["ORD1"], "cancelado"))
+        self.assertEqual([v for v, _ in self.pagamentos()], [2000])            # e o dinheiro entra, como ele queria
+
+    def test_conta_que_o_cartao_ja_pagou_nao_recebe_de_novo(self):
+        self.deixar_na_maquininha()
+
+        def roteiro(janela):
+            self.provedor.ao_consultar = APROVADO
+            janela.consultar()
+        self.receber(roteiro, "Dinheiro", "16,00")
+        self.assertEqual([v for v, _ in self.pagamentos()], [1600])
+        self.assertEqual(self.cobranca()["pagamento_id"], self.pagamentos()[0][1])
+        self.assertIn("lançado. Confira", self.j.lbl_status.text())
+
+    def test_cancelar_a_venda_resolve_antes_o_cartao_que_esta_na_maquininha(self):
+        self.deixar_na_maquininha()
+        venda = self.j.venda_id
+        self.cancelar_venda(roteiro=lambda janela: janela.deixar_para_depois())
+        self.assertEqual(self.banco.valor("SELECT status FROM vendas WHERE id = ?", (venda,)), "aberta")
+        self.cancelar_venda(True, roteiro=lambda janela: janela.reject())
+        self.assertEqual(self.banco.valor("SELECT status FROM vendas WHERE id = ?", (venda,)), "cancelada")
+        self.assertEqual(self.cobranca()["situacao"], "cancelado")
+
+    def test_programa_que_caiu_no_meio_volta_a_acompanhar(self):
+        """A luz caiu com a cobrança na maquininha: ao abrir o caixa de novo, o cartão aprovado entra na conta."""
+        self.deixar_na_maquininha()
+        venda = self.j.venda_id
+        self.j.vigia_maquininha.parar()
+        self.provedor.ao_consultar = APROVADO
+        outra = self.janela()
+        outra.vigia_maquininha.olhar()
+        self.assertEqual([v for v, _ in self.pagamentos(venda)], [1600])
+
+    def test_pix_na_maquininha_nao_cobra_duas_vezes_com_o_pix_da_tela(self):
+        self.banco.cfg_set("point_pix", "S")
+        self.banco.cfg_set("pix_integrado", "S")
+        from src.controllers.pix_controller import PixController
+        with mock.patch.object(self.j, "_cobrar_pix", return_value=1) as na_tela, mock.patch.object(PixController, "vincular"):
+            self.receber(lambda _janela: self.fail("o Pix já foi cobrado na tela"), "Pix")
+        na_tela.assert_called_once()
+        self.assertEqual(([v for v, _ in self.pagamentos()], self.provedor.criadas), ([1600], []))
 
 
 class TesteTelaCobrancas(BaseTela):
@@ -699,6 +805,7 @@ class TesteTelaCobrancas(BaseTela):
         self.assertIn("1 para resolver", janela.aviso.text())
         self.assertTrue(janela.botoes["lancar"].isEnabled())
         negada = self.abrir(autoriza=False)
+        self.assertIn("aprovado", negada.point.obter(self.cobranca()["id"])["situacao"])
         negada.devolver()
         self.assertEqual((self.provedor.devolvidas, len(self.pedidos)), ([], 1))
         janela = self.abrir()

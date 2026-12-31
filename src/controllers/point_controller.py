@@ -26,7 +26,7 @@ TIPOS = {"03": "credit_card", "04": "debit_card", "10": "voucher_card", "11": "v
 NO_CAMINHO = ("enviando", "enviada", "na_maquininha")       # ainda pode aprovar
 FINAIS = ("aprovado", "recusado", "cancelado", "vencida", "devolvido", "erro")
 VALIDADE_MIN = 30                  # tempo de levar a maquininha até o quarto ou a mesa
-HORAS_VIVAS = 3                    # o máximo que o Mercado Pago deixa uma cobrança esperar
+DIAS_VIGIADOS = 3                  # a de ontem à noite, com a loja sem internet, ainda conta o que aconteceu
 
 
 class PointController:
@@ -94,7 +94,7 @@ class PointController:
         if valor_cent > falta:
             raise ErroNegocio(f"Cartão não dá troco: o valor não pode passar do que falta ({fmt.fmt_brl(falta)}).")
         self.provedor()                                      # sem Access Token: avisa antes de gravar
-        presa = next((c for c in self.no_caminho() if not c["desistiu"]), None)
+        presa = next((c for c in self.no_caminho() if not c["desistiu"] and c["criada_em"] >= self._validade()), None)
         if presa is not None:
             raise ErroNegocio(f"A maquininha está com outra cobrança: {fmt.fmt_brl(presa['valor_cent'])}, {self.onde(presa)}. "
                               "Espere ela terminar ou cancele em Operações > Maquininha.")
@@ -134,7 +134,7 @@ class PointController:
         """Só rede: como está a cobrança que ficou para trás. A que perdeu a resposta do envio é procurada pela referência (nunca
         mandada de novo: a maquininha pode estar com outro cliente); a que o operador largou, cancelada."""
         r = self.provedor().consultar(cobranca["order_id"]) if cobranca["order_id"] else self.provedor().procurar(cobranca["referencia"])
-        if cobranca["desistiu"] and r.situacao == "enviada" and r.order_id:
+        if cobranca["desistiu"] and r.situacao in ("enviada", "na_maquininha") and r.order_id:
             return self.provedor().cancelar(r.order_id)
         return r
 
@@ -176,9 +176,13 @@ class PointController:
 
     def esquecer_sem_resposta(self) -> None:
         """A que nunca teve resposta do envio e já passou da validade não aprova mais."""
-        limite = (fmt.agora_dt() - timedelta(minutes=VALIDADE_MIN + 5)).strftime("%Y-%m-%d %H:%M:%S")
         self.banco.executar("UPDATE point_cobrancas SET situacao = 'vencida', mensagem = 'Sem resposta do Mercado Pago ao mandar.' "
-                            "WHERE situacao = 'enviando' AND order_id IS NULL AND criada_em < ?", (limite,))
+                            "WHERE situacao = 'enviando' AND order_id IS NULL AND criada_em < ?", (self._validade(),))
+
+    @staticmethod
+    def _validade() -> str:
+        """Cobrança mandada antes disto já venceu na maquininha."""
+        return (fmt.agora_dt() - timedelta(minutes=VALIDADE_MIN + 5)).strftime("%Y-%m-%d %H:%M:%S")
 
     def conferir_no_olho(self, cobranca_id: int, aprovou: bool) -> str:
         """A maquininha não disse o resultado e o operador olhou nela."""
@@ -234,9 +238,9 @@ class PointController:
 
     # ------------------------------------------------------------ o que ficou para trás
     def no_caminho(self) -> list[dict]:
-        """As desta maquininha que ainda podem aprovar, inclusive as de antes de o programa fechar. Passadas 3 horas, o Mercado Pago
-        já venceu a cobrança."""
-        desde = (fmt.agora_dt() - timedelta(hours=HORAS_VIVAS)).strftime("%Y-%m-%d %H:%M:%S")
+        """As desta maquininha que ainda não têm resultado, inclusive as de antes de o programa fechar. O Mercado Pago dá o fim de cada
+        uma na primeira pergunta depois de vencer, então a lista se esvazia sozinha."""
+        desde = (fmt.agora_dt() - timedelta(days=DIAS_VIGIADOS)).strftime("%Y-%m-%d %H:%M:%S")
         return [dict(l) for l in self.banco.todos(
             "SELECT * FROM point_cobrancas WHERE situacao IN ('enviando','enviada','na_maquininha') AND envios > 0 "
             "AND criada_em >= ? AND terminal_id = ? ORDER BY id", (desde, self.terminal))]

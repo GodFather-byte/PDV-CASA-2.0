@@ -21,6 +21,7 @@ class ServidorPoint:
         self.falhas = []                           # exceções a levantar, uma por chamada
         self.perde_resposta = False                # processa e a resposta se perde no caminho
         self.busca_funciona = True
+        self.prefixo = "ORD"                       # credencial de teste devolve números que começam por ORDTST
         self.repetida = "mesma"                    # chave repetida: devolve a mesma order ou "409"
         self.modos = {TERMINAL: "STANDALONE"}
 
@@ -62,7 +63,12 @@ class ServidorPoint:
             resposta = self._criar(kw["headers"]["X-Idempotency-Key"], kw["json"])
         else:
             _, order_id, acao = url.rsplit("/", 2)
-            resposta = getattr(self, f"_{acao}")(self.orders[order_id], kw["headers"])
+            order = self.orders[order_id]
+            if acao == "events":                   # só com credencial de teste: diz o que aconteceu na maquininha
+                corpo = kw["json"]
+                resposta = self._responder(204, self.mudar(corpo["status"], corpo.get("status_detail"), order) and {})
+            else:
+                resposta = getattr(self, f"_{acao}")(order, kw["headers"])
         if self.perde_resposta:
             self.perde_resposta = False
             raise TimeoutError("ReadTimeout")
@@ -77,7 +83,7 @@ class ServidorPoint:
             if order["status"] in ("created", "at_terminal"):
                 return self._erro(409, "already_queued_order_on_terminal",
                                   [{"order_id": order["id"], "status": order["status"]}])
-        numero = f"ORD{len(self.orders) + 1:026d}"
+        numero = f"{self.prefixo}{len(self.orders) + 1:020d}"
         order = {**corpo, "id": numero, "status": "created", "status_detail": "created",
                  "transactions": {"payments": [{"id": f"PAY{numero}", "status": "created",
                                                 **corpo["transactions"]["payments"][0]}]}}
