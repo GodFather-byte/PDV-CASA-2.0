@@ -175,6 +175,13 @@ class TesteAcontecimentos(BaseAvisos):
 
 
 class TesteCentral(BaseAvisos):
+    def setUp(self):
+        super().setUp()
+        # O envio do caixa também dispara a varredura de verdade noutra linha: aqui só vale a que o teste chama.
+        parada = mock.patch.object(alertas_fornecedor, "disparar_em_segundo_plano", return_value=False)
+        parada.start()
+        self.addCleanup(parada.stop)
+
     def test_caixa_caido_vai_para_o_celular_do_fornecedor_uma_vez_mesmo_sem_email(self):
         with nuvem.SessionLocal() as db:
             avisos.inscrever(db, avisos.CENTRAL, self.aparelho())
@@ -186,6 +193,65 @@ class TesteCentral(BaseAvisos):
                 alertas_fornecedor.varrer(db)
                 alertas_fornecedor.varrer(db)
         self.assertEqual(entregar.call_count, 1)
+
+    def retrato(self, loja, **campos):
+        agora = datetime.now()
+        r = self.http.post("/v1/painel/envio", headers=cabecalho(loja), json={
+            "vendas": [], "momento": agora.strftime("%Y-%m-%d %H:%M:%S"),
+            "retrato": {"dia_operacional": agora.strftime("%Y-%m-%d"), "loja_nome": loja, **campos}})
+        self.assertEqual(r.status_code, 200, r.text)
+
+    def varrer(self):
+        """(o que foi ao celular, o que foi por e-mail) numa varredura."""
+        celular, emails = [], []
+        with nuvem.SessionLocal() as db, mock.patch.object(alertas_fornecedor, "destino", return_value="x@y.z"), \
+                mock.patch.object(alertas_fornecedor, "caixas_caidos", return_value=[]), \
+                mock.patch.object(avisos, "_entregar", side_effect=lambda _a, m: celular.append(json.loads(m)) or 201):
+            alertas_fornecedor.varrer(db, enviar=lambda para, assunto, corpo: emails.append((assunto, corpo)))
+        return celular, emails
+
+    def test_caixa_que_atualizou_e_o_que_nao_subiu(self):
+        with nuvem.SessionLocal() as db:
+            db.query(alertas_fornecedor.AlertaFornecedor).delete()
+            avisos.inscrever(db, avisos.CENTRAL, self.aparelho())
+            nomes = {c: n for c, n in db.query(nuvem.Loja.chave_loja, nuvem.Loja.nome)}
+        agora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        self.retrato("ADEGA-1", versao_programa="9.1.0", versao_desde=agora)
+        self.retrato("ADEGA-2", versao_programa="9.0.0", versao_desde="2020-01-01 10:00:00",
+                     atualizacao_travada={"versao": "9.1.0", "situacao": "restaurada", "detalhe": "o instalador falhou"})
+        celular, emails = self.varrer()
+        textos = {c["titulo"]: c["texto"] for c in celular}
+        self.assertEqual(textos["Caixa atualizado"], f"{nomes['ADEGA-1']} na versão 9.1.0.")
+        self.assertIn(f"{nomes['ADEGA-2']}: a atualização para a 9.1.0 não subiu (o instalador falhou)", textos["Atualização parada"])
+        self.assertEqual(len(emails), 1)                                    # versão nova não enche a caixa de e-mail
+        self.assertIn("1 atualização(ões) parada(s)", emails[0][0])
+        self.assertNotIn("na versão 9.1.0", emails[0][1])
+        self.assertEqual(self.varrer(), ([], []))                           # cada acontecimento uma vez só
+
+    def test_varios_caixas_na_mesma_versao_viram_um_aviso(self):
+        with nuvem.SessionLocal() as db:
+            db.query(alertas_fornecedor.AlertaFornecedor).delete()
+            avisos.inscrever(db, avisos.CENTRAL, self.aparelho())
+        agora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        for loja in ("ADEGA-1", "ADEGA-2"):
+            self.retrato(loja, versao_programa="9.2.0", versao_desde=agora)
+        celular, emails = self.varrer()
+        self.assertEqual([c["titulo"] for c in celular], ["2 caixas atualizados"])
+        self.assertEqual(emails, [])
+
+    def test_licenca_vencendo_vai_ao_celular_uma_vez_por_dia(self):
+        from datetime import date
+        from backend import avisos_fornecedor
+        lojas = [{"chave": "A", "nome": "Adega Um", "validade": "2026-10-05", "dias": 2},
+                 {"chave": "B", "nome": "Boate Dois", "validade": "2026-10-02", "dias": -1}]
+        celular = []
+        with nuvem.SessionLocal() as db, mock.patch.object(avisos_fornecedor, "vencimentos", return_value=lojas), \
+                mock.patch.object(avisos_fornecedor, "destino", return_value=""), \
+                mock.patch.object(avisos, "_entregar", side_effect=lambda _a, m: celular.append(json.loads(m)) or 201):
+            avisos.inscrever(db, avisos.CENTRAL, self.aparelho())
+            for _ in range(2):
+                avisos_fornecedor.enviar_se_preciso(db, date(2026, 10, 3))
+        self.assertEqual([c["texto"] for c in celular], ["Adega Um vence em 2 dias, Boate Dois venceu há 1 dia."])
 
     def test_rotas_da_central_exigem_a_central(self):
         for metodo, rota in (("get", "saude-caixas"), ("get", "avisos-celular"), ("post", "atualizar-todas"),

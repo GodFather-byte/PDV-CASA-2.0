@@ -1,8 +1,10 @@
 """Alertas ao fornecedor por e-mail, sem precisar abrir a central.
 
-Três casos:
+Os casos:
 - caixa que parou de mandar dados com o turno aberto (caiu no meio do expediente: luz, internet ou o programa fechou);
 - erro novo recebido de um caixa (só nível "error"; aviso fica de fora);
+- atualização que não subiu num caixa (a troca automática fica parada até alguém conferir);
+- caixa que trocou de versão (só no celular, vários num aviso só);
 - pedido de ajuda que o dono abriu pelo painel (sai na hora, por `avisar_pedido_de_ajuda`).
 
 Vai para PDV_CENTRAL_EMAIL, ou para o destino do resumo de vencimentos (PDV_AVISOS_EMAIL / EMAIL_FROM).
@@ -134,10 +136,64 @@ def erros_novos(db, agora: datetime) -> list[dict]:
     return saida
 
 
+def trocas_de_versao(db, agora: datetime) -> tuple[list[dict], list[dict]]:
+    """(as que não subiram, as que deram certo nas últimas 24 h) entre os caixas que falaram com a nuvem de ontem para cá."""
+    from backend.leitura_economica import retratos
+    from backend.main import Loja
+    from backend.painel import PainelCaixa
+    nomes = {l.chave_loja: l.nome for l in db.query(Loja).filter_by(ativa=True)}
+    ontem = _fmt(agora - timedelta(hours=24))
+    falhas, feitas = [], []
+    for c in retratos(db, PainelCaixa.recebido_em >= ontem):
+        if c.chave_loja not in nomes:
+            continue
+        try:
+            foto = json.loads(c.dados)
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(foto, dict):
+            continue
+        nome, caixa = nomes[c.chave_loja], f" (caixa {c.terminal})" if (c.terminal or 1) != 1 else ""
+        parada = foto.get("atualizacao_travada")
+        if isinstance(parada, dict) and parada.get("versao"):
+            versao = str(parada["versao"])[:20]
+            chave = f"travada|{c.chave_loja}|{c.terminal_id}|{versao}"
+            if not _ja_avisado(db, chave):
+                falhas.append({"chave": chave, "tipo": "travada", "loja": c.chave_loja, "texto":
+                               f"{nome}{caixa}: a atualização para a {versao} não subiu"
+                               f" ({str(parada.get('detalhe') or parada.get('situacao') or 'sem detalhe')[:120]})."})
+        versao, desde = str(foto.get("versao_programa") or "")[:20], str(foto.get("versao_desde") or "")
+        if versao and desde >= ontem:                       # caixa que não manda desde quando roda fica de fora
+            chave = f"atualizou|{c.chave_loja}|{c.terminal_id}|{versao}"
+            if not _ja_avisado(db, chave):
+                feitas.append({"chave": chave, "tipo": "atualizou", "loja": c.chave_loja, "nome": nome + caixa, "versao": versao})
+    return falhas, feitas
+
+
+def _avisar_trocas(db, feitas: list[dict], agora: datetime) -> int:
+    """Um aviso por versão com todos os caixas que entraram nela, no celular do fornecedor. Não vira e-mail."""
+    from backend import avisos_celular
+    if not feitas or not avisos_celular.ha_central(db):
+        return 0
+    mandados = 0
+    for versao in sorted({f["versao"] for f in feitas}):
+        desta = [f for f in feitas if f["versao"] == versao]
+        nomes = [f["nome"] for f in desta]
+        texto_ = ", ".join(nomes[:5]) + (f" e mais {len(nomes) - 5}" if len(nomes) > 5 else "") + f" na versão {versao}."
+        mandados += bool(avisos_celular.mandar(db, [avisos_celular.CENTRAL], "Caixa atualizado" if len(desta) == 1 else
+                                               f"{len(desta)} caixas atualizados", texto_, "/central/", "c|" + desta[0]["chave"]))
+        for f in desta:
+            db.merge(AlertaFornecedor(chave=f["chave"][:200], tipo="atualizou", loja=f["loja"][:64], criado_em=_fmt(agora)))
+    db.commit()
+    return mandados
+
+
 def texto(itens: list[dict], agora: datetime) -> tuple[str, str]:
     caidos = sum(1 for i in itens if i["tipo"] == "caido")
     erros = sum(1 for i in itens if i["tipo"] == "erro")
-    partes = ([f"{caidos} caixa(s) caído(s)"] if caidos else []) + ([f"{erros} erro(s) novo(s)"] if erros else [])
+    travadas = sum(1 for i in itens if i["tipo"] == "travada")
+    partes = ([f"{caidos} caixa(s) caído(s)"] if caidos else []) + ([f"{erros} erro(s) novo(s)"] if erros else []) \
+        + ([f"{travadas} atualização(ões) parada(s)"] if travadas else [])
     assunto = "WillPDV: " + " e ".join(partes) + f" — {agora.strftime('%d/%m %H:%M')}"
     linhas = ["Alertas das suas lojas:", ""]
     linhas += ["- " + i["texto"] for i in itens]
@@ -153,7 +209,9 @@ def varrer(db, agora: datetime | None = None, enviar=None) -> dict:
     para = destino()
     if not para and not avisos_celular.ha_central(db):
         return {"enviados": 0, "motivo": "Sem e-mail de destino."}
-    itens = caixas_caidos(db, agora) + erros_novos(db, agora)
+    paradas, feitas = trocas_de_versao(db, agora)
+    _avisar_trocas(db, feitas, agora)
+    itens = caixas_caidos(db, agora) + erros_novos(db, agora) + paradas
     if not itens:
         return {"enviados": 0, "motivo": "Nada novo."}
     itens = itens[:30]
