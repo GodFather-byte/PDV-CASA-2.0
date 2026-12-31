@@ -25,7 +25,7 @@ from fastapi.responses import Response
 from sqlalchemy import Boolean, Column, Integer, String, update
 from sqlalchemy.orm import Session
 
-from backend.database import Base, get_db
+from backend.database import Base, get_db, soltar
 
 log = logging.getLogger("pdv.contador")
 
@@ -204,6 +204,7 @@ def enviar_mes(db: Session, chave_loja: str, mes: str, email: str, enviar=None) 
     from backend.relatorio_diario import agora_brasilia
     token = criar_link(db, chave_loja, mes)
     assunto, corpo = montar(db, chave_loja, mes, token)
+    soltar(db)
     (enviar or enviar_email)(email, assunto, corpo)
     return f"{nome_do_mes(mes)} enviado em {agora_brasilia().strftime('%d/%m %H:%M')} para {email}."
 

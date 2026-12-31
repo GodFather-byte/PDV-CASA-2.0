@@ -24,15 +24,20 @@ SQLALCHEMY_DATABASE_URL = normalizar_url(os.environ.get("PDV_NUVEM_DB_URL") or "
 
 
 def argumentos_engine(url: str) -> dict:
-    """SQLite local não precisa de pool. No Postgres (Neon) a conexão ociosa se fecha sozinha:
-    não há laço de keepalive. pool_pre_ping só testa na hora de usar, quando já vai ter consulta."""
+    """SQLite local não precisa de pool. No Postgres a conexão ociosa se fecha sozinha: não há laço de keepalive.
+    pool_pre_ping só testa na hora de usar, quando já vai ter consulta.
+
+    O Supabase gratuito dá 15 conexões ao projeto inteiro. São no máximo 7 aqui: na publicação a nuvem velha e a nova
+    rodam juntas por um instante (14) e ainda sobra uma para a cópia diária. Quem não consegue conexão em 10 s recebe
+    "ocupada, tente de novo" (503), em vez de prender a tela 30 s."""
     if url.startswith("sqlite"):
         return {"connect_args": {"check_same_thread": False}, "pool_pre_ping": True}
     return {
         "pool_pre_ping": True,
         "pool_recycle": 300,
-        "pool_size": 2,
+        "pool_size": 5,
         "max_overflow": 2,
+        "pool_timeout": 10,
         "pool_use_lifo": True,
     }
 
@@ -80,3 +85,24 @@ def get_db():
         yield db
     finally:
         db.close()
+
+
+def soltar(db) -> None:
+    """Devolve a conexão antes de uma espera longa (IA, e-mail, serviço de fora). A sessão continua valendo: a próxima
+    consulta pega outra conexão. Sem isto, quatro perguntas à IA ao mesmo tempo paravam a nuvem de todas as lojas."""
+    db.commit()
+
+
+@event.listens_for(engine, "connect")
+def _limites_no_postgres(conexao, _registro):
+    """Uma consulta presa ou uma transação esquecida não pode segurar uma das poucas conexões para sempre."""
+    if isinstance(conexao, sqlite3.Connection):
+        return
+    antes = conexao.autocommit
+    conexao.autocommit = True
+    try:
+        with conexao.cursor() as cursor:
+            cursor.execute("SET statement_timeout = '60s'")
+            cursor.execute("SET idle_in_transaction_session_timeout = '5min'")
+    finally:
+        conexao.autocommit = antes

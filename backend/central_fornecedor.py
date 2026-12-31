@@ -359,13 +359,17 @@ def instalar(app, Loja):
 
     def uso_das_lojas(db) -> dict:
         """Por loja: vendas fechadas nos últimos 7 dias e o dia da última (só contagem, nunca valores)."""
-        from sqlalchemy import func
+        from sqlalchemy import func, select
         from backend.painel import PainelVenda
         corte = (date.today() - timedelta(days=7)).isoformat()
         uso = {}
-        for chave, ultima in (db.query(PainelVenda.chave_loja, func.max(PainelVenda.dia))
-                              .filter(PainelVenda.status == "fechada").group_by(PainelVenda.chave_loja)):
-            uso[chave] = {"ultima_venda": ultima, "vendas_7d": 0}
+        # Uma busca curta no índice por loja. O max() agrupado lia a tabela inteira de vendas (0,3 s, até 2 s).
+        ultima_da_loja = (select(PainelVenda.dia).where(PainelVenda.chave_loja == Loja.chave_loja,
+                                                        PainelVenda.status == "fechada")
+                          .order_by(PainelVenda.dia.desc()).limit(1).correlate(Loja).scalar_subquery())
+        for chave, ultima in db.query(Loja.chave_loja, ultima_da_loja):
+            if ultima:
+                uso[chave] = {"ultima_venda": ultima, "vendas_7d": 0}
         for chave, n in (db.query(PainelVenda.chave_loja, func.count(PainelVenda.id))
                          .filter(PainelVenda.status == "fechada", PainelVenda.dia >= corte).group_by(PainelVenda.chave_loja)):
             uso.setdefault(chave, {"ultima_venda": None, "vendas_7d": 0})["vendas_7d"] = n

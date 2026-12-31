@@ -156,6 +156,7 @@ app = FastAPI(
 
 
 from sqlalchemy.orm.exc import ObjectDeletedError as _ObjetoApagado  # noqa: E402
+from sqlalchemy.exc import TimeoutError as _BancoOcupado  # noqa: E402
 
 
 @app.exception_handler(_ObjetoApagado)
@@ -168,6 +169,15 @@ async def _sessao_apagada_no_meio(request, erro):
         return JSONResponse(status_code=500, content={"detail": "Erro interno. Tente de novo."})
     log.warning("Sessão apagada durante a requisição em %s.", request.url.path)
     return JSONResponse(status_code=401, content={"detail": "Sessão encerrada. Entre de novo."})
+
+
+@app.exception_handler(_BancoOcupado)
+async def _sem_conexao_livre(request, erro):
+    """Todas as conexões do banco em uso por 10 s: o caixa guarda e tenta de novo, a tela pede para repetir. Não é erro 500."""
+    from fastapi.responses import JSONResponse
+    log.error("Banco sem conexão livre em %s.", request.url.path)
+    return JSONResponse(status_code=503, headers={"Retry-After": "5"},
+                        content={"detail": "A nuvem está ocupada agora. Tente de novo em alguns segundos."})
 
 
 @app.middleware("http")

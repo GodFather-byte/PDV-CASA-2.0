@@ -22,7 +22,7 @@ from datetime import date, datetime, timedelta, timezone
 from sqlalchemy import Boolean, Column, String, update
 from sqlalchemy.orm import Session
 
-from backend.database import Base
+from backend.database import Base, soltar
 
 log = logging.getLogger("pdv.relatorio_diario")
 
@@ -433,6 +433,7 @@ def enviar_para(db: Session, chave_loja: str, dia: str, emails: list[str], envia
     from backend.cobranca_mercadopago import enviar_email
     assunto, corpo = montar(db, chave_loja, dia)
     for email in emails:
+        soltar(db)
         (enviar or enviar_email)(email, assunto, corpo)
     return f"Enviado em {agora_brasilia().strftime('%d/%m %H:%M')} para {len(emails)} e-mail(s)."
 

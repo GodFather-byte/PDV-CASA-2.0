@@ -37,7 +37,7 @@ from backend import copiloto_conversas as conversas
 from backend import copiloto_gemini as gemini
 from backend import ia
 from backend.copiloto_caixa import norm as _norm, qtd as _qtd, reais
-from backend.database import get_db
+from backend.database import get_db, soltar
 from src.fiscal import ncm as ncm_sugestoes
 from src.fiscal import ncm_oficial
 
@@ -1011,6 +1011,7 @@ def _ouvir(db: Session, registro, historico: list, abrir) -> str:
     if not gemini.configurado():
         raise HTTPException(status_code=422, detail="Para mandar áudio, o Gemini precisa estar configurado na nuvem. "
                                                     "Escreva o pedido.")
+    soltar(db)
     falado, uso = gemini.transcrever(audios, abrir)
     ia._anotar(db, registro, "copiloto_audio", uso, bool(falado), contar=False)
     if not falado or "inaudível" in falado.lower():
@@ -1059,6 +1060,7 @@ def conversar(db: Session, *, nome: str, origem: str, mensagens, abrir_loja, reg
         pedido = {"model": modelo, "max_tokens": MAX_RESPOSTA, "system": sistema, "tools": ferramentas,
                   "messages": historico}
         try:
+            soltar(db)                             # a IA leva segundos: a conexão volta para quem está vendendo
             dados = chamar(pedido, abrir)
         except gemini.ErroDoGemini as erro:
             if not os.environ.get("ANTHROPIC_API_KEY") or _tem_audio(historico):
