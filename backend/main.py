@@ -51,6 +51,7 @@ class Loja(Base):
     edicao = Column(String, nullable=True)          # programa da loja (willpdv, willadega); vazio = WillPDV
     grupo_id = Column(Integer, nullable=True)       # rede do dono (tabela grupos); vazio = loja avulsa
     unidade = Column(String, nullable=True)         # loja física ("Loja 2"): junta no painel os caixas do mesmo lugar
+    marca = Column(String, nullable=True)           # marca exclusiva do cliente (backend/marcas.py); vazio = cara padrão
 
 
 class Versao(Base):
@@ -101,7 +102,8 @@ Base.metadata.create_all(bind=engine)
 def _acrescentar_colunas() -> None:
     """create_all não altera tabela existente: colunas novas de tabelas que já existiam entram aqui."""
     from sqlalchemy import inspect, text
-    novas = {"lojas": {"licenca_ate": "VARCHAR", "edicao": "VARCHAR", "grupo_id": "INTEGER", "unidade": "VARCHAR"},
+    novas = {"lojas": {"licenca_ate": "VARCHAR", "edicao": "VARCHAR", "grupo_id": "INTEGER", "unidade": "VARCHAR",
+                       "marca": "VARCHAR"},
              "pacotes_atualizacao": {"zip_url": "VARCHAR", "zip_sha256": "VARCHAR", "zip_tamanho": "INTEGER",
                                      "assinatura_zip": "VARCHAR"},
              "relatorios_horario": {"dois_periodos": "BOOLEAN"}}
@@ -630,6 +632,11 @@ from backend import separacao as _separacao  # noqa: E402
 _separacao.instalar(app)
 
 # Caixas separados com o cadastro igual: produto e preço valendo na rede toda (backend/rede_produtos.py).
+from backend import aplicativos as _aplicativos, marcas as _marcas  # noqa: E402
+
+_aplicativos.instalar(app)
+_marcas.instalar(app)
+
 from backend import rede_produtos as _rede_produtos  # noqa: E402
 
 _rede_produtos.instalar(app)

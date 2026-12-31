@@ -8,6 +8,15 @@
   --verde-claro: #ddefe4;
   --verde-medio: #127451;
   --marca: #55dfb0;
+  --sobre-verde: #ffffff;        /* letra em cima de --verde (botões, cartão em destaque) */
+  --sobre-marca: #10291e;        /* letra em cima de --marca */
+  --cartao-1: #172d2c;
+  --cartao-2: #133d32;
+  --faixa: #0b3b31;
+  --nav-borda: #304442;
+  --nav-texto: #c0cec7;
+  --nav-sobre: #233936;
+  --nav-ativa: #23463c;
   --fundo: #f2f3ed;
   --superficie: #ffffff;
   --texto: #192b29;
@@ -80,7 +89,7 @@ h3 { font-size: .95rem; color: var(--texto-suave); margin-top: .75rem; }
   left: -999px;
   top: 0;
   background: var(--verde);
-  color: #fff;
+  color: var(--sobre-verde);
   padding: .5rem 1rem;
   z-index: 100;
 }
@@ -142,7 +151,7 @@ h3 { font-size: .95rem; color: var(--texto-suave); margin-top: .75rem; }
   border: 0;
   border-radius: 8px;
   background: var(--verde);
-  color: #fff;
+  color: var(--sobre-verde);
   font-weight: 700;
   font-size: 1rem;
   cursor: pointer;
@@ -156,7 +165,7 @@ h3 { font-size: .95rem; color: var(--texto-suave); margin-top: .75rem; }
   top: 0;
   z-index: 10;
   background: var(--verde);
-  color: #fff;
+  color: var(--sobre-verde);
   padding: calc(.6rem + env(safe-area-inset-top)) .85rem .6rem;
   display: flex;
   align-items: center;
@@ -260,16 +269,16 @@ h3 { font-size: .95rem; color: var(--texto-suave); margin-top: .75rem; }
 .cartao.destaque {
   grid-column: 1 / -1;
   background: var(--verde);
-  color: #fff;
+  color: var(--sobre-verde);
 }
-.cartao.destaque .rotulo { color: rgba(255, 255, 255, .85); }
+.cartao.destaque .rotulo { color: inherit; opacity: .85; }
 .cartao-neutro { border: 1px dashed var(--borda); }
 
 .rotulo { font-size: .8rem; color: var(--texto-suave); text-transform: uppercase; letter-spacing: .03em; }
 .valor-grande { font-size: 1.5rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .cartao.destaque .valor-grande { font-size: 2rem; }
 .detalhe { font-size: .85rem; color: var(--texto-suave); margin: .25rem 0 0; }
-.cartao.destaque .detalhe { color: rgba(255, 255, 255, .85); }
+.cartao.destaque .detalhe { color: inherit; opacity: .85; }
 
 .linha-detalhes {
   display: flex;
@@ -357,7 +366,7 @@ h3 { font-size: .95rem; color: var(--texto-suave); margin-top: .75rem; }
   font-weight: 600;
   cursor: pointer;
 }
-.filtro.ativa { background: var(--verde); color: #fff; border-color: var(--verde); }
+.filtro.ativa { background: var(--verde); color: var(--sobre-verde); border-color: var(--verde); }
 
 .rotulo-aba { display: inline-flex; align-items: center; gap: .25rem; }
 .selo {
@@ -606,7 +615,7 @@ li.zerado .nome strong { color: var(--vermelho); }
 @media (prefers-color-scheme: dark) {
   .aba-botao.ativa { color: #86efac; }
   .etiqueta-garota { background: #4a1d36; color: #f9a8d4; }
-  .filtro.ativa { background: var(--verde); color: #fff; }
+  .filtro.ativa { background: var(--verde); color: var(--sobre-verde); }
 }
 
 :focus-visible { outline: 2px solid var(--verde-medio); outline-offset: 2px; }
@@ -708,7 +717,7 @@ body { font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-se
   text-decoration: none;
 }
 .botao-icone svg { width: 18px; height: 18px; flex-shrink: 0; }
-.botao-icone[aria-pressed="true"] { background: var(--marca); color: #10291e; border-color: var(--marca); }
+.botao-icone[aria-pressed="true"] { background: var(--marca); color: var(--sobre-marca); border-color: var(--marca); }
 .botao-icone.girando svg { animation: girar 1s linear infinite; }
 @media (max-width: 599px) { .botao-icone .rot { display: none; } }
 
@@ -719,7 +728,8 @@ body { font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-se
   background: linear-gradient(135deg, var(--verde) 0%, var(--verde-escuro) 100%);
 }
 .cartao-mes {
-  background: linear-gradient(110deg, #172d2c, #133d32) !important;
+  background: linear-gradient(110deg, var(--cartao-1), var(--cartao-2)) !important;
+  color: #fff !important;                       /* este fundo é sempre escuro, também na marca de botão claro */
   padding: clamp(1.2rem, 2.5vw, 2rem);
   justify-content: space-between;
   gap: 1rem;
@@ -789,7 +799,7 @@ body.valores-ocultos .grafico-svg { pointer-events: none; }
   border-radius: 10px;
   border: 0;
   background: var(--marca);
-  color: #10291e;
+  color: var(--sobre-marca);
   font-weight: 700;
   cursor: pointer;
 }
@@ -835,7 +845,7 @@ body.valores-ocultos .grafico-svg { pointer-events: none; }
 }
 #cartao-alertas button:active { background: var(--verde-claro); }
 .acoes-resumo { display: flex; flex-wrap: wrap; gap: .4rem; }
-#cartao-alertas #botao-resumo-whatsapp { background: var(--verde); border-color: var(--verde); color: #fff; }
+#cartao-alertas #botao-resumo-whatsapp { background: var(--verde); border-color: var(--verde); color: var(--sobre-verde); }
 
 /* ---------- Navegação inferior ---------- */
 .navegacao {
@@ -902,10 +912,11 @@ body.valores-ocultos .grafico-svg { pointer-events: none; }
     border-radius: 10px;
     font-size: .92rem;
   }
-  .navegacao { background: var(--topo); border-right-color: #304442; }
-  .aba-botao { color: #c0cec7; }
-  .aba-botao:hover { background: #233936; }
-  .aba-botao.ativa { background: #23463c; color: var(--marca); }
+  .navegacao { background: var(--topo); border-right-color: var(--nav-borda); }
+  .faixa-rede:not([hidden]) ~ .navegacao { padding-top: 124px; }     /* a faixa da rede empurra o topo 48 px para baixo */
+  .aba-botao { color: var(--nav-texto); }
+  .aba-botao:hover { background: var(--nav-sobre); }
+  .aba-botao.ativa { background: var(--nav-ativa); color: var(--marca); }
   .aba-botao.ativa::before { display: none; }
   .aba-botao .selo { position: static; margin-left: .4rem; }
   .cabecalho { padding-left: 1.25rem; padding-right: 1.25rem; }
@@ -942,7 +953,7 @@ body.valores-ocultos .grafico-svg { pointer-events: none; }
   padding: .6rem 1.1rem;
   border-radius: 10px;
   background: var(--verde);
-  color: #fff;
+  color: var(--sobre-verde);
   font-weight: 700;
   cursor: pointer;
   margin: .2rem 0 .6rem;
@@ -1055,7 +1066,7 @@ a.botao-arquivo { text-decoration: none; }
 }
 
 /* ---- Rede de lojas ---- */
-.faixa-rede { display: flex; align-items: center; gap: .6rem; padding: .35rem .75rem; background: #0b3b31;
+.faixa-rede { display: flex; align-items: center; gap: .6rem; padding: .35rem .75rem; background: var(--faixa);
   color: #fff; position: sticky; top: 0; z-index: 11; height: 48px; box-sizing: border-box; }
 /* Com a faixa da rede à vista, o cabeçalho da loja gruda logo abaixo dela. */
 .faixa-rede:not([hidden]) + .cabecalho { top: 48px; }
@@ -1104,7 +1115,7 @@ a.botao-arquivo { text-decoration: none; }
   font-weight: 600;
   cursor: pointer;
 }
-.botao-olho[aria-pressed="true"] { background: var(--verde-medio); color: #fff; border-color: var(--verde-medio); }
+.botao-olho[aria-pressed="true"] { background: var(--verde-medio); color: var(--sobre-verde); border-color: var(--verde-medio); }
 .botao-olho:focus-visible { outline: 2px solid var(--verde-medio); outline-offset: 1px; }
 
 /* Relatório diário por e-mail */
@@ -1268,3 +1279,26 @@ label.sep-linha input { width: 5.5rem; text-align: right; }
 .rede-dif { border-top: 1px solid var(--borda); padding: .5rem 0; }
 .rede-dif > summary { cursor: pointer; font-weight: 600; font-size: .92rem; }
 .lista-rede .rede-grupo { display: flex; justify-content: space-between; gap: .6rem; padding: .9rem .1rem .35rem; font-weight: 700; }
+
+/* ---------- Marca exclusiva do cliente (marca.js) ---------- */
+.com-marca .identidade-acesso { background: radial-gradient(circle at 50% 46%, rgba(255, 140, 20, .16), transparent 62%), var(--topo);
+  position: relative; }
+.com-marca .identidade-acesso::before { content: ""; position: absolute; inset: 4.2rem 1.6rem 5.4rem;
+  background: var(--capa-logo) center / contain no-repeat; }
+.com-marca .identidade-acesso h1 { position: relative; font-size: 1.5rem; letter-spacing: -.02em; }
+.com-marca .identidade-acesso h1 br { display: none; }
+.com-marca .identidade-acesso .assinatura { position: relative; }
+.com-marca .cabecalho { background: var(--topo); color: #fff; }
+@media (max-width: 650px) {
+  .com-marca .identidade-acesso { min-height: 17rem; }
+  .com-marca .identidade-acesso .assinatura { display: none; }
+  .com-marca .identidade-acesso::before { inset: 1rem 1.2rem 3.6rem; }
+  .com-marca .identidade-acesso h1 { margin-top: auto; text-align: center; }
+}
+
+/* ---------- Oferta do aplicativo Android ---------- */
+.oferta-app { display: grid; gap: .8rem; margin-top: 0; margin-bottom: .85rem; }
+.oferta-app h2 { margin-bottom: .2rem; }
+.oferta-app p { margin: 0; }
+.oferta-app-acoes { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1rem; }
+.oferta-app .botao-principal { margin: 0; padding: .65rem 1.1rem; text-decoration: none; }

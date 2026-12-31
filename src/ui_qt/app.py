@@ -18,7 +18,7 @@ from src.controllers.tutoriais import ROTEIROS, Tutoriais
 from src.controllers.config_controller import modulos_desligados
 from src.controllers.fila_impressao_controller import ServicoFilaImpressao
 from src.controllers.mesas_modelo import montar_tiles
-from src.core import edicao, formatacao as fmt, licenca, registro
+from src.core import edicao, formatacao as fmt, licenca, marca, registro
 from src.core.erros import ErroNegocio
 from src.database import rede
 from src.database.conexao import BancoDados, caminho_padrao
@@ -357,7 +357,9 @@ class JanelaPrincipal(QMainWindow):
             if not imagem.isNull():
                 self.logo_edicao.setPixmap(imagem.scaledToHeight(16, Qt.TransformationMode.SmoothTransformation))
                 credito.addWidget(self.logo_edicao)
-        self.lbl_credito = tema.texto(f"{self.edicao.nome} · WB Sistemas", "credito_marca", quebra=False)
+        self.lbl_credito = tema.texto(f"{marca.nome()} · WB Sistemas", "credito_marca", quebra=False)
+        if marca.atual() is not None:
+            self.logo_edicao.hide()
         credito.addWidget(self.lbl_credito)
         credito.addStretch(1)
         lateral.addLayout(credito)
@@ -524,7 +526,8 @@ class JanelaPrincipal(QMainWindow):
         caixa = f" • Caixa {self.ctx.banco.cfg_int('terminal', 1)}" if self.ctx.banco.remoto else ""
         loja = self.ctx.config.loja()
         nome = " ".join((loja.get("nome_fantasia") or loja.get("razao_social") or "").split())
-        inicio = f"{nome} • {self.edicao.nome}" if nome else self.edicao.nome       # a casa do cliente primeiro
+        programa = marca.nome()
+        inicio = f"{nome} • {programa}" if nome else programa       # a casa do cliente primeiro
         return f"{inicio}{caixa}{self.edicao.sufixo_titulo}"
 
     def atualizar_marca(self) -> None:
@@ -535,18 +538,27 @@ class JanelaPrincipal(QMainWindow):
             return
         nome = " ".join((loja.get("nome_fantasia") or loja.get("razao_social") or "").split())
         caminho = loja.get("logotipo") or ""
-        if (nome, caminho) == self._marca_mostrada:
+        propria = marca.atual()                                # marca exclusiva do cliente
+        cara = (nome, caminho, marca.assinatura())
+        if cara == self._marca_mostrada:
             return
-        self._marca_mostrada = (nome, caminho)
-        self.lbl_marca.setText(nome or self.edicao.marca)
+        self._marca_mostrada = cara
+        self.lbl_marca.setText(nome or (propria.nome if propria is not None else self.edicao.marca))
         self.lbl_marca.setObjectName("marca_loja" if nome else "marca")
-        self.lbl_marca.setToolTip(f"{nome} · {self.edicao.nome}" if nome else "")
+        self.lbl_marca.setToolTip(f"{nome} · {marca.nome()}" if nome else "")
         self.lbl_marca.style().unpolish(self.lbl_marca)
         self.lbl_marca.style().polish(self.lbl_marca)
         from src.core.identidade_visual import preview_logotipo
-        dados = preview_logotipo(caminho, (96, 40)) if caminho else None
+        dados = preview_logotipo(caminho, (96, 40)) if caminho and propria is None else None
         imagem = QPixmap()
-        if dados and imagem.loadFromData(dados, "PNG"):
+        self.logo_loja.setObjectName("logo_loja_menu" if propria is None else "logo_marca")
+        self.logo_loja.style().unpolish(self.logo_loja)
+        self.logo_loja.style().polish(self.logo_loja)
+        if propria is not None and imagem.load(propria.logo):
+            self.logo_loja.setPixmap(imagem.scaled(72, 60, Qt.AspectRatioMode.KeepAspectRatio,
+                                                   Qt.TransformationMode.SmoothTransformation))
+            self.logo_loja.setVisible(True)
+        elif dados and imagem.loadFromData(dados, "PNG"):
             self.logo_loja.setPixmap(imagem)
             self.logo_loja.setVisible(True)
         else:
@@ -570,6 +582,18 @@ class JanelaPrincipal(QMainWindow):
             self.mensagem.setText(str(erro))
             return
         tema.aplicar(QApplication.instance(), novo)
+        self._repintar_janelas()
+        self._rotular_tema()
+
+    def vestir(self) -> None:
+        """A marca exclusiva chegou, mudou ou saiu com o menu aberto (App.conferir_marca já trocou as cores)."""
+        self.lbl_credito.setText(f"{marca.nome()} · WB Sistemas")
+        self.logo_edicao.setVisible(bool(self.edicao.logotipo) and marca.atual() is None)
+        self.atualizar_marca()
+        self._repintar_janelas()
+        self._rotular_tema()
+
+    def _repintar_janelas(self) -> None:
         for janela in list(self.janelas.values()):          # telas já abertas refazem o visual na hora
             for nome in ("_aplicar_estilo", "_estilo_painel_cartoes", "recarregar"):
                 refazer = getattr(janela, nome, None)
@@ -578,7 +602,6 @@ class JanelaPrincipal(QMainWindow):
                         refazer()
                     except Exception:  # noqa: BLE001 - trocar a cor nunca pode derrubar uma tela aberta
                         logging.getLogger("pdv.qt").exception("Falha ao refazer o visual de %s.", nome)
-        self._rotular_tema()
 
     def _atualizar_noite(self) -> None:
         """Os números da noite no alto do menu: só para casas que usam mesas e comandas."""
@@ -782,6 +805,8 @@ class JanelaPrincipal(QMainWindow):
                 visivel = False
             if chave == "totem" and self.edicao.chave != "willrestaurante":
                 visivel = False
+            if chave == "caixas_loja" and not rede.em_uso(self.ctx.banco):
+                visivel = False                     # caixas separados, juntos no painel do dono: não se liga mais um no outro
             if self.edicao.menu_se_ligado.get(chave) in desligados:
                 visivel = False                     # nesta edição o botão só existe com o módulo ligado
             if chave.startswith("tutorial_") and ROTEIROS[chave[len("tutorial_"):]].modulo in desligados:
@@ -810,7 +835,8 @@ class JanelaPrincipal(QMainWindow):
             "WhatsApp do dono, alertas, retornáveis, promoções, cozinha/bar, utilitários, importação, ficha técnica, "
             "impressão, backup e restauração. Use a busca lateral para localizar os módulos. "
             "Valide em cópia dos dados. Serviços externos e periféricos indisponíveis não são simulados. "
-            "Não abra duas instâncias sobre o mesmo banco: para dois computadores vendendo, use Caixas da loja.")
+            "Não abra duas instâncias sobre o mesmo banco: cada computador vendendo é um caixa separado, e o painel do dono "
+            "junta as vendas e o estoque.")
 
     def _unica(self, chave, criar):
         janela = self.janelas.get(chave)
@@ -1381,6 +1407,8 @@ class App:
         self._servicos_habilitados = False
         self._gancho_anterior = None
         self._gancho = None
+        self._cara = ""                             # a marca exclusiva que está na tela (src/core/marca.py); vazio = padrão
+        self._timer_marca = None
         # A App não é QObject: sinal para método dela só por `ligar_metodo` (o porquê está em sinais.py).
         self._ao_sair = sinais.ligar_metodo(self.aplicacao.aboutToQuit, self, "finalizar")
 
@@ -1396,7 +1424,12 @@ class App:
         from src.core.erros_caixa import ligar as ligar_erros
         ligar_erros(self.banco)
         tema.aplicar(self.aplicacao, self.banco.cfg("tema_visual") or "escuro")
+        self.conferir_marca()
         if self._servicos_habilitados:
+            self._timer_marca = QTimer()
+            self._timer_marca.setInterval(20_000)            # só olha a data de um arquivo
+            sinais.ligar_metodo(self._timer_marca.timeout, self, "conferir_marca")
+            self._timer_marca.start()
             if self.banco.remoto:
                 # Caixa adicional: só a impressora é dele. Backup, nuvem, porteiro e licença rodam no caixa principal.
                 classes = ((ServicoFilaImpressao, "Impressão"),)
@@ -1517,6 +1550,34 @@ class App:
         finally:
             self._atualizando_adicional = False
 
+    def conferir_marca(self) -> bool:
+        """A marca exclusiva do cliente vem da nuvem e pode chegar com o programa aberto: nome, cores, logo e ícone trocam
+        na hora, sem fechar nada. Enfeite nunca derruba o caixa."""
+        try:
+            if marca.mudou():
+                marca.recarregar()
+            if marca.assinatura() == self._cara:
+                return False
+            nova = marca.atual()
+            if nova is not None and self.banco.cfg("marca_exclusiva") != nova.chave:
+                # A cara do cliente nasce no fundo dela; quem preferir o claro troca no menu e a escolha fica.
+                self.banco.cfg_set("marca_exclusiva", nova.chave)
+                self.banco.cfg_set("tema_visual", "escuro")
+            self._cara = marca.assinatura()
+            aplicar_icone(self.aplicacao)
+            tema.aplicar(self.aplicacao, self.banco.cfg("tema_visual") or "escuro")
+            if self.login is not None:
+                self.login.vestir()
+            if self.principal is not None:
+                self.principal.vestir()
+            if nova is not None:
+                from src.hardware import atalho_windows
+                atalho_windows.criar_em_segundo_plano(nova)
+            return True
+        except Exception:  # noqa: BLE001
+            logging.getLogger("pdv.qt").exception("A marca exclusiva não pôde ser aplicada.")
+            return False
+
     def entrar(self):
         if self._finalizada:
             return
@@ -1579,7 +1640,7 @@ class App:
         if self._finalizada:
             return True
         if confirmar and QMessageBox.question(
-                self.principal, f"Fechar {edicao.atual().nome}", "Fechar o programa? O turno aberto será preservado.",
+                self.principal, f"Fechar {marca.nome()}", "Fechar o programa? O turno aberto será preservado.",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
             return False
@@ -1596,6 +1657,8 @@ class App:
         vigia = getattr(self, "_vigia_principal", None)
         if vigia is not None:
             vigia.stop()
+        if self._timer_marca is not None:
+            self._timer_marca.stop()
         sonda = getattr(self, "_sonda_principal", None)
         if sonda is not None:
             sonda.parar()
@@ -1649,7 +1712,7 @@ def preparar_inicio(parent=None):
     # Caixa adicional: o banco está no caixa principal; aqui só existe o arquivo da ligação, e é ele que leva a trava.
     trava = InstanciaUnica(rede.arquivo_ligacao() if remoto else caminho)
     if not trava.adquirir():
-        nome = edicao.atual().nome
+        nome = marca.nome()
         QMessageBox.warning(parent, nome, f"O {nome} já está aberto neste computador. Use a janela existente.")
         return None
     if remoto:
@@ -1663,7 +1726,7 @@ def preparar_inicio(parent=None):
             trava.liberar()
             return None
         if resultado == "restaurado":
-            QMessageBox.information(parent, edicao.atual().nome, "Backup restaurado. O programa abrirá com os dados dele.")
+            QMessageBox.information(parent, marca.nome(), "Backup restaurado. O programa abrirá com os dados dele.")
         return trava
     except BaseException:
         trava.liberar()
@@ -1671,10 +1734,11 @@ def preparar_inicio(parent=None):
 
 
 def aplicar_icone(aplicacao) -> bool:
-    """Ícone da edição (WillPDV ou Will Adega) em todas as janelas (barra de título e de tarefas). Ícone é enfeite: nunca
-    impede o caixa de abrir."""
+    """Ícone da edição (WillPDV ou Will Adega), ou o da marca exclusiva do cliente, em todas as janelas (barra de título e
+    de tarefas). Ícone é enfeite: nunca impede o caixa de abrir."""
     try:
-        arquivo = edicao.pasta_recursos() / edicao.atual().icone
+        propria = marca.atual()
+        arquivo = Path(propria.icone) if propria is not None else edicao.pasta_recursos() / edicao.atual().icone
         if not arquivo.is_file():
             return False
         aplicacao.setWindowIcon(QIcon(str(arquivo)))
@@ -1733,7 +1797,7 @@ def main():
         return aplicacao.exec()
     except Exception:
         registro.registrar_excecao(*sys.exc_info(), "início Qt")
-        nome = edicao.atual().nome
+        nome = marca.nome()
         QMessageBox.critical(None, f"{nome} • Falha no início",
                              f"Não foi possível iniciar o {nome}. Consulte o log e reinicie o programa.")
         return 1

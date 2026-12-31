@@ -1,0 +1,52 @@
+// Três aplicativos do mesmo código: cada um abre uma página da nuvem numa janela própria (Trusted Web Activity do Google),
+// sem barra de endereço e com o aviso saindo no nome do aplicativo. Nada de regra aqui: o que muda na nuvem muda no aplicativo.
+plugins { id "com.android.application" }
+
+def versao = System.getenv("APP_VERSAO") ?: "1.0.0"
+def partes = versao.tokenize(".").collect { it as int }
+def chave = System.getenv("ANDROID_CHAVE")              // .p12 montado na hora por tools/chave_android.py
+
+android {
+    namespace "br.com.willpdv.app"
+    compileSdk 36
+
+    defaultConfig {
+        minSdk 24
+        targetSdk 36
+        versionCode partes[0] * 10000 + partes[1] * 100 + partes[2]
+        versionName versao
+        resourceConfigurations += ["pt-rBR"]
+    }
+    signingConfigs {
+        loja {
+            if (chave) {
+                storeFile file(chave)
+                storeType "PKCS12"
+                storePassword System.getenv("ANDROID_CHAVE_SENHA")
+                keyAlias "willpdv"
+                keyPassword System.getenv("ANDROID_CHAVE_SENHA")
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt")
+            signingConfig chave ? signingConfigs.loja : signingConfigs.debug
+        }
+    }
+    flavorDimensions = ["programa"]
+    productFlavors {
+        painel { dimension "programa"; applicationId "br.com.willpdv.painel"; manifestPlaceholders = [caminho: "/painel"] }
+        central { dimension "programa"; applicationId "br.com.willpdv.central"; manifestPlaceholders = [caminho: "/central"] }
+        ea { dimension "programa"; applicationId "br.com.willpdv.ea"; manifestPlaceholders = [caminho: "/painel"] }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    lint { abortOnError true; checkReleaseBuilds false }
+}
+
+dependencies { implementation "com.google.androidbrowserhelper:androidbrowserhelper:2.8.0" }

@@ -113,6 +113,7 @@ SPECS = {
     "mov_estoque": Spec("Movimento de estoque", "rel_estoque", "movimento_estoque", PERIODO + ("tipo_estoque", "fornecedor_id"), "mes", tipo="tipo_estoque"),
     "posicao_estoque": Spec("Posição do estoque por período", "rel_estoque", "posicao_estoque_periodo", PERIODO, "mes"),
     "custo_medio": Spec("Preço médio de compra", "rel_informativos", "custo_medio", PERIODO + ("fornecedor_id",), "mes"),
+    "separacao_dinheiro": Spec("Separação do dinheiro: mercadoria e lucro", "rel_custo", "separacao_dinheiro", PERIODO, "mes"),
     "lucro_periodo": Spec("Lucro do período", "rel_custo", "lucro_periodo", PERIODO + ("grupo_id", "produto_id", "fornecedor_id"), "mes"),
     "ranking_lucro": Spec("Produtos mais e menos lucrativos", "rel_custo", "ranking_lucro", PERIODO + ("grupo_id", "produto_id"), "mes"),
     "alerta_custo": Spec("Vendido abaixo do custo ou sem custo", "rel_custo", "alerta_custo", PERIODO + ("grupo_id", "produto_id"), "mes"),

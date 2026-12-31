@@ -370,6 +370,12 @@ def eh_remoto(caminho) -> bool:
     return str(caminho or "").startswith(PREFIXO)
 
 
+def em_uso(banco) -> bool:
+    """Esta loja liga um caixa ao outro? O dono desistiu de oferecer isso em 31/12/2026: cada caixa novo é separado e o
+    painel junta. Quem já usa continua vendo a tela e o botão de desligar; quem não usa não encontra mais a opção."""
+    return bool(getattr(banco, "remoto", False)) or banco.cfg_bool("rede_caixas", False)
+
+
 def arquivo_ligacao() -> Path:
     return Path(RAIZ) / ARQUIVO_LIGACAO
 

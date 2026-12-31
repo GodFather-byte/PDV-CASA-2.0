@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from backend.database import Base, get_db
 from backend import painel
+from backend.marcas import loja_publica
 
 EMAIL_RE = re.compile(r"^[^@\s,;<>]{1,64}@[^@\s,;<>]{1,190}\.[A-Za-z]{2,24}$")
 COOKIE_APARELHO = "willpdv_aparelho"
@@ -320,7 +321,7 @@ def instalar(app: FastAPI, Loja) -> APIRouter:
         token, expira = painel.abrir_sessao(db, loja.chave_loja)
         memoria.lembrar_sessao(token, loja.chave_loja)
         return painel.entregar_sessao(response, request,
-                                      {"loja": {"chave": loja.chave_loja, "nome": loja.nome}, "expira_em": expira}, token)
+                                      {"loja": loja_publica(loja), "expira_em": expira}, token)
 
     def _cookie_aparelho(request: Request, response: Response, token: str) -> None:
         response.set_cookie(COOKIE_APARELHO, token, httponly=True, secure=painel._https(request), samesite="strict",

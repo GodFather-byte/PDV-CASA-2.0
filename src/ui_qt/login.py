@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout, QInputDialog, QLabel, QLineEdit, QPushButton, QVBoxLayout,
 )
 
-from src.core import edicao, licenca
+from src.core import edicao, licenca, marca as marca_exclusiva
 from src.core.erros import ErroNegocio
 from src.sync import licenca_nuvem
 from src.ui_qt.tema import CapaBalcao, texto
@@ -69,13 +69,13 @@ class JanelaLogin(QDialog):
         self._cancelamento = Event()
         self._thread = None
         ed = edicao.atual()
-        self.setWindowTitle(f"{ed.nome} • {ed.titulo_entrada}")
+        self.setWindowTitle(f"{marca_exclusiva.nome()} • {ed.titulo_entrada}")
         self.setMinimumSize(680, 440)
         self.resize(820, 490)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(12, 12, 12, 12)
         layout.setSpacing(12)
-        capa = CapaBalcao(vertical=True)
+        capa = self.capa = CapaBalcao(vertical=True)
         marca = QVBoxLayout(capa)
         marca.setContentsMargins(24, 24, 24, 24)
         # A casa do cliente em destaque (logotipo e nome de Dados da Loja); a marca do programa fica pequena embaixo.
@@ -91,16 +91,17 @@ class JanelaLogin(QDialog):
         if dados_logo and imagem.loadFromData(dados_logo, "PNG"):
             self.logo_loja.setPixmap(imagem)
             marca.addWidget(self.logo_loja, 0, Qt.AlignmentFlag.AlignLeft)
+            self.logo_loja.setVisible(not capa.tem_logo())            # a marca exclusiva já ocupa a capa com a logo dela
         else:
             self.logo_loja.setVisible(False)
         marca.addStretch()
         marca.addWidget(texto(f"Terminal  {ctx.banco.cfg_int('terminal', 1):02d}", "foto_detalhe"))
         dados_loja = ctx.config.loja()
         nome = " ".join((dados_loja.get("nome_fantasia") or dados_loja.get("razao_social") or "").split())
-        loja = texto(nome or ed.marca, "foto_titulo")
+        loja = texto(nome or (ed.marca if marca_exclusiva.atual() is None else marca_exclusiva.nome()), "foto_titulo")
         loja.setTextFormat(Qt.TextFormat.PlainText)
         marca.addWidget(loja)
-        self.credito = texto(f"{ed.nome} · WB Sistemas", "foto_detalhe")
+        self.credito = texto(f"{marca_exclusiva.nome()} · WB Sistemas", "foto_detalhe")
         marca.addWidget(self.credito)
         if ed.aviso_entrada:
             marca.addWidget(texto(ed.aviso_entrada, "foto_aviso"))
@@ -155,7 +156,7 @@ class JanelaLogin(QDialog):
             else "Ligar a outro caixa da loja")
         self.btn_rede.setToolTip("Dois ou mais computadores vendendo no mesmo estoque (código em Caixas da loja)")
         self.btn_rede.clicked.connect(self.ligar_a_outro_caixa)
-        self.btn_rede.setVisible(ctx.banco.caminho != ":memory:")
+        self.btn_rede.setVisible(ctx.banco.remoto)       # só para desligar: cada caixa novo é separado (rede.em_uso)
         formulario.addWidget(self.btn_rede)
         formulario.addStretch()
         layout.addWidget(painel, 1)
@@ -166,6 +167,14 @@ class JanelaLogin(QDialog):
         self._timer = QTimer(self)
         self._timer.setInterval(80)
         self._timer.timeout.connect(self._receber_licenca)
+
+    def vestir(self) -> None:
+        """A marca exclusiva do cliente chegou (ou mudou) com esta tela aberta."""
+        self.setWindowTitle(f"{marca_exclusiva.nome()} • {edicao.atual().titulo_entrada}")
+        self.credito.setText(f"{marca_exclusiva.nome()} · WB Sistemas")
+        self.capa.recarregar()
+        if self.capa.tem_logo():
+            self.logo_loja.setVisible(False)
 
     def _ocupar(self, valor):
         self._ocupada = valor

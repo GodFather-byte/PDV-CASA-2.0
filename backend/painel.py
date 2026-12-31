@@ -45,6 +45,7 @@ from sqlalchemy.dialects.sqlite import insert as inserir_sqlite
 
 from backend.database import Base, SessionLocal, engine, get_db
 from backend import leitura_economica as leitura
+from backend.marcas import loja_publica
 from backend import painel_devolucoes as devolucoes
 
 log = logging.getLogger("pdv.nuvem.painel")
@@ -1394,6 +1395,8 @@ def instalar(app: FastAPI, Loja, autenticar) -> APIRouter:
         resposta.update(bandeira2.para_resposta(db, acesso.loja, dados))   # o dono mexeu na bandeira 2 pelo painel
         from backend import recados
         resposta.update(recados.para_resposta(db, dados, acesso.loja))   # recado do fornecedor
+        from backend import marcas
+        resposta.update(marcas.para_resposta(db, dados, acesso.loja))    # a cara do sistema, quando mudou
         return resposta
 
     # ---- senha do painel (administrador ou o próprio PDV da loja)
@@ -1441,7 +1444,7 @@ def instalar(app: FastAPI, Loja, autenticar) -> APIRouter:
             from backend.memoria_nuvem import memoria
             memoria.lembrar_sessao(token, chave)
             return entregar_sessao(response, request,
-                                   {"loja": {"chave": loja.chave_loja, "nome": loja.nome}, "expira_em": expira}, token)
+                                   {"loja": loja_publica(loja), "expira_em": expira}, token)
         from backend.grupos import por_identificador
         grupo = por_identificador(db, chave)
         if grupo is None or not conferir_senha(senha, grupo.senha_hash):
@@ -1476,9 +1479,11 @@ def instalar(app: FastAPI, Loja, autenticar) -> APIRouter:
     def _grupo_no_painel(db: Session, grupo) -> dict:
         """A rede como o painel único usa: nome e as lojas para o seletor do topo (sem plano nem licença)."""
         from backend.grupos import lojas as lojas_do_grupo
-        return {"id": grupo.id, "chave": grupo.chave, "nome": grupo.nome,
+        from backend import marcas
+        das_lojas = lojas_do_grupo(db, grupo.id)
+        return {"id": grupo.id, "chave": grupo.chave, "nome": grupo.nome, "marca": marcas.da_rede(l.marca for l in das_lojas),
                 "lojas": [{"chave": l.chave_loja, "nome": l.nome or l.chave_loja, "ativa": bool(l.ativa)}
-                          for l in lojas_do_grupo(db, grupo.id)]}
+                          for l in das_lojas]}
 
     # ---- relatório diário por e-mail
     @router.get("/v1/painel/relatorio-diario")
@@ -1634,7 +1639,8 @@ def instalar(app: FastAPI, Loja, autenticar) -> APIRouter:
                 corpo["tem_rede"] = True
         else:
             loja = db.query(Loja).filter(Loja.chave_loja == sessao.chave_loja).first()
-            corpo["loja"] = {"chave": sessao.chave_loja, "nome": loja.nome if loja is not None else sessao.chave_loja}
+            corpo["loja"] = loja_publica(loja) if loja is not None else {"chave": sessao.chave_loja,
+                                                                         "nome": sessao.chave_loja}
             rede = request.cookies.get(COOKIE_REDE, "")
             if rede:
                 linha = db.query(PainelSessao).filter_by(token_hash=_hash(rede)).first()
@@ -1698,7 +1704,7 @@ def instalar(app: FastAPI, Loja, autenticar) -> APIRouter:
         from backend.memoria_nuvem import memoria
         memoria.lembrar_sessao(token, loja.chave_loja)
         return entregar_sessao(response, request,
-                               {"loja": {"chave": loja.chave_loja, "nome": loja.nome}, "expira_em": expira}, token)
+                               {"loja": loja_publica(loja), "expira_em": expira}, token)
 
     @router.post("/v1/painel/grupo/voltar")
     def voltar_rede(request: Request, response: Response, sessao: PainelSessao = Depends(sessao_ativa),
@@ -1773,7 +1779,7 @@ def instalar(app: FastAPI, Loja, autenticar) -> APIRouter:
         r["perdas"] = retrato.get("perdas") or []
         r["conferencias"] = retrato.get("fechamentos") or []
         r.update({
-            "loja": {"chave": loja.chave_loja, "nome": retrato.get("loja_nome") or loja.nome},
+            "loja": loja_publica(loja, retrato.get("loja_nome")),
             "dia": dia, "dia_operacional": dia_op.isoformat(),
             "atualizado_em": momento, "atraso_min": _atraso_min(momento, recebido_em),
             "atualizacao_seg": 60,
@@ -1974,7 +1980,9 @@ def instalar(app: FastAPI, Loja, autenticar) -> APIRouter:
             achado = _grupos.por_identificador(db, grupo[:64]) if grupo else None
             if achado is None:
                 return FileResponse(PASTA_WEB / "manifest.webmanifest", media_type="application/manifest+json")
-            return JSONResponse(_grupos.manifesto(achado), media_type="application/manifest+json",
+            from backend import marcas
+            da_rede = marcas.da_rede(loja.marca for loja in _grupos.lojas(db, achado.id))
+            return JSONResponse(_grupos.manifesto(achado, da_rede), media_type="application/manifest+json",
                                 headers={"Cache-Control": "no-cache"})
 
         app.mount("/painel", StaticFiles(directory=str(PASTA_WEB)), name="painel")

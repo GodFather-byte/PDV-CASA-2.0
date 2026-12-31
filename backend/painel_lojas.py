@@ -16,6 +16,7 @@ from sqlalchemy import Column, Integer, String
 from sqlalchemy.orm import Session
 
 from backend.database import Base, engine, get_db
+from backend.marcas import loja_publica
 
 MAXIMO_LOJAS = 20
 
@@ -152,7 +153,7 @@ def instalar(app: FastAPI, Loja) -> APIRouter:
         from backend.memoria_nuvem import memoria
         memoria.lembrar_sessao(token, loja.chave_loja)
         return painel.entregar_sessao(response, request,
-                                      {"loja": {"chave": loja.chave_loja, "nome": loja.nome}, "expira_em": expira},
+                                      {"loja": loja_publica(loja), "expira_em": expira},
                                       token)
 
     @router.delete("/v1/painel/lojas/{chave}")

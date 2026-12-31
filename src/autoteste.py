@@ -66,11 +66,11 @@ MODULOS = [
     "src.core.custo_lucro", "src.core.ed25519", "src.core.erros", "src.core.formatacao", "src.core.instancia", "src.core.licenca",
     "src.core.suporte_remoto", "src.core.setor_venda",
     "src.core.posicao", "src.core.registro", "src.core.relatorio", "src.core.seguranca", "src.core.backup_seguro",
-    "src.core.identidade_visual",
+    "src.core.identidade_visual", "src.core.marca",
     "src.database.conexao", "src.database.esquema", "src.database.protecao", "src.database.sementes",
     "src.database.rede", "src.ui_qt.rede_caixas",
     "src.hardware.campainha", "src.hardware.dispositivos", "src.hardware.imagem_escpos", "src.hardware.impressora_termica",
-    "src.hardware.impressoras_so", "src.hardware.perfis_impressora", "src.hardware.hotspot_windows",
+    "src.hardware.impressoras_so", "src.hardware.perfis_impressora", "src.hardware.hotspot_windows", "src.hardware.atalho_windows",
     "src.sync.atualizacoes", "src.sync.licenca_nuvem", "src.sync.painel_envio", "src.sync.sincronizador",
     "src.sync.ponte",
     "src.controllers.integracoes_controller",
@@ -125,7 +125,8 @@ def _edicao() -> list[str]:
     from src.core import edicao
     ed = edicao.atual()
     pasta = edicao.pasta_recursos()
-    faltando = [nome for nome in (ed.icone, ed.logotipo) if nome and not (pasta / nome).is_file()]
+    faltando = [nome for nome in (ed.icone, ed.logotipo, "balcao-pdv.jpg", "marcado-claro.png", "marcado-escuro.png")
+                if nome and not (pasta / nome).is_file()]
     if faltando:
         raise RuntimeError(f"{ed.nome}: faltam no pacote: {', '.join(faltando)}")
     return [f"{ed.nome} (dados em {ed.pasta_dados}): ícone{' e logotipo' if ed.logotipo else ''} no pacote"]

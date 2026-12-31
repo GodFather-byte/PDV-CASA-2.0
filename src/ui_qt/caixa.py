@@ -44,7 +44,7 @@ from src.controllers.caixa_controller import LIMITE_PARTES_DIVISAO
 from src.core.valor_pagamento import LIMITE_TROCO_CENT, ler_valor_pagamento
 from src.ui_qt import comissao
 from src.ui_qt.foto_produto import QuadroFoto
-from src.ui_qt.painel_mesas import CORES as CORES_MESAS, PainelMesas
+from src.ui_qt.painel_mesas import PainelMesas, cores as cores_do_caixa
 from src.ui_qt.relogio import RelogioCaixa
 from src.ui_qt.grade import Grade
 
@@ -65,6 +65,7 @@ QFrame#cabecalho_caixa { background: $quadro; border: 1px solid $quadro_borda; b
 QLabel#nome_caixa { color: $texto; font-size: 21px; font-weight: 700; }
 QLabel#turno_caixa { color: $suave; font-size: 12px; }
 QLabel#logo_loja { background: #ffffff; border-radius: 7px; padding: 2px 6px; }
+QLabel#logo_marca { background: transparent; }
 QLabel#bandeira2 { color: $ambar; border: 2px solid $ambar; border-radius: 6px; padding: 2px 8px; font-size: 11pt;
                    font-weight: 800; }
 QLabel#aviso_fechamento { color: $ambar; border: 2px solid $ambar; border-radius: 6px; padding: 2px 8px; font-size: 11pt;
@@ -72,7 +73,7 @@ QLabel#aviso_fechamento { color: $ambar; border: 2px solid $ambar; border-radius
 QLabel#aviso_fechamento[sinal="vermelho"] { color: $vermelho; border-color: $vermelho; }
 QFrame#relogio { background: transparent; border: none; }
 QLabel#relogio_hora { font-size: 18pt; font-weight: 700; }
-QLabel#relogio_seg { font-size: 10pt; font-weight: 600; color: $verde; padding-bottom: 4px; }
+QLabel#relogio_seg { font-size: 10pt; font-weight: 600; color: $detalhe; padding-bottom: 4px; }
 QLabel#relogio_data { font-size: 8pt; color: $suave; }
 QLabel#titulo { color: $texto; font-size: 13pt; font-weight: 700; }
 QLabel#mudo, QLabel#dica { color: $suave; }
@@ -82,11 +83,11 @@ QLabel#status[sinal="vermelho"] { color: $vermelho; }
 QPushButton { background: $cartao; color: $texto; border: 1px solid $borda; border-radius: 6px;
               font-size: 10pt; padding: 3px 7px; min-height: 18px; }
 QPushButton:hover { background: $cartao2; }
-QPushButton#primario { background: $verde; color: $sobre_marca; border-color: $verde; font-weight: 700; padding: 4px 8px; }
+QPushButton#primario { background: $acao; color: $sobre_marca; border-color: $acao; font-weight: 700; padding: 4px 8px; }
 QPushButton#primario:hover { background: $sobre_botao; border-color: $sobre_botao; }
 QPushButton#cancelar, QPushButton#perigo { color: $vermelho; }
 QPushButton#rosa { color: $rosa; }
-QPushButton:focus, QLineEdit:focus, QComboBox:focus, QSpinBox:focus { border: 2px solid $verde; }
+QPushButton:focus, QLineEdit:focus, QComboBox:focus, QSpinBox:focus { border: 2px solid $foco; }
 QPushButton#primario:focus { border: 2px solid $sobre_marca; }
 QPushButton:disabled, QPushButton#primario:disabled, QPushButton#cancelar:disabled,
 QPushButton#rosa:disabled, QPushButton#perigo:disabled { background: $cartao; color: $mudo; border-color: $quadro_borda; }
@@ -96,10 +97,10 @@ QLineEdit#codigo, QLineEdit#quantidade { font-size: 12pt; min-height: 24px; padd
 QLineEdit#quantidade { font-weight: 600; }
 QPushButton#passo { min-width: 32px; max-width: 32px; min-height: 24px; padding: 0; font-size: 14pt; }
 QLabel#achado { background: $selecao; border-radius: 6px; padding: 5px 8px; color: $texto; }
-QFrame#resumo_venda { background: #163c33; border: 1px solid #356352; border-radius: 8px; }
-QFrame#resumo_venda QLabel { color: #c5e2d1; }
-QFrame#resumo_venda QLabel#total { color: #f4fff7; font-size: 24pt; font-weight: 700; }
-QFrame#resumo_venda QLabel#troco { color: #85ebbb; font-size: 18pt; font-weight: 700; }
+QFrame#resumo_venda { background: $resumo; border: 1px solid $resumo_borda; border-radius: 8px; }
+QFrame#resumo_venda QLabel { color: $resumo_texto; }
+QFrame#resumo_venda QLabel#total { color: $resumo_total; font-size: 24pt; font-weight: 700; }
+QFrame#resumo_venda QLabel#troco { color: $resumo_troco; font-size: 18pt; font-weight: 700; }
 QComboBox#forma { font-size: 11pt; font-weight: 600; min-height: 22px; }
 QLineEdit#valor { font-size: 13pt; font-weight: 600; min-height: 24px; padding: 3px; }
 QLabel#tecla { background: $cartao; color: $texto; border: 1px solid $borda; border-bottom-width: 2px;
@@ -409,8 +410,8 @@ class JanelaCaixa(QMainWindow):
         try:
             return self.ctx.config.nome_loja()
         except Exception:  # noqa: BLE001 - o título não pode impedir o caixa de abrir
-            from src.core import edicao
-            return edicao.atual().nome
+            from src.core import marca
+            return marca.nome()
 
     # ================================================================ layout
     def _montar(self) -> None:
@@ -425,12 +426,20 @@ class JanelaCaixa(QMainWindow):
         cabecalho.setContentsMargins(12, 3, 8, 3)
         self.logo_loja = QLabel()
         self.logo_loja.setObjectName("logo_loja")       # selo branco de cantos arredondados: o logotipo não fica solto
+        from src.core import marca
+        propria = marca.atual()
         caminho_logo = self.ctx.config.loja().get("logotipo")
         dados_logo = preview_logotipo(caminho_logo, (176, 52))
         if dados_logo:
             imagem = QPixmap()
             imagem.loadFromData(dados_logo, "PNG")
             self.logo_loja.setPixmap(imagem)
+            cabecalho.addWidget(self.logo_loja)
+            cabecalho.addSpacing(6)
+        elif propria is not None:                       # sem logotipo próprio nos dados da loja: a logo da marca exclusiva
+            self.logo_loja.setObjectName("logo_marca")
+            self.logo_loja.setPixmap(QPixmap(propria.logo).scaled(
+                176, 52, Qt.KeepAspectRatio, Qt.SmoothTransformation))
             cabecalho.addWidget(self.logo_loja)
             cabecalho.addSpacing(6)
         identificacao = QVBoxLayout()
@@ -1404,26 +1413,30 @@ class JanelaCaixa(QMainWindow):
             self.marca_dagua = None
         if not self.ctx.banco.cfg_bool("caixa_papel_de_parede", True):
             return
+        from src.core import marca
         from src.ui_qt import marca_dagua
-        self.marca_dagua = marca_dagua.aplicar(self.centralWidget(), self.ctx.config.loja().get("logotipo"),
-                                               self._modo_visual() == "claro")
+        propria = marca.atual()
+        desenho = self.ctx.config.loja().get("logotipo") or (propria.logo if propria is not None else None)
+        self.marca_dagua = marca_dagua.aplicar(self.centralWidget(), desenho, self._modo_visual() == "claro")
         if self.marca_dagua is not None:
             self.marca_dagua.acompanhar()
             self.marca_dagua.show()
 
     def _aplicar_estilo(self) -> None:
         """Atualiza os controles quando o operador alterna entre claro e escuro."""
+        from src.core import marca
         modo = self._modo_visual()
-        if modo != getattr(self, "_estilo_modo", None):
-            self._estilo_modo = modo
+        cara = (modo, marca.assinatura())                # a marca exclusiva pode chegar com o caixa aberto
+        if cara != getattr(self, "_estilo_cara", None):
+            self._estilo_cara = cara
             if getattr(self, "marca_dagua", None) is not None:
                 self._atualizar_marca_dagua()
-            self.setStyleSheet(ESTILO_CAIXA.substitute(CORES_MESAS[modo]))
+            self.setStyleSheet(ESTILO_CAIXA.substitute(cores_do_caixa(modo)))
 
     def _estilo_painel_cartoes(self) -> None:
         """O painel dos cartões é escuro (o visual da boate) no modo escuro e claro no modo claro, dentro do caixa claro."""
         modo = self._modo_visual()
-        c = CORES_MESAS[modo]
+        c = cores_do_caixa(modo)
         self.cartoes.definir_modo(modo)
         if hasattr(self, "painel_quartos"):
             self.painel_quartos.definir_modo(modo)
@@ -1437,7 +1450,7 @@ class JanelaCaixa(QMainWindow):
             f"QFrame#painel_cartoes QPushButton {{ background: {c['cartao']}; color: {c['texto']}; border: 1px solid "
             f"{c['borda']}; border-radius: 6px; padding: 6px 12px; }}"
             f"QFrame#painel_cartoes QPushButton:hover {{ background: {c['cartao2']}; }}"
-            f"QFrame#painel_cartoes QLineEdit:focus, QFrame#painel_cartoes QPushButton:focus {{ border: 2px solid {c['verde']}; }}"
+            f"QFrame#painel_cartoes QLineEdit:focus, QFrame#painel_cartoes QPushButton:focus {{ border: 2px solid {c['foco']}; }}"
             f"QFrame#painel_cartoes QWidget#area_mesas, QFrame#painel_cartoes QScrollArea, "
             f"QFrame#painel_cartoes QScrollArea > QWidget > QWidget "
             f"{{ background: transparent; }}")

@@ -2,12 +2,14 @@
  * Guarda só o "app shell" (arquivos estáticos) com cache-first e atualização em segundo plano.
  * Chamadas à API (/v1/) vão sempre à rede e NUNCA são guardadas: contêm dados sensíveis e o token. */
 
-const VERSAO = "painel-v37";
+const VERSAO = "painel-v38";
 const ARQUIVOS_SHELL = [
   "./",
   "./index.html",
   "./app.js",
   "./avisos.js",
+  "./marca.js",
+  "./aplicativo.js",
   "./separacao.js",
   "./rede.js",
   "./pdf.js",
@@ -99,12 +101,17 @@ async function cacheFirstComAtualizacao(evento, chaveCache, requisicaoRede) {
   });
 }
 
+/** O ícone da marca exclusiva do cliente, quando a loja tem uma; só endereço daqui. */
+function iconeDoAviso(caminho) {
+  return /^\/v1\/marca\/[a-z0-9-]+\/icone-192\.png(\?d=[0-9a-f]+)?$/.test(caminho || "") ? caminho : "/painel/icones/icone-192.png";
+}
+
 // Notificação do servidor (backend/avisos_celular.py). O navegador exige mostrar alguma coisa a cada aviso que chega.
 self.addEventListener("push", (evento) => {
   let dados = {};
   try { dados = evento.data ? evento.data.json() : {}; } catch (_) { /* aviso sem texto legível: mostra o padrão */ }
   evento.waitUntil(self.registration.showNotification(dados.titulo || "WillPDV", {
-    body: dados.texto || "Abra o painel para ver.", icon: "/painel/icones/icone-192.png", badge: "/painel/icones/icone-192.png",
+    body: dados.texto || "Abra o painel para ver.", icon: iconeDoAviso(dados.icone), badge: "/painel/icones/aviso.png",
     tag: dados.marca || undefined, data: { url: dados.url } }));
 });
 

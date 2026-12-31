@@ -197,9 +197,13 @@ def mandar(db: Session, destinos: list[str], titulo: str, texto: str, url: str, 
         except IntegrityError:
             db.rollback()
             return 0
+    from backend import marcas
+    corpo = {"titulo": titulo[:80], "texto": texto[:240], "url": url, "marca": (chave or "teste")[:200]}
+    icone = marcas.icone_dos_destinos(db, destinos)
+    if icone:
+        corpo["icone"] = icone                          # cliente com marca exclusiva: o aviso sai com a logo dele
     db.commit()           # devolve a conexão: são poucas para a nuvem inteira, e a entrega pode levar 10 s por aparelho
-    mensagem = json.dumps({"titulo": titulo[:80], "texto": texto[:240], "url": url, "marca": (chave or "teste")[:200]},
-                          ensure_ascii=False)
+    mensagem = json.dumps(corpo, ensure_ascii=False)
     codigos = {endereco: _entregar(aparelho, mensagem) for endereco, aparelho in aparelhos.items()}
     sairam = [endereco for endereco, codigo in codigos.items() if codigo in (404, 410)]
     if sairam:                                          # desinstalou ou bloqueou: não insiste
