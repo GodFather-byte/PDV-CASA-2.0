@@ -2469,7 +2469,7 @@ class JanelaCaixa(QMainWindow):
 
     def consultar_preco(self) -> None:
         """F1: quanto custa, sem lançar. O que estiver digitado no campo do código já entra na consulta."""
-        if self.ctx.operador is None or self._ocupado or self._fechando_venda:
+        if not self._pode_operar():
             return
         from src.ui_qt.consulta_preco import JanelaConsultaPreco
         digitado = "" if self._achado is not None else self.ent_codigo.text().strip()
