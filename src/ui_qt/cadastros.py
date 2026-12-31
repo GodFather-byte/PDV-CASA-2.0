@@ -155,7 +155,8 @@ class FormularioCadastro(QDialog):
         layout.addWidget(abas)
         if chave == "produtos":
             self.btn_buscar_produto = QPushButton("Buscar nome e foto pelo código de barras")
-            self.btn_buscar_produto.setToolTip("Base pública Open Food Facts: confira se é o produto certo antes de salvar")
+            self.btn_buscar_produto.setToolTip("Procura no que as lojas já cadastraram e na base pública Open Food Facts. "
+                                               "Confira se é o produto certo antes de salvar")
             self.btn_buscar_produto.clicked.connect(lambda: self.preencher_pela_internet())
             layout.addWidget(self.btn_buscar_produto)
         self.mensagem = texto("", "aviso")
@@ -176,16 +177,22 @@ class FormularioCadastro(QDialog):
         self.layout().insertWidget(0, self.estoque_tutorial)
 
     def preencher_pela_internet(self, http=None) -> bool:
-        """Produto novo: o nome (se ainda vazio) e a foto pelo código de barras. Nada é gravado até Salvar."""
-        from src.controllers import foto_produto_controller as fotos
+        """Produto novo: nome, grupo, NCM (os que ainda estão vazios) e foto pelo código de barras: primeiro o que as lojas
+        já cadastraram, depois a base pública. Nada é gravado até Salvar."""
+        import re
+        from src.controllers import ficha_barras
+        codigo = re.sub(r"\D", "", self.campos["cbarra"].text())
+        if not 8 <= len(codigo) <= 14:
+            self.mensagem.setText("Use um código de barras de 8 a 14 números para buscar o produto.")
+            return False
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
-            codigo = self.campos["cbarra"].text()
+            base = ficha_barras.base_da_nuvem(self.ctx.banco)
             if http is None:
                 from src.ui_qt.trabalho import esperar
-                achado = esperar(lambda: fotos.buscar_produto(codigo))
+                achado = esperar(lambda: ficha_barras.buscar(base, codigo), 16)
             else:
-                achado = fotos.buscar_produto(codigo, http)
+                achado = ficha_barras.buscar(base, codigo, http)
         except ErroNegocio as erro:
             self.mensagem.setText(str(erro))
             return False
@@ -194,13 +201,24 @@ class FormularioCadastro(QDialog):
             return False
         finally:
             QApplication.restoreOverrideCursor()
+        if not achado["nome"] and achado["foto"] is None:
+            self.mensagem.setText("Não achamos este código agora. Cadastre digitando o nome.")
+            return False
         if achado["nome"] and not self.campos["nome"].text().strip():
             self.campos["nome"].setText(achado["nome"])
+        if achado["ncm"] and not self.campos["ncm"].text().strip():
+            from src.fiscal import ncm
+            self.campos["ncm"].setText(ncm.formatar(achado["ncm"]))
+        if self.id_ is None and achado["categoria"]:
+            from src.controllers.cadastro_agil import CadastroAgil
+            grupo = CadastroAgil(self.ctx.banco, self.ctx.operador_id).subgrupo_pelo_nome(achado["categoria"])
+            if grupo is not None and self.campos["subgrupo_id"].findData(grupo) >= 0:
+                self.campos["subgrupo_id"].setCurrentIndex(self.campos["subgrupo_id"].findData(grupo))
         if achado["foto"] is not None and self.editor_foto is not None:
             self.editor_foto._mostrar(achado["foto"], "Foto encontrada na internet (Open Food Facts). Confira.")
         partes = [p for p, ok in (("o nome", bool(achado["nome"])), ("a foto", achado["foto"] is not None)) if ok]
-        self.mensagem.setText("Achamos " + " e ".join(partes) + " na internet. Confira, ponha o preço, o grupo e "
-                              "salve.")
+        onde = "no cadastro das lojas" if achado["fonte"] == "nuvem" else "na internet"
+        self.mensagem.setText(f"Achamos {' e '.join(partes)} {onde}. Confira, ponha o preço, o grupo e salve.")
         return True
 
     def valores(self):
@@ -544,6 +562,15 @@ class JanelaCadastro(QDialog):
         layout.addLayout(barra)
         extras = LinhaFluida(preencher=False)
         if chave == "produtos":
+            for rotulo, dica, acao in (
+                    ("Cadastrar pelo leitor", "Passa o leitor, confere o nome, põe custo e preço, passa o próximo",
+                     self.cadastrar_pelo_leitor),
+                    ("Completar o cadastro", "O que está sem preço, sem custo, sem código de barras ou sem NCM, numa lista "
+                     "que se edita direto", self.completar)):
+                botao = QPushButton(rotulo)
+                botao.setToolTip(dica)
+                botao.clicked.connect(lambda _=False, a=acao: a())
+                extras.addWidget(botao)
             botao = QPushButton("Criar fardo")
             botao.clicked.connect(self.criar_embalagem)
             extras.addWidget(botao)
@@ -845,6 +872,29 @@ class JanelaCadastro(QDialog):
         id_ = self.selecionado()
         if id_ is not None:
             self._formulario(id_)
+
+    def _abrir_tela_agil(self, classe, **opcoes):
+        """Uma das telas rápidas de produto; ao fechar, a lista mostra o que mudou."""
+        try:
+            self.exigir_acesso()
+            janela = classe(self.ctx, self, **opcoes)
+        except ErroNegocio as erro:
+            self.mensagem.setText(str(erro))
+            return None
+        self.formulario_aberto.emit(janela)
+        janela.exec()
+        if janela.mudou:
+            self.atualizar()
+        janela.deleteLater()
+        return janela
+
+    def cadastrar_pelo_leitor(self):
+        from src.ui_qt.cadastro_agil import JanelaCadastroAgil
+        return self._abrir_tela_agil(JanelaCadastroAgil)
+
+    def completar(self, filtro: str = ""):
+        from src.ui_qt.completar_cadastro import JanelaCompletar
+        return self._abrir_tela_agil(JanelaCompletar, filtro=filtro)
 
     def buscar_fotos(self):
         """Fotos de todos os produtos sem foto, pelo código de barras, com aprovação uma a uma."""

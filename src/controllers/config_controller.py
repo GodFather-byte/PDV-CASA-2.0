@@ -238,6 +238,8 @@ CAMPOS_CONFIG = [
     ("api_token", "Token da API", "texto", "Nuvem"),
     ("instab_url", "Insta-BDelivery: endereço da integração (vazio = sem a vitrine de delivery)", "texto", "Nuvem"),
     ("instab_token", "Insta-BDelivery: chave da loja (gerada no painel do Insta-BDelivery)", "segredo", "Nuvem"),
+    ("atualizacao_parado_min", "Trocar de versão sozinho depois de quantos minutos com o caixa parado, sem venda aberta (0 = só na "
+     "tela de entrada ou com o turno fechado)", "int", "Nuvem"),
     ("sync_quase_tempo_real", "Sincronização automática com o PDV aberto (o lote sobe no intervalo abaixo; nasce desligada)", "sn", "Nuvem"),
     ("sync_intervalo_seg", "Espera depois de uma falha de rede, no modo normal (segundos, de 5 a 3600)", "int", "Nuvem"),
     ("sync_lote_seg", "Intervalo do lote enviado à nuvem (segundos, de 60 a 3600; 900 = 15 minutos). Abaixo de 300 o banco não dorme", "int", "Nuvem"),
@@ -523,6 +525,9 @@ class ConfigController:
                         raise ErroValidacao(
                             "O endereço da nuvem precisa ser HTTPS. HTTP só vale em localhost ou num IP da rede local.",
                             {chave: "inválido"})
+                if chave == "atualizacao_parado_min" and not 0 <= int(v) <= 240:
+                    raise ErroValidacao("O tempo parado para trocar de versão deve ficar entre 0 e 240 minutos.",
+                                        {chave: "inválido"})
                 if chave == "sync_lote_seg" and not 60 <= int(v) <= 3600:
                     raise ErroValidacao("O lote da nuvem deve ficar entre 60 e 3600 segundos (900 = 15 minutos).",
                                         {chave: "inválido"})

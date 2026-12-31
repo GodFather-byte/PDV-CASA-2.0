@@ -2,7 +2,7 @@
  * Guarda só o "app shell" (arquivos estáticos) com cache-first e atualização em segundo plano.
  * Chamadas à API (/v1/) vão sempre à rede e NUNCA são guardadas: contêm dados sensíveis e o token. */
 
-const VERSAO = "painel-v38";
+const VERSAO = "painel-v39";
 const ARQUIVOS_SHELL = [
   "./",
   "./index.html",
@@ -12,6 +12,7 @@ const ARQUIVOS_SHELL = [
   "./aplicativo.js",
   "./separacao.js",
   "./rede.js",
+  "./novidades.js",
   "./pdf.js",
   "./balcao.webp",
   "./estilo.css",

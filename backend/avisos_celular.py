@@ -412,7 +412,8 @@ def ha_central(db: Session) -> bool:
 
 def a_central(db: Session, itens: list[dict]) -> int:
     """Os mesmos acontecimentos do e-mail do fornecedor (alertas_fornecedor), no celular dele."""
-    titulos = {"caido": "Caixa sem contato", "erro": "Erro novo num caixa", "ajuda": "Pedido de ajuda"}
+    titulos = {"caido": "Caixa sem contato", "erro": "Erro novo num caixa", "ajuda": "Pedido de ajuda",
+               "travada": "Atualização parada"}
     if not itens or not ha_central(db):
         return 0
     return sum(bool(mandar(db, [CENTRAL], titulos.get(i["tipo"], "Alerta"), i["texto"], "/central/", "c|" + i["chave"]))

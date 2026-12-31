@@ -60,9 +60,10 @@ if __name__ == "__main__":
         sincronizar()
     else:
         from src.atualizacao.cliente import ao_iniciar
-        if ao_iniciar():
-            # A instalação começou: abrir a tela agora só para o instalador fechá-la. O programa reabre sozinho.
+        comecou = ao_iniciar()
+        if comecou:
+            # A troca começou: abrir a tela agora só para ela ser fechada. O programa reabre sozinho.
             from src.ui_qt.aviso_atualizando import mostrar
-            sys.exit(mostrar())
+            sys.exit(mostrar(rapida=comecou == "trocar"))
         from src.ui_qt.app import main
         main()

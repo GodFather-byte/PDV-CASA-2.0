@@ -195,8 +195,7 @@ class JanelaPrimeirosPassos(QDialog):
         else:                                           # nuvem: Configurações já na aba da conexão
             janela = p.abrir_configuracoes()
             if janela is not None:
-                from src.ui_qt.configuracoes import SECOES
-                janela.abas.setCurrentIndex(SECOES.index("nuvem"))
+                janela.abrir_assunto("nuvem")
         if janela is None and p.mensagem.text():
             self.mensagem.setText(p.mensagem.text())
         return janela

@@ -81,7 +81,7 @@ class TestePrimeirosPassosQt(BaseQt):
         self.assertTrue(all(b.isEnabled() for b in janela.botoes.values()))
 
     def test_passo_abre_a_tela_certa_e_a_lista_se_atualiza(self):
-        from src.ui_qt.configuracoes import SECOES, JanelaCadastroLoja, JanelaConfiguracoes
+        from src.ui_qt.configuracoes import JanelaCadastroLoja, JanelaConfiguracoes
         principal = self.principal()
         janela = principal.abrir_primeiros_passos()
         cadastro = janela.abrir("loja")
@@ -89,7 +89,7 @@ class TestePrimeirosPassosQt(BaseQt):
         cadastro.close()
         nuvem = janela.abrir("nuvem")
         self.assertIsInstance(nuvem, JanelaConfiguracoes)
-        self.assertEqual(nuvem.abas.currentIndex(), SECOES.index("nuvem"))
+        self.assertEqual(nuvem.assunto, "nuvem")
         principal.ctx.config.cadastrar_loja({"nome_fantasia": "Casa"})
         janela.atualizar()
         self.assertEqual(janela.progresso.value(), 2)

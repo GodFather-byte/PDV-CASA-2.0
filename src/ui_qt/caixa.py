@@ -123,7 +123,6 @@ QLabel#vazio { color: $suave; font-size: 11pt; }
 LINHAS_COMISSAO = {"claro": ("#fbe0ee", "#dcebdf", "#8e1452"), "escuro": ("#4a1240", "#12382a", "#ffc4e4")}   # rosa: comissão
 # Consumo da garota (código escolhido nas Configurações): vermelho, para não confundir com a comissão (rosa). (a descontar, descontado, texto)
 LINHAS_CONSUMO = {"claro": ("#fde0dc", "#ececec", "#b3261e"), "escuro": ("#5a1414", "#2b2b2b", "#ff8a80")}
-LINHA_NOVA = {"claro": ("#d6efe0", "#0b5a3c"), "escuro": ("#123a35", "#7cf0c8")}     # o item que acabou de ser lançado
 # Etiqueta da venda no alto da coluna do meio: (fundo, texto, borda) por tipo e modo. A da garota é rosa, como o cartão dela.
 ETIQUETAS = {
     "claro": {"garota": ("#fbe0ee", "#a3215f", "#d6488f"), "balcao": ("#dcefe5", "#0b6648", "#4a9a7a"),
@@ -522,7 +521,7 @@ class JanelaCaixa(QMainWindow):
         esc.activated.connect(self.esc_caixa)
         QShortcut(QKeySequence("Ctrl+F"), self).activated.connect(self.alternar_tela_cheia)
         QShortcut(QKeySequence("Ctrl+Q"), self).activated.connect(self.alterar_quantidade)
-        for tecla, acao in (("F4", self.foco_posicao), ("F5", self.caderneta), ("F6", self.entrega),
+        for tecla, acao in (("F1", self.consultar_preco), ("F4", self.foco_posicao), ("F5", self.caderneta), ("F6", self.entrega),
                             ("F8", self.pre_conta), ("F9", self.repique),
                             ("F10", self.transferir_mesa), ("F2", self.balanca), ("F11", self.gaveta),
                             ("Ctrl+R", self.rodizio), ("Ctrl+Shift+P", self.recarga),
@@ -822,6 +821,7 @@ class JanelaCaixa(QMainWindow):
         menu = QMenu(self.btn_operacoes)
         self.acoes = {}
         for chave, titulo, acao in (
+                ("consultar_preco", "Consultar preço (F1)", self.consultar_preco),
                 ("desconto", "Desconto", self.desconto), ("servico", "Serviço manual / automático", self.servico),
                 ("observacao", "Observação do item", self.observacao_item),
                 ("quantidade", "Alterar quantidade do item (Ctrl+Q)", self.alterar_quantidade),
@@ -1175,6 +1175,7 @@ class JanelaCaixa(QMainWindow):
         itens = caixa.itens(v["id"]) if v else []
         if not itens:
             self._mostrar_foto(None)                  # venda nova ou fechada: a foto do último item sai junto
+        paleta = cores_do_caixa(self._modo_visual())
         for it in itens:
             linha = self.tabela.rowCount()
             self.tabela.insertRow(linha)
@@ -1184,9 +1185,9 @@ class JanelaCaixa(QMainWindow):
                 explicacao = ProdutoController.explicacao_preco_adega(it, v["modalidade"])
                 if explicacao["rotulo"]:
                     nome += f"  [{explicacao['rotulo']}]"
-                detalhe_preco = explicacao["detalhe"]
-                if detalhe_preco:
-                    nome += f" — {detalhe_preco}"
+                detalhe_preco = explicacao["detalhe"]              # a conta inteira fica na dica (parar o mouse na linha)
+                if explicacao["economia_cent"]:
+                    nome += f"  economia de {fmt.fmt_brl(explicacao['economia_cent'])}"
             if it.get("garota_quarto"):
                 garota = self.ctx.quartos.garota_cadastrada(it["garota_quarto"]) or {}
                 nome += f"  · garota {it['garota_quarto']} {garota.get('nome', '')}".rstrip()
@@ -1205,10 +1206,9 @@ class JanelaCaixa(QMainWindow):
                 if detalhe_preco:
                     celula.setToolTip(detalhe_preco)
                 celula.setData(Qt.UserRole, int(it["id"]))
-                if nova:                              # o que acabou de ser lançado fica verde até o próximo
-                    fundo, letra = LINHA_NOVA[self._modo_visual()]
-                    celula.setBackground(QColor(fundo))
-                    celula.setForeground(QColor(letra))
+                if nova:                              # o que acabou de ser lançado fica em destaque até o próximo
+                    celula.setBackground(QColor(paleta["linha_nova"]))
+                    celula.setForeground(QColor(paleta["linha_nova_texto"]))
                     fonte = celula.font()
                     fonte.setBold(True)
                     celula.setFont(fonte)
@@ -2388,8 +2388,8 @@ class JanelaCaixa(QMainWindow):
         if not self.ctx.acesso.pode(self.ctx.operador, "cad_produtos") and not self._pedir_supervisor(
                 "cad_produtos", "Cadastrar produto pelo caixa sempre exige autorização:"):
             return None
-        achado = self._buscar_produto_na_internet(cbarra)
-        achado.update({"categoria": "", "ncm": "", "fonte": "internet" if achado.get("nome") else ""})
+        achado = {"categoria": "", "ncm": "", **self._buscar_produto_na_internet(cbarra)}
+        achado["fonte"] = achado.get("fonte") or ("internet" if achado.get("nome") else "")
         categorias = [(r["id"], f"{r['nome']} - {r['grupo']}", r["nome"]) for r in self.ctx.banco.todos(
             "SELECT s.id, s.nome, g.nome AS grupo FROM subgrupos s "
             "JOIN grupos g ON g.id = s.grupo_id ORDER BY g.nome, s.nome")]
@@ -2416,16 +2416,17 @@ class JanelaCaixa(QMainWindow):
         return p
 
     def _buscar_produto_na_internet(self, cbarra: str) -> dict:
-        """Nome e foto do produto novo pelo código de barras (base pública Open Food Facts). Sem internet ou sem o
-        produto na base: segue o cadastro digitando, sem travar o caixa."""
-        from src.controllers import foto_produto_controller as fotos
+        """Nome, categoria, NCM e foto do produto novo pelo código de barras: o que as lojas já cadastraram e, depois, a base
+        pública Open Food Facts. Sem internet ou sem achar: segue o cadastro digitando, sem travar o caixa."""
+        from src.controllers import ficha_barras
         self.avisar("Buscando o nome e a foto do produto na internet…", AMBAR)
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
             from src.ui_qt.trabalho import esperar
-            return esperar(lambda: fotos.buscar_produto(cbarra), 8)
+            base = ficha_barras.base_da_nuvem(self.ctx.banco)
+            return esperar(lambda: ficha_barras.buscar(base, cbarra), 8)
         except (ErroNegocio, TimeoutError):
-            return {"nome": "", "foto": None}
+            return dict(ficha_barras.VAZIA)
         finally:
             QApplication.restoreOverrideCursor()
             self.avisar("")
@@ -2465,6 +2466,24 @@ class JanelaCaixa(QMainWindow):
         self._esconder_produtos()
         self.ent_codigo.setText(p["nome"])
         self.lancar_item(pedir_quantidade=not digitada, produto_id=produto_id)
+
+    def consultar_preco(self) -> None:
+        """F1: quanto custa, sem lançar. O que estiver digitado no campo do código já entra na consulta."""
+        if not self._pode_operar():
+            return
+        from src.ui_qt.consulta_preco import JanelaConsultaPreco
+        digitado = "" if self._achado is not None else self.ent_codigo.text().strip()
+        self._esconder_produtos()
+        janela = JanelaConsultaPreco(self.ctx, self, digitado)
+        escolhidos: list[int] = []
+        janela.lancar.connect(escolhidos.append)
+        janela.exec()
+        janela.deleteLater()
+        self.ent_codigo.clear()
+        if escolhidos:
+            self._produto_do_botao(escolhidos[0])
+        else:
+            self.ent_codigo.setFocus()
 
     def _arrumar_mais_vendidos(self) -> None:
         if self.ctx.operador is None or not (self.ctx.acesso.pode(self.ctx.operador, "cad_produtos") or self._pedir_supervisor(

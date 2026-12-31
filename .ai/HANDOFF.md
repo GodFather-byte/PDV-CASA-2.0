@@ -1,26 +1,41 @@
-# Handoff: pacote 1.15 (em andamento)
+# Handoff: versão 1.15.0
 
 Pedido do dono em 31/12 11:55, tudo num pacote só: caixas separados no balcão e juntos no painel, custo separado do lucro,
 cadastro de produto melhor, configurações organizadas, atualização automática com as novidades de cada versão, visual
 próprio da E&A Superações, aplicativo Android do painel e da central, nuvem reforçada e coisas novas nas duas páginas.
 
-## Pronto e na nuvem
+## O que entrou
 
 - **Nuvem reforçada** (#298): até 7 conexões, nenhuma presa enquanto a IA ou o e-mail respondem, índices nas vendas, 503 com
   recado em vez de travar e o vigia do GitHub (`vigia-nuvem.yml`) a cada 30 min.
-- **Custo x lucro** (`backend/separacao.py`, `painel_web/separacao.js`): do que entrou separa mercadoria, taxa das
-  maquininhas, comissão, despesa da casa (rateada por dia) e lucro. A conta sempre fecha em centavos. Venda sem custo
-  cadastrado vai para "a conferir" e nunca vira lucro; com muita venda assim a tela diz "Falta custo" em vez de um número.
-  O dono preenche o custo ali mesmo: o preço de custo vai para o caixa pela fila da retaguarda.
-- **Caixas da mesma rede** (`backend/rede_produtos.py`, `painel_web/rede.js`): cada caixa é uma loja com o banco dele. O
-  painel soma vendas e estoque, mostra preço diferente e produto que falta num deles, e iguala. Casa por código de barras e
-  depois por nome igual; **nunca** pelo código curto, que cada caixa numera do seu jeito. Estoque não é mexido.
-- `lojas.unidade` ("Loja 2") junta os caixas do mesmo endereço; a central preenche em "Loja física".
-- Na retaguarda, "Valer também nos outros caixas" manda a mesma alteração para os irmãos.
+- **Custo x lucro** (`backend/separacao.py`; no caixa, relatório Separação do dinheiro): mercadoria, taxa, comissão, despesa e lucro.
+  Fecha em centavos. Venda sem custo vai para "a conferir" e nunca vira lucro.
+- **Caixas da mesma rede** (`backend/rede_produtos.py`): cada caixa é uma loja; o painel soma e iguala. Casa por código de barras e
+  depois por nome igual; **nunca** pelo código curto. `lojas.unidade` junta os caixas do mesmo endereço.
+- **Marca exclusiva** (`backend/marcas.py`, `src/core/marca.py`): `lojas.marca` já ligada nas três da E&A (`ea` e `ea2`). O painel já
+  está com a cara deles; o caixa recebe o pacote pela nuvem quando roda a 1.15.
+- **Aplicativos Android** (`apps/android/LEIA.md`): publicados em `willpdv.com.br/baixar/android/painel|central|ea`. Abrem no
+  emulador do GitHub; falta a prova num celular de verdade.
+- **Cadastro de produtos** (`controllers/cadastro_agil.py`): em série pelo leitor, lista do que falta e a base de códigos das lojas
+  (`backend/base_produtos.py`), que nunca devolve preço, custo nem de quem veio.
+- **Consultar preço** no F1 do caixa (`ui_qt/consulta_preco.py`).
+- **Configurações por assunto** (`core/assuntos_config.py`): opção nova precisa entrar num assunto, senão o teste falha.
+- **Atualização**: com alguém logado, troca depois de 10 min parado, sem venda aberta (`ui_qt/hora_de_atualizar.py`, opção
+  `atualizacao_parado_min`); versão pronta entra ao abrir o programa, mesmo com turno aberto. Os textos do que mudou ficam em
+  `src/core/novidades.py` e aparecem no caixa, no painel, na central e nas notas do pacote. **Versão nova: escreva lá.**
+- **Central**: caixas por versão, aviso no celular de atualização feita, atualização parada e licença vencendo.
+- `cryptography` 51 (os 12 alertas do GitHub). O do Pillow não tem correção publicada e a função afetada não é usada aqui.
+
+## Depois de publicar
+
+1. Piloto: CASA-VERDE. Conferir a versão na central e liberar para todas.
+2. A primeira ida da 1.14.72 para a 1.15.0 ainda usa a regra antiga (tela de entrada por 2 min, turno fechado ou o botão da central);
+   a troca com o caixa parado só vale da 1.15 para a frente.
 
 ## Regras que continuam valendo
 
 - **Não trocar o arquivo `PDV_LICENCA_CHAVE` do servidor**: licenças, backups da nuvem e avisos do celular dependem dele.
+- **Não trocar `PDV_ATUALIZACAO_CHAVE`**: assina as atualizações e também gera a chave dos aplicativos Android.
 - Backup antigo (`cifrado = 1`) só abre com o código de instalação da época.
 - `edicao.ocultas_na_loja` decide quais configurações cada loja vê: caixa, espelho e nuvem usam a mesma regra.
 - Leitura X e Redução Z sempre pedem supervisor ou ADM; parcial de longe só pelo login do dono ou da central.
@@ -45,3 +60,4 @@ mandar para a Point ou só lançar no sistema. Na boate a maquininha vai até o 
 - Backups antigos da Casa Verde (30/11, 4 MB) e da Resenha 011 (até 17/12): abrem só com os códigos de instalação
   anteriores aos kits de 20/12 e 23/12, se ele ainda os tiver.
 - Aviso no celular: ninguém ligou ainda; a primeira notificação de verdade é a prova.
+- Play Store: só ele abre a conta (US$ 25, documento). Conta pessoal nova pede 12 testadores por 14 dias.

@@ -75,6 +75,22 @@ def texto(lojas: list[dict], hoje: date) -> tuple[str, str]:
     return assunto, "\n".join(linhas)
 
 
+def _no_celular(db, lojas: list[dict], dia: str) -> None:
+    """O mesmo resumo, curto, no celular do fornecedor. Uma vez por dia; sem aparelho cadastrado não faz nada."""
+    from backend import avisos_celular
+
+    def quando(dias: int) -> str:
+        return "vence hoje" if dias == 0 else f"vence em {dias} dia{'s' if dias > 1 else ''}" if dias > 0 \
+            else f"venceu há {-dias} dia{'s' if dias < -1 else ''}"
+    try:
+        nomes = [f"{l['nome']} {quando(l['dias'])}" for l in lojas]
+        resto = f" e mais {len(nomes) - 4}" if len(nomes) > 4 else ""
+        avisos_celular.mandar(db, [avisos_celular.CENTRAL], "Licenças para renovar", ", ".join(nomes[:4]) + resto + ".",
+                              "/central/", f"c|licencas|{dia}")
+    except Exception as erro:  # noqa: BLE001 - o e-mail segue
+        log.error("Licenças vencendo não foram para o celular: %s", type(erro).__name__)
+
+
 def enviar_se_preciso(db, hoje: date | None = None, forcar: bool = False, enviar=None) -> dict:
     """Envia o resumo de hoje se ainda não saiu. Devolve {"enviado", "lojas", "motivo"}."""
     global _ultimo_dia_verificado
@@ -88,6 +104,7 @@ def enviar_se_preciso(db, hoje: date | None = None, forcar: bool = False, enviar
     if not lojas:
         _ultimo_dia_verificado = dia
         return {"enviado": False, "lojas": 0, "motivo": "Nenhuma loja vencendo."}
+    _no_celular(db, lojas, dia)
     if not para:
         return {"enviado": False, "lojas": len(lojas), "motivo": "Defina PDV_AVISOS_EMAIL (ou EMAIL_FROM) no servidor."}
     if enviar is None:

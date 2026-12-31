@@ -1,5 +1,5 @@
 """Produto novo no leitor: uma tela só com o nome, a categoria, o preço de venda, o gelado, o preço de custo e a
-quantidade em estoque. O nome já vem da internet, quando achado."""
+quantidade em estoque. O nome e a categoria já vêm preenchidos quando o código é conhecido (ficha_barras.py)."""
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
@@ -7,7 +7,8 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFormLayout
 
 from src.core import formatacao as fmt
 
-FONTES = {"internet": "Nome achado na internet. Confira.",
+FONTES = {"nuvem": "Este é o nome que as lojas usam para este código. Confira.",
+          "internet": "Nome achado na internet. Confira.",
           "": "Nome não achado na internet: digite o nome."}
 
 

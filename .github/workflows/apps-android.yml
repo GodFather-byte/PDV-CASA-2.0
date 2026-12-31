@@ -92,6 +92,8 @@ jobs:
           # Sem as boas-vindas do Chrome, que num celular de verdade o dono já passou.
           adb shell 'echo "chrome --disable-fre --no-default-browser-check --no-first-run" > /data/local/tmp/chrome-command-line'
           adb shell am set-debug-app --persistent com.android.chrome || true
+          # A loja do emulador atualiza os serviços do Google sozinha no meio do teste e derruba o Chrome junto.
+          adb shell pm disable-user --user 0 com.android.vending || true
           abrir() {  # $1 nome, $2 pacote: abre e confere, 25 s depois, se o Chrome aberto por ele continua na tela
             adb shell am start -W -n "$2/com.google.androidbrowserhelper.trusted.LauncherActivity"
             sleep 25

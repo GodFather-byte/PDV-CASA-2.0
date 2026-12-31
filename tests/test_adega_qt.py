@@ -254,7 +254,7 @@ class TestAdegaQt(BaseCaixaQt):
         self.lancar(self.j, "10")
         self.assertEqual(self.itens()[0]["temperatura"], "natural")
         self.assertEqual(self.j.dialogos.perguntas, [])
-        self.assertIn("Preço-base registrado: R$ 8,00", self.j.tabela.item(0, 1).text())
+        self.assertEqual(self.j.tabela.item(0, 1).text(), "CERVEJA")       # a linha só tem o nome; a conta fica na dica
         for coluna in range(6):
             self.assertIn("Preço-base registrado: R$ 8,00", self.j.tabela.item(0, coluna).toolTip())
         self.assertEqual(self.j.venda()["total_cent"], 800)
@@ -278,7 +278,7 @@ class TestAdegaQt(BaseCaixaQt):
         self.lancar(self.j, "6*10")
         self.banco.atualizar("produtos", self.produto, {"atacado_qtd": 99, "preco_atacado_cent": 1})
         self.j.recarregar()
-        self.assertIn("a partir de 6 un", self.j.tabela.item(0, 1).text())
+        self.assertIn("a partir de 6 un", self.j.tabela.item(0, 1).toolTip())
         self.assertNotIn("99 un", self.j.tabela.item(0, 1).text())
         self.assertIn("a partir de 6 un", self.j.tabela.item(0, 3).toolTip())
         self.assertEqual(self.j.tabela.item(0, 3).text(), "7,00")
@@ -384,8 +384,8 @@ class TestAdegaQt(BaseCaixaQt):
         self.assertIn("Natural · Atacado", self.j.tabela.item(0, 1).text())
         self.assertIn("Gelada · Atacado", self.j.tabela.item(1, 1).text())
         for linha in (0, 1):
-            self.assertIn("a partir de 6 un", self.j.tabela.item(linha, 1).text())
-            self.assertIn("economia nesta linha: R$ 6,00", self.j.tabela.item(linha, 1).text())
+            self.assertIn("economia de R$ 6,00", self.j.tabela.item(linha, 1).text())
+            self.assertIn("economia nesta linha: R$ 6,00", self.j.tabela.item(linha, 1).toolTip())
             self.assertIn("a partir de 6 un", self.j.tabela.item(linha, 3).toolTip())
 
     def test_delivery_e_caderneta_preservados_sem_mesas(self):

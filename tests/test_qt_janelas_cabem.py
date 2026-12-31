@@ -7,7 +7,7 @@ from PySide6.QtWidgets import QApplication, QCheckBox, QDialog, QLabel, QScrollA
 
 from src.controllers.contexto import Contexto
 from src.ui_qt import tema
-from src.ui_qt.configuracoes import SECOES, JanelaConfiguracoes
+from src.ui_qt.configuracoes import JanelaConfiguracoes
 from tests.base import BaseTeste
 
 
@@ -128,31 +128,32 @@ class TesteConfiguracoesCabem(BaseJanelas):
         ctx.operador = ctx.acesso.operador(self.operador_adm())
         return self.nova(JanelaConfiguracoes(ctx))
 
-    def test_nenhuma_aba_rola_para_o_lado_nem_deixa_campo_fora_da_janela(self):
+    def test_nenhum_assunto_rola_para_o_lado_nem_deixa_campo_fora_da_janela(self):
         janela = self.janela()
         janela.resize(700, 520)                                          # menor que um notebook de 1024x600
         janela.show()
-        for indice, secao in enumerate(SECOES):
-            janela.abas.setCurrentIndex(indice)
+        for assunto, dados in janela._paginas.items():
+            dados.aberta = True                                          # com as opções avançadas à mostra
+            janela.abrir_assunto(assunto)
+            janela._filtrar()
             self.aplicacao.processEvents()
-            rolagem = janela.abas.widget(indice)
-            self.assertEqual(rolagem.horizontalScrollBar().maximum(), 0, secao)
-            pagina = rolagem.widget()
-            self.assertLessEqual(pagina.width(), rolagem.viewport().width(), secao)
-            for editor in janela.campos[secao].values():
-                self.assertLessEqual(editor.mapTo(pagina, editor.rect().topRight()).x(), pagina.width(), secao)
+            self.assertEqual(janela.rolagem.horizontalScrollBar().maximum(), 0, assunto)
+            pagina = janela.rolagem.widget()
+            self.assertLessEqual(pagina.width(), janela.rolagem.viewport().width(), assunto)
+            for secao in janela.campos.values():
+                for chave, editor in secao.items():
+                    if editor.isVisible():
+                        self.assertLessEqual(editor.mapTo(pagina, editor.rect().topRight()).x(), pagina.width(), chave)
 
-    def test_modulos_vem_primeiro_e_a_busca_esconde_o_que_nao_combina(self):
+    def test_cada_assunto_mostra_so_as_opcoes_dele(self):
         janela = self.janela()
-        janela.abas.setCurrentIndex(SECOES.index("parametros"))
         janela.show()
-        self.aplicacao.processEvents()
-        primeiro = next(iter(janela.campos["parametros"]))
-        self.assertTrue(primeiro.startswith("usar_"), primeiro)
+        campos = janela.campos["config"]
+        janela.abrir_assunto("mesas")
+        self.assertTrue(campos["usar_rodizio"].isVisible())
+        self.assertFalse(campos["usar_delivery"].isVisible())
         janela.busca.setText("rodízio")
-        self.aplicacao.processEvents()
-        self.assertTrue(janela.campos["parametros"]["usar_rodizio"].isVisible())
-        self.assertFalse(janela.campos["parametros"]["usar_delivery"].isVisible())
+        self.assertTrue(campos["usar_rodizio"].isVisible())
+        self.assertFalse(campos["num_mesas"].isVisible())
         janela.busca.clear()
-        self.aplicacao.processEvents()
-        self.assertTrue(janela.campos["parametros"]["usar_delivery"].isVisible())
+        self.assertTrue(campos["num_mesas"].isVisible())

@@ -632,9 +632,12 @@ from backend import separacao as _separacao  # noqa: E402
 _separacao.instalar(app)
 
 # Caixas separados com o cadastro igual: produto e preço valendo na rede toda (backend/rede_produtos.py).
-from backend import aplicativos as _aplicativos, marcas as _marcas  # noqa: E402
+from backend import (aplicativos as _aplicativos, base_produtos as _base_produtos, marcas as _marcas,  # noqa: E402
+                     novidades_web as _novidades_web)
 
 _aplicativos.instalar(app)
+_novidades_web.instalar(app)
+_base_produtos.instalar(app, autenticar)
 _marcas.instalar(app)
 
 from backend import rede_produtos as _rede_produtos  # noqa: E402

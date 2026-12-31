@@ -201,9 +201,27 @@ def limpar_antigos(db: Session, chave_loja: str) -> None:
 
 
 # ------------------------------------------------------------------ leitura (dono e fornecedor usam as mesmas)
+def com_assuntos(esquema):
+    """As configurações com o assunto, o nome curto e a explicação de cada uma (src/core/assuntos_config.py), na ordem da tela
+    do caixa. Feito aqui, e não no caixa: vale na hora para todas as lojas, atualizadas ou não."""
+    config = esquema.get("config") if isinstance(esquema, dict) else None
+    if not isinstance(config, dict) or not isinstance(config.get("campos"), list):
+        return esquema
+    from src.core import assuntos_config as assuntos
+    campos = [{**c, **assuntos.publico((c.get("chave"), c.get("rotulo") or c.get("chave"), c.get("tipo"), c.get("secao")))}
+              for c in config["campos"] if isinstance(c, dict)]
+    ordem = {chave: i for i, chave in enumerate(c for a in assuntos.ASSUNTOS for cartao in a.cartoes for c in cartao.chaves)}
+    campos.sort(key=lambda c: ordem.get(c.get("chave"), len(ordem)))
+    usados = {c.get("assunto") for c in campos}
+    lista = [{"chave": a.chave, "titulo": a.titulo, "resumo": a.resumo, "liga": a.liga, "palavras": a.palavras}
+             for a in assuntos.ASSUNTOS if a.chave in usados]
+    return {**esquema, "config": {**config, "campos": campos, "assuntos": lista}}
+
+
 def visao(db: Session, chave_loja: str) -> dict:
     """O que a página precisa para abrir: o esquema das telas, quantas linhas há em cada cadastro e a fila."""
     esquema, quando = secao(db, chave_loja, "esquema")
+    esquema = com_assuntos(esquema)
     linhas = db.query(RetaguardaEspelho.secao, RetaguardaEspelho.atualizado_em).filter_by(chave_loja=chave_loja).all()
     return {"ligada": esquema is not None, "esquema": esquema, "atualizado_em": quando,
             "secoes": {nome: em for nome, em in linhas}, "pendentes": pendentes(db, chave_loja)}
@@ -631,6 +649,12 @@ def _rotas_de_leitura_e_escrita(router: APIRouter, prefixo: str, loja_da_sessao,
     @router.get(prefixo)
     def abrir(chave_loja: str = Depends(loja_da_sessao), outras: list = Depends(irmas), db: Session = Depends(get_db)):
         return {**visao(db, chave_loja), "outros_caixas": len(outras)}
+
+    @router.get(prefixo + "/barras/{codigo}")
+    def produto_pelo_codigo(codigo: str, _loja: str = Depends(loja_da_sessao), db: Session = Depends(get_db)):
+        """Nome, grupo e NCM que as lojas usam para um código de barras (backend/base_produtos.py)."""
+        from backend import base_produtos
+        return base_produtos.responder(db, codigo)
 
     @router.get(prefixo + "/duplicados")
     def duplicados(chave_loja: str = Depends(loja_da_sessao), db: Session = Depends(get_db)):

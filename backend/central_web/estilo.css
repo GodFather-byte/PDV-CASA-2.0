@@ -457,3 +457,14 @@ details[open] summary { margin-bottom: 10px; }
 
 .caixas-rede { display: grid; gap: .45rem; margin: .5rem 0; }
 .caixa-rede { display: grid; grid-template-columns: minmax(0, 1fr) 9rem; gap: .6rem; align-items: center; font-weight: 500; }
+
+/* Versões: quantos caixas já estão na mais nova e o que cada uma trouxe. */
+.adocao { display: grid; gap: 6px; margin: 8px 0 10px; }
+.adocao-barra { height: 8px; border-radius: 4px; background: var(--borda); overflow: hidden; }
+.adocao-barra span { display: block; height: 100%; background: var(--marca); }
+details.novidades { margin: 8px 0 14px; padding: 8px 12px; }
+details.novidades summary { font-size: 13px; }
+details.novidades ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+details.novidades li strong { display: block; font-size: 13px; }
+details.novidades li span { font-size: 13px; color: var(--suave); }
+#novidadesCentral { margin-top: 12px; }

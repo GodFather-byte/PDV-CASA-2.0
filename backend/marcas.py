@@ -44,14 +44,14 @@ _EA = {
             "cartao2": "#2d2d36", "borda": "#575763", "texto": "#f6f2e9", "suave": "#c2bcae", "mudo": "#a8a397",
             "azul": "#7dbaff", "verde": "#6fdc97", "ambar": "#ffb454", "vermelho": "#ff9a98", "rosa": "#efacd1",
             "sobre_marca": "#1c1300", "sobre_botao": "#ffd257", "selecao": "#17396f", "acao": "#f2b81c",
-            "foco": "#7dbaff", "detalhe": "#f2b81c", "resumo": "#0f2146", "resumo_borda": "#2c5aa8",
+            "foco": "#7dbaff", "detalhe": "#f2b81c", "linha_nova": "#3a2a08", "linha_nova_texto": "#ffd257", "resumo": "#0f2146", "resumo_borda": "#2c5aa8",
             "resumo_texto": "#c9dbf5", "resumo_total": "#ffd257", "resumo_troco": "#8ff0b5"},
         "claro": {
             "fundo": "#f4f3ef", "quadro": "#ffffff", "quadro_borda": "#d6d1c4", "campo": "#ffffff", "cartao": "#f7f6f1",
             "cartao2": "#ebe8df", "borda": "#a39d8d", "texto": "#17150f", "suave": "#5a5549", "mudo": "#6a6557",
             "azul": "#124a9e", "verde": "#11694f", "ambar": "#85490b", "vermelho": "#a33437", "rosa": "#913969",
             "sobre_marca": "#1c1300", "sobre_botao": "#dda30c", "selecao": "#d5e4fb", "acao": "#f2b81c",
-            "foco": "#124a9e", "detalhe": "#85490b", "resumo": "#0f2146", "resumo_borda": "#2c5aa8",
+            "foco": "#124a9e", "detalhe": "#85490b", "linha_nova": "#fbeec6", "linha_nova_texto": "#6b4300", "resumo": "#0f2146", "resumo_borda": "#2c5aa8",
             "resumo_texto": "#c9dbf5", "resumo_total": "#ffd257", "resumo_troco": "#8ff0b5"}},
     # As variáveis de backend/painel_web/estilo.css.
     "painel": {

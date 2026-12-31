@@ -41,6 +41,15 @@ entrada há 2 minutos (desde a 1.14.32; aí o turno pode continuar aberto, ele �
 disparada na abertura do programa, a tela não abre (o instalador a fecharia): aparece um aviso e o programa reabre
 sozinho. Pelo botão **Instalar com o caixa livre**, basta não haver venda aberta.
 
+Desde a 1.15.0, com a versão já preparada (troca rápida, abaixo), vale também:
+
+- **caixa parado com alguém logado**: sem ninguém mexer no teclado, no mouse ou no leitor por 10 minutos, sem venda aberta, sem
+  impressão na fila e sem pergunta aberta na tela, aparece um aviso com contagem de 60 segundos. **Agora não** (ou Enter, que é o que o
+  leitor manda) adia por duas horas. O tempo parado muda em Configurações > Atualização do programa; 0 desliga;
+- **na abertura do programa**: troca antes de abrir a tela, mesmo com turno ou mesa aberta, que são registros do banco. Se o programa já
+  estiver aberto noutra janela, não troca nada;
+- **botão Trocar de versão agora**, no menu principal.
+
 A nuvem no Render pode levar perto de um minuto para acordar: a consulta espera até 60 s e, sem resposta, tenta de
 novo em 15 minutos (antes esperava 6 horas). Pacote de outra edição é recusado antes do download.
 
@@ -108,7 +117,9 @@ Para caixas já instalados, recupere a semente correspondente à chave pública 
 
 ## Publicar uma versão
 
-1. Suba `VERSAO` em `src/versao.py` e faça merge na `main`. O Actions gera os instaladores.
+1. Suba `VERSAO` em `src/versao.py`, escreva o que mudou em `src/core/novidades.py` (na linguagem de quem usa) e faça merge na
+   `main`. O Actions gera os instaladores. O mesmo texto vai para as notas do pacote, para a tela **O que mudou** do caixa, para o painel
+   do dono e para a central. Sem `--notas`, a ferramenta de publicação usa esse arquivo.
 2. O fluxo automático envia o `.exe` de cada edição ao Release permanente. No fluxo manual, hospede-o antes em um HTTPS público.
 3. No GitHub, segredos do Actions (repositório, para ambos os workflows):
    - `PDV_ATUALIZACAO_CHAVE` — a semente

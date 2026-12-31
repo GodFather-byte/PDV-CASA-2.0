@@ -476,6 +476,11 @@ class JanelaPrincipal(QMainWindow):
         conteudo.addWidget(self.mensagem)
         self.aviso_atualizacao = tema.texto("", "aviso")
         conteudo.addWidget(self.aviso_atualizacao)
+        self.btn_trocar_versao = QPushButton("Trocar de versão agora")
+        self.btn_trocar_versao.setToolTip("O programa fecha e volta em menos de um minuto, na tela de entrada")
+        self.btn_trocar_versao.clicked.connect(self.trocar_versao)
+        self.btn_trocar_versao.hide()
+        conteudo.addWidget(self.btn_trocar_versao, 0, Qt.AlignmentFlag.AlignLeft)
         painel = QWidget()
         painel.setLayout(conteudo)
         self.conteudo_scroll = QScrollArea()
@@ -491,6 +496,9 @@ class JanelaPrincipal(QMainWindow):
         self._primeiro_uso_timer = QTimer(self)
         self._primeiro_uso_timer.setSingleShot(True)
         self._primeiro_uso_timer.timeout.connect(self.abrir_primeiros_passos)
+        self._novidades_timer = QTimer(self)
+        self._novidades_timer.setSingleShot(True)
+        self._novidades_timer.timeout.connect(self.contar_novidades)
         self._atualizacoes_timer = QTimer(self)
         self._atualizacoes_timer.setInterval(60000)
         self._atualizacoes_timer.timeout.connect(self.consultar_atualizacoes)
@@ -1122,19 +1130,56 @@ class JanelaPrincipal(QMainWindow):
             pacote = aviso_pacote(self.ctx.banco)
         except Exception:
             pacote = None
+        # Pronta ao lado e sem venda aberta: dá para trocar em segundos, sem esperar o turno fechar.
+        self.btn_trocar_versao.setVisible(bool(pacote and pacote.get("rapida") and self.app.hora_de_atualizar is not None))
         if pacote and pacote.get("falha"):
             self.aviso_atualizacao.setText(f"Atualização {pacote['ultima']} não foi concluída. "
                                            "Abra Atualizações do programa para tentar de novo.")
             return
         if pacote:
-            espera = f" Ainda não instala: {pacote['motivo']}." if pacote.get("motivo") else " O caixa está livre para instalar."
+            espera = (f" Ela {pacote['motivo']}." if (pacote.get("motivo") or "").startswith("troca sozinho") else
+                      f" Ainda não instala: {pacote['motivo']}." if pacote.get("motivo") else " O caixa está livre para instalar.")
             if pacote["obrigatoria"]:
                 espera = " Atualização obrigatória." + espera
-            self.aviso_atualizacao.setText(f"Atualização {pacote['ultima']} baixada.{espera}")
+            self.aviso_atualizacao.setText(f"Versão {pacote['ultima']} {'pronta' if pacote.get('rapida') else 'baixada'}.{espera}")
             return
         self.aviso_atualizacao.setText(
             f"Atualização {aviso['ultima']} disponível. Consulte Atualizações do programa."
             if aviso else "")
+
+    def trocar_versao(self) -> bool:
+        """O botão do aviso: troca agora a versão que já está preparada."""
+        from src.atualizacao.cliente import caixa_ocupado
+        hora = self.app.hora_de_atualizar
+        motivo = caixa_ocupado(self.ctx.banco)
+        if hora is None or motivo:
+            self.mensagem.setText(f"Ainda não dá para trocar: {motivo or 'a atualização está desligada neste caixa'}.")
+            return False
+        if QMessageBox.question(self, "Trocar de versão", "O programa fecha e volta em menos de um minuto, na tela de entrada. O "
+                                "turno continua aberto. Trocar agora?") != QMessageBox.StandardButton.Yes:
+            return False
+        if hora.trocar():
+            return True
+        self.mensagem.setText("A troca não começou. O caixa segue na versão atual e tenta de novo mais tarde.")
+        return False
+
+    def contar_novidades(self) -> bool:
+        """Depois de atualizar, a primeira entrada de cada operador mostra o que mudou para ele."""
+        if self.app._finalizada or self.ctx.banco.caminho == ":memory:" or QApplication.activeModalWidget() is not None:
+            return False
+        try:
+            from src.ui_qt import novidades
+            lista = novidades.a_mostrar(self.ctx.banco, self.ctx.operador)
+            if not lista:
+                return False
+            novidades.marcar_vista(self.ctx.banco, self.ctx.operador_id)
+            caixa = self.janelas.get("caixa")
+            pai = caixa if caixa is not None and caixa.isVisible() else self
+            novidades.JanelaNovidades(lista, pai).exec()
+            return True
+        except Exception:  # noqa: BLE001 - é só um recado: nunca atrapalha a entrada
+            logging.getLogger("pdv.qt").exception("As novidades da versão não abriram.")
+            return False
 
     def abrir_atualizacoes(self):
         try:
@@ -1359,6 +1404,7 @@ class JanelaPrincipal(QMainWindow):
         if self._fechamento_autorizado:
             self._timer.stop()
             self._primeiro_uso_timer.stop()
+            self._novidades_timer.stop()
             self._atualizacoes_timer.stop()
             evento.accept()
         elif self.operador_do_caixa is not None:          # X no modo ADM: volta ao operador, não fecha o sistema
@@ -1407,6 +1453,7 @@ class App:
         self._servicos_habilitados = False
         self._gancho_anterior = None
         self._gancho = None
+        self.hora_de_atualizar = None               # troca de versão com o caixa parado (src/ui_qt/hora_de_atualizar.py)
         self._cara = ""                             # a marca exclusiva que está na tela (src/core/marca.py); vazio = padrão
         self._timer_marca = None
         # A App não é QObject: sinal para método dela só por `ligar_metodo` (o porquê está em sinais.py).
@@ -1475,7 +1522,24 @@ class App:
             self._vigia_principal.start()
         if self._servicos_habilitados:
             self._ligar_vigia_travamento()
+            if not self.banco.remoto:
+                self._ligar_atualizacao()
         self.entrar()
+
+    def _ligar_atualizacao(self) -> None:
+        try:
+            from src.atualizacao.cliente import registrar_versao
+            from src.ui_qt.hora_de_atualizar import HoraDeAtualizar
+            registrar_versao(self.banco)
+            self.hora_de_atualizar = HoraDeAtualizar(self)
+            self.hora_de_atualizar.iniciar()
+        except Exception:  # noqa: BLE001 - sem isto o caixa vende igual, só atualiza na tela de entrada
+            logging.getLogger("pdv.qt").exception("A troca de versão com o caixa parado ficou desligada.")
+
+    def fechar_para_atualizar(self) -> None:
+        """A troca já foi pedida ao Windows: fecha sem perguntar nada. O programa reabre sozinho na versão nova."""
+        self.finalizar()
+        self.aplicacao.quit()
 
     def _ligar_vigia_travamento(self) -> None:
         """Tela congelada vira registro com o lugar onde parou (src/core/vigia_travamento.py). Primeiro registra o
@@ -1607,6 +1671,7 @@ class App:
             self.principal.abrir_inicio_hotel()          # o hotel começa na recepção, nunca no caixa de PDV
         elif operador.so_caixa:
             self.principal.abrir_caixa()
+        self.principal._novidades_timer.start(600)          # depois de a tela aparecer
 
     def _marcar_tela_entrada(self, aberta: bool) -> None:
         from src.atualizacao.cliente import CHAVE_TELA_ENTRADA
@@ -1659,6 +1724,8 @@ class App:
             vigia.stop()
         if self._timer_marca is not None:
             self._timer_marca.stop()
+        if self.hora_de_atualizar is not None:
+            self.hora_de_atualizar.parar()
         sonda = getattr(self, "_sonda_principal", None)
         if sonda is not None:
             sonda.parar()

@@ -408,7 +408,7 @@ jobs:
             [ -n "$LIBERAR" ] && EXTRA+=(--liberar)
             MANIFESTO="manifestos/manifesto-$EDICAO.json"
             python -m tools.publicar_atualizacao "$SETUP" --edicao "$EDICAO" --versao "$VERSAO" \
-              --notas "Versão $VERSAO" --url "$URL_SETUP" --saida "$MANIFESTO" "${EXTRA[@]}"
+              --url "$URL_SETUP" --saida "$MANIFESTO" "${EXTRA[@]}"
             cp "$MANIFESTO" manifesto.json
             gh release upload "$TAG_PERM" manifesto.json --clobber
           done
