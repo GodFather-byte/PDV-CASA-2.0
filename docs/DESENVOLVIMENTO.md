@@ -138,11 +138,13 @@ se o cupom não puder ser preparado a venda continua gravada e a tela avisa para
 
 ## Modo claro e modo escuro
 
-Em **Configurações > Aparência** (a primeira aba) escolha **Modo escuro** (o padrão) ou **Modo claro**. Vale para tudo: entrada,
-menu, caixa e as telas de cadastro, relatórios, estoque e configurações. Ao gravar, o visual muda na hora: o menu é refeito e as
-telas que estavam abertas são fechadas (cada uma guarda as cores de quando abriu), então termine o que estiver editando antes de
-trocar. A escolha fica gravada e o programa já abre no modo escolhido. As cores dos dois modos estão em `src/ui_qt/tema.py`, com
-teste de contraste para o texto continuar legível em ambos.
+Em **Configurações > Aparência** escolha **Modo escuro** (o padrão) ou **Modo claro**. Vale para tudo: entrada, menu, caixa e as
+telas de cadastro, relatórios, estoque e configurações. Ao gravar, as telas abertas se repintam na hora e nada do que está sendo
+digitado se perde. A escolha fica gravada e o programa já abre no modo escolhido.
+
+Quem decide as cores é `src/core/visual_da_casa.py`: a marca exclusiva do cliente, se houver; senão a cor da casa (a escolhida ou
+a da logo, por `src/core/cores_da_casa.py`); e, em "Como era antes", as de `src/ui_qt/tema.py` e `src/ui_qt/painel_mesas.py`. Cor
+nova numa tela entra nos três lugares, e os testes de contraste cobram.
 
 ## Mesas e comandas
 

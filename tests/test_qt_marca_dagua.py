@@ -11,6 +11,8 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QPushButton, QVBoxLayout, QWidget
 
 from src.controllers.contexto import Contexto
+from src.core import visual_da_casa
+from src.core.identidade_visual import analisar, preparar_para_tela
 from src.ui_qt import marca_dagua
 from src.ui_qt.caixa import JanelaCaixa
 from tests.base import BaseTeste
@@ -23,6 +25,10 @@ def criar_logo(pasta, fundo="white", desenho="black"):
     caminho = Path(pasta) / f"logo_{fundo}.png"
     imagem.save(caminho)
     return str(caminho)
+
+
+def logo_pronta(*args):
+    return analisar(preparar_para_tela(criar_logo(*args)))
 
 
 class TesteMarcaDagua(BaseTeste):
@@ -51,18 +57,32 @@ class TesteMarcaDagua(BaseTeste):
 
     def test_silhueta_deixa_o_fundo_transparente_e_pinta_so_o_desenho(self):
         for fundo, desenho in (("white", "black"), ("black", "white")):      # arte clara em fundo escuro também vale
-            imagem = marca_dagua.silhueta(criar_logo(self.pasta, fundo, desenho), QColor("#ffffff"))
+            imagem = marca_dagua.silhueta(logo_pronta(self.pasta, fundo, desenho), QColor("#ffffff"))
             self.assertEqual(imagem.pixelColor(2, 2).alpha(), 0, fundo)
             centro = imagem.pixelColor(imagem.width() // 2, imagem.height() // 2)
             self.assertEqual((centro.alpha(), centro.red()), (255, 255), fundo)
 
+    def test_silhueta_da_logo_recortada(self):
+        from PIL import Image, ImageDraw
+        for desenho in ("black", "white"):                    # a branca sumiria sobre o papel branco
+            imagem = Image.new("RGBA", (200, 100), (0, 0, 0, 0))
+            ImageDraw.Draw(imagem).ellipse((60, 10, 140, 90), fill=desenho)
+            caminho = Path(self.pasta) / f"recortada_{desenho}.png"
+            imagem.save(caminho)
+            pronta = marca_dagua.silhueta(analisar(preparar_para_tela(str(caminho))), QColor("#ffffff"))
+            self.assertEqual(pronta.pixelColor(0, 0).alpha(), 0, desenho)
+            self.assertEqual(pronta.pixelColor(pronta.width() // 2, pronta.height() // 2).alpha(), 255, desenho)
+
     def test_sem_logotipo_ou_arquivo_invalido_nao_ha_marca(self):
-        liso = criar_logo(self.pasta, "white", "white")
+        self.assertIsNone(marca_dagua.silhueta(None, QColor("#ffffff")))
+        self.assertIsNone(marca_dagua.silhueta(logo_pronta(self.pasta, "white", "white"), QColor("#ffffff")))
+        self.assertIsNone(marca_dagua.aplicar(QWidget(), None, False))
         quebrado = Path(self.pasta) / "quebrado.png"
         quebrado.write_bytes(b"nao e imagem")
-        for caminho in (None, "", str(Path(self.pasta) / "sumiu.png"), str(quebrado), liso):
-            self.assertIsNone(marca_dagua.silhueta(caminho, QColor("#ffffff")), caminho)
-        self.assertIsNone(marca_dagua.aplicar(QWidget(), None, False))
+        for caminho in ("", str(Path(self.pasta) / "sumiu.png"), str(quebrado)):
+            self.banco.executar("UPDATE loja SET logotipo = ?", (caminho,))
+            visual_da_casa.vestir(self.banco)
+            self.assertIsNone(visual_da_casa.logo(), caminho)
 
     def test_marca_cobre_a_janela_fica_no_centro_e_deixa_o_clique_passar(self):
         janela = QWidget()
@@ -71,7 +91,7 @@ class TesteMarcaDagua(BaseTeste):
         QVBoxLayout(janela).addWidget(botao)
         cliques = []
         botao.clicked.connect(lambda: cliques.append(1))
-        marca = marca_dagua.aplicar(janela, criar_logo(self.pasta), False)
+        marca = marca_dagua.aplicar(janela, logo_pronta(self.pasta), False)
         janela.resize(600, 400)
         janela.show()
         self.aplicacao.processEvents()
@@ -95,6 +115,7 @@ class TesteMarcaDagua(BaseTeste):
         ctx.config.cadastrar_loja({"nome_fantasia": "Casa"})
         if logo:
             self.banco.executar("UPDATE loja SET logotipo = ?", (criar_logo(self.pasta),))
+        visual_da_casa.vestir(self.banco)
         janela = JanelaCaixa(ctx)
         self.janelas.append(janela)
         return janela
@@ -108,7 +129,7 @@ class TesteMarcaDagua(BaseTeste):
         janela.show()
         self.aplicacao.processEvents()
         self.assertEqual(janela.marca_dagua.geometry(), janela.centralWidget().rect())
-        self.assertEqual(janela.logo_loja.objectName(), "logo_loja")
+        self.assertIn("#ffffff", janela.logo_loja.styleSheet())              # logo de fundo branco: selo branco, não um quadrado solto
 
     def test_sem_logotipo_ou_com_a_opcao_desligada_o_caixa_fica_sem_marca(self):
         self.assertIsNone(self.caixa(logo=False).marca_dagua)
@@ -117,9 +138,10 @@ class TesteMarcaDagua(BaseTeste):
 
     def test_trocar_o_modo_refaz_a_marca_na_cor_do_tema(self):
         janela = self.caixa()
-        escura = janela.marca_dagua.imagem.pixelColor(100, 50)
+        centro = janela.marca_dagua.imagem.rect().center()
+        escura = janela.marca_dagua.imagem.pixelColor(centro)
         self.banco.cfg_set("tema_visual", "claro")
         janela._aplicar_estilo()
-        clara = janela.marca_dagua.imagem.pixelColor(100, 50)
+        clara = janela.marca_dagua.imagem.pixelColor(centro)
         self.assertNotEqual(escura.red(), clara.red())
         self.assertIs(janela.marca_dagua.parentWidget(), janela.centralWidget())

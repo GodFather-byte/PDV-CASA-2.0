@@ -27,7 +27,7 @@ from src.controllers.quartos_controller import MAX_BLOCOS, QuartosController, fm
 from src.core import formatacao as fmt
 from src.core.erros import ErroNegocio, ErroPermissao
 from src.hardware import campainha
-from src.ui_qt.painel_mesas import ESTADOS as ESTADOS_MESAS, _fonte, cores as cores_do_caixa
+from src.ui_qt.painel_mesas import _fonte, cores as cores_do_caixa, estados as estados_das_mesas
 from src.ui_qt.tema import texto, ajustar_janela
 from src.ui_qt.grade import Grade
 
@@ -520,7 +520,7 @@ class CartaoQuarto(QFrame):
         if chave == "piscar":
             fundo, borda, letra = FAIXA_LOTADO, "#ef968d", "#ffffff"
         else:
-            cores = ESTADOS_MESAS[self.painel.modo_visual][_ESTADO_CARTAO[chave]]
+            cores = estados_das_mesas(self.painel.modo_visual)[_ESTADO_CARTAO[chave]]
             fundo, borda, letra = cores["fundo"], cores["borda"], cores["texto"]
         estilo = (f"QFrame#cartao_quarto {{ background: {fundo}; border: 1px solid {borda}; border-radius: 10px; }}"
                   f"QFrame#cartao_quarto QLabel {{ color: {letra}; background: transparent; }}")
@@ -853,7 +853,7 @@ class GradeQuartos(QWidget):
             x, y, w, h = self.celula(i)
             x1, y1, x2, y2 = x + 3, y + 3, x + w - 3, y + h - 3
             estado = item["estado"]
-            e = ESTADOS_MESAS[self.modo][_ESTADO_CARTAO[estado]]
+            e = estados_das_mesas(self.modo)[_ESTADO_CARTAO[estado]]
             fundo, borda, cor_pilula = e["fundo"], e["borda"], e["texto"]
             largura = 1
             if estado == "estourou" and self.piscar:          # pisca a borda: chama o olho sem poluir

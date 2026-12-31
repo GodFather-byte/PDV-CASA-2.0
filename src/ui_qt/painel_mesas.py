@@ -50,7 +50,7 @@ CORES = {
         "texto": "#eef5ef", "suave": "#b4c6c4", "mudo": "#9cafac", "azul": "#8bc6e2",
         "verde": "#55dfb0", "ambar": "#ffce82", "vermelho": "#ff9a98", "rosa": "#efacd1",
         "sobre_marca": "#0d2a22", "sobre_botao": "#85edc5", "selecao": "#234c42",
-        # O botão principal, o foco e os detalhes são verdes como o "certo, em dia"; a marca exclusiva separa os dois.
+        # Aqui o botão principal, o foco e os detalhes são verdes como o "certo, em dia"; a cor da casa separa os dois.
         "acao": "#55dfb0", "foco": "#55dfb0", "detalhe": "#55dfb0", "linha_nova": "#123a35", "linha_nova_texto": "#7cf0c8", "resumo": "#163c33", "resumo_borda": "#356352",
         "resumo_texto": "#c5e2d1", "resumo_total": "#f4fff7", "resumo_troco": "#85ebbb",
     },
@@ -67,12 +67,22 @@ CORES = {
 
 
 def cores(modo: str) -> dict:
-    """A paleta da tela de venda no modo claro ou escuro, com as cores da marca exclusiva por cima quando a loja tem uma."""
-    from src.core import marca
+    """A paleta da tela de venda no modo claro ou escuro, com a cor da casa ou a da marca exclusiva por cima."""
+    from src.core import visual_da_casa
     modo = "claro" if modo == "claro" else "escuro"
     base = CORES[modo]
-    trocadas = marca.cores("caixa", modo)
+    trocadas = visual_da_casa.cores("caixa", modo)
     return {**base, **{k: v for k, v in trocadas.items() if k in base}} if trocadas else base
+
+
+def estados(modo: str) -> dict:
+    """As cores de cada situação. Com a cor da casa, a comanda aberta (a comum) fica no tom da tela, e só tem cor o que pede
+    atenção: parada, conta pedida, paga em parte, acerto e comissão."""
+    from src.core import visual_da_casa
+    if not visual_da_casa.cores("caixa", modo):
+        return ESTADOS[modo]
+    c = cores(modo)
+    return {**ESTADOS[modo], "consumindo": {"fundo": c["cartao"], "borda": c["borda"], "texto": c["azul"]}}
 
 
 def misturar(c1: str, c2: str, t: float) -> str:
@@ -119,7 +129,7 @@ def detalhes(t: dict) -> tuple[str, str, str]:
 def cores_do_cartao(t: dict, modo: str) -> dict:
     """Fundo, borda e texto do cartão: a comanda que recebeu comissão (a pagar) fica rosa, como o cartão da garota; a pílula
     continua mostrando a situação dela (aberta, parada, conta...)."""
-    return ESTADOS[modo]["garota" if t.get("garota") else t["estado"]]
+    return estados(modo)["garota" if t.get("garota") else t["estado"]]
 
 
 def _fonte(pontos: float, negrito: bool = False) -> QFont:
@@ -250,10 +260,10 @@ class GradeCartoes(QWidget):
 
     def _faixa(self, p: QPainter, i: int, t: dict) -> None:
         x, y, w, h = self.celula(i)
-        e = ESTADOS[self.modo][t["estado"]]
+        e = estados(self.modo)[t["estado"]]
         atual = t["chave"] == self.atual
         x1, y1, x2, y2 = x + 4, y + 4, x + w - 4, y + h - 4
-        self._cartao(p, x1, y1, x2, y2, 12, e["fundo"], self._cor("verde") if atual else e["borda"], 3 if atual else 1)
+        self._cartao(p, x1, y1, x2, y2, 12, e["fundo"], self._cor("foco") if atual else e["borda"], 3 if atual else 1)
         meio = (y1 + y2) / 2
         esquerda, direita = x1 + 12, x2 - 12
         largura_pilula = self._pilula(p, esquerda, meio, e, t["estado"])
@@ -271,11 +281,11 @@ class GradeCartoes(QWidget):
             self._faixa(p, i, t)
             return
         x, y, w, h = self.celula(i)
-        e = ESTADOS[self.modo][t["estado"]]
+        e = estados(self.modo)[t["estado"]]
         rosa = cores_do_cartao(t, self.modo)
         atual = t["chave"] == self.atual
         x1, y1, x2, y2 = x + 4, y + 4, x + w - 4, y + h - 4
-        self._cartao(p, x1, y1, x2, y2, 14, rosa["fundo"], self._cor("verde") if atual else rosa["borda"], 3 if atual else 1)
+        self._cartao(p, x1, y1, x2, y2, 14, rosa["fundo"], self._cor("foco") if atual else rosa["borda"], 3 if atual else 1)
         pad = 12
         esquerda, direita = x1 + pad, x2 - pad
         rotulo_tipo = ROTULOS_TIPO[t["tipo"]] + (f" {t['rotulo']}" if t["tipo"] == "garota" and t.get("nome") else "")

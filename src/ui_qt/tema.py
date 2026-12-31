@@ -6,7 +6,8 @@ from pathlib import Path
 from string import Template
 
 from PySide6.QtCore import QCoreApplication, QEvent, QRect, QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QFontDatabase, QGuiApplication, QLinearGradient, QPainter, QPainterPath, QPalette, QPixmap, QRadialGradient
+from PySide6.QtGui import (QColor, QFontDatabase, QGuiApplication, QImage, QLinearGradient, QPainter, QPainterPath, QPalette, QPixmap,
+                           QRadialGradient)
 from PySide6.QtWidgets import QApplication, QDialog, QFrame, QLabel, QLayout, QScrollArea, QVBoxLayout, QWidget
 
 
@@ -48,8 +49,6 @@ QLabel#titulo, QLabel#titulo_painel { font-weight: 700; font-size: 22px; }
 QLabel#titulo_painel { font-size: 26px; }
 QLabel#marca { color: $destaque; font-size: 22px; font-weight: 800; }
 QLabel#marca_loja { color: $texto; font-size: 19px; font-weight: 800; }
-QLabel#logo_loja_menu { background: #ffffff; border-radius: 7px; padding: 2px 6px; }
-QLabel#logo_marca { background: transparent; }
 QLabel#credito_marca { color: $suave; font-size: 11px; font-weight: 600; }
 QLabel#suave, QLabel#linha_porteiro, QLabel[tom="suave"] { color: $suave; }
 QLabel#secao, QLabel#subtitulo { color: $texto; font-size: 15px; font-weight: 700; }
@@ -84,7 +83,7 @@ QListWidget#copiloto_conversas::item { padding: 8px 6px; border-bottom: 1px soli
 QListWidget#copiloto_conversas::item:selected { background: $selecao; color: $texto_selecao; }
 QLabel#foto_titulo { color: #ffffff; font-size: 29px; font-weight: 700; }
 QLabel#foto_marca { color: #ffffff; font-size: 19px; font-weight: 800; }
-QLabel#foto_detalhe { color: #ddf6e9; font-size: 13px; font-weight: 600; }
+QLabel#foto_detalhe { color: #dfdfe4; font-size: 13px; font-weight: 600; }
 QLabel#foto_aviso { color: #ffe3b5; font-size: 12px; }
 QCheckBox, QRadioButton { spacing: 7px; }
 /* Desenhadas aqui porque a moldura do estilo nativo some no fundo escuro: a opção desmarcada parecia só um texto. */
@@ -187,11 +186,11 @@ _modo = {"cores": None}                # as cores que `aplicar` pôs na tela
 
 
 def _cores_do_modo(aparencia: str) -> dict:
-    """As cores do modo claro ou escuro, com as da marca exclusiva por cima (src/core/marca.py) quando a loja tem uma."""
-    from src.core import marca
+    """As cores do modo claro ou escuro, com as da casa ou da marca exclusiva por cima (src/core/visual_da_casa.py)."""
+    from src.core import visual_da_casa
     indice = 1 if aparencia == "claro" else 0
     cores = {chave: par[indice] for chave, par in _CORES.items()}
-    cores.update({k: v for k, v in marca.cores("tema", "claro" if indice else "escuro").items() if k in cores})
+    cores.update({k: v for k, v in visual_da_casa.cores("tema", "claro" if indice else "escuro").items() if k in cores})
     return cores
 
 
@@ -211,7 +210,7 @@ def aplicar(aplicacao: QApplication, aparencia: str = "escuro") -> None:
                 QFontDatabase.addApplicationFont(str(caminho))
     aplicacao.setStyle("Fusion")
     # Calendários, indicadores de seleção e ícones de controles nativos também acompanham o tema.
-    from src.core import marca
+    from src.core import marca, visual_da_casa
     em_uso = _modo["cores"] = _cores_do_modo(aparencia)
     cores = {chave: QColor(valor) for chave, valor in em_uso.items()}
     paleta = aplicacao.style().standardPalette()
@@ -226,13 +225,12 @@ def aplicar(aplicacao: QApplication, aparencia: str = "escuro") -> None:
     for papel in (papeis.Text, papeis.ButtonText, papeis.WindowText):
         paleta.setColor(QPalette.ColorGroup.Disabled, papel, cores["inativo"])
     aplicacao.setPalette(paleta)
-    if marca.atual() is not None:
+    if visual_da_casa.cores("tema", "claro" if aparencia == "claro" else "escuro"):
         aplicacao.setStyleSheet(_folha(em_uso))
     else:
         aplicacao.setStyleSheet(ESTILO_CLARO if aparencia == "claro" else ESTILO)
     instalar_ajuste_de_janelas(aplicacao)
-    from src.core import edicao
-    aplicacao.setApplicationName(f"{marca.nome()}{edicao.atual().sufixo_titulo}")
+    aplicacao.setApplicationName(marca.nome())
 
 
 def texto(conteudo: str, nome: str = "", quebra: bool = True) -> QLabel:
@@ -242,9 +240,45 @@ def texto(conteudo: str, nome: str = "", quebra: bool = True) -> QLabel:
     return rotulo
 
 
+def por_logo(rotulo: QLabel, logo, largura: int, altura: int, tela: str) -> bool:
+    """A logo da loja num rótulo pequeno (alto do menu e do caixa), sobre um fundo da cor `tela`. A recortada e a de fundo preto na
+    tela escura ficam soltas; as outras ganham um selo da cor do próprio fundo, em vez de virarem um quadrado branco. False sem logo."""
+    imagem = QPixmap()
+    if logo is None or not imagem.loadFromData(logo.png, "PNG"):
+        rotulo.clear()
+        rotulo.setVisible(False)
+        return False
+    claro = QColor(tela).lightnessF() > 0.5
+    funde = logo.fundo_escuro(0.2) and not claro
+    if logo.fundo == "":
+        selo = "" if logo.clara != claro else ("#17181c" if claro else "")      # desenho claro some no claro
+        if not claro and not logo.clara and logo.cor.forca < 0.15:              # e o preto, no escuro
+            selo = "#ffffff"
+    else:
+        selo = "" if funde or logo.fundo == "foto" else logo.fundo
+    margem = 4 if selo else 0
+    pronta = imagem.scaled(largura - 2 * margem, altura - 2 * margem, Qt.AspectRatioMode.KeepAspectRatio,
+                           Qt.TransformationMode.SmoothTransformation)
+    if funde:                                              # o preto da logo vira o fundo da tela
+        fundida = QPixmap(pronta.size())
+        fundida.fill(QColor(tela))
+        pintor = QPainter(fundida)
+        pintor.setCompositionMode(QPainter.CompositionMode.CompositionMode_Lighten)
+        pintor.drawPixmap(0, 0, pronta)
+        pintor.end()
+        pronta = fundida
+    rotulo.setObjectName("logo_marca")
+    rotulo.setStyleSheet(f"QLabel#logo_marca {{ background: {selo or 'transparent'}; border-radius: 7px; padding: {margem}px; }}")
+    rotulo.setPixmap(pronta)
+    rotulo.setVisible(True)
+    return True
+
+
 class CapaBalcao(QFrame):
-    """Foto local reenquadrada conforme o painel, com fundo legível durante todo o redimensionamento. Loja com marca
-    exclusiva: a logo dela no lugar da foto, sobre o fundo da marca."""
+    """A capa da tela de entrada (em pé) e do alto do menu (deitada): a logo da loja sobre um fundo quase preto, com um clarão da
+    cor dela. Loja sem logo fica com a foto do balcão pintada na cor da casa."""
+
+    FUNDO = "#09090b"
 
     def __init__(self, vertical=False):
         super().__init__()
@@ -254,32 +288,64 @@ class CapaBalcao(QFrame):
         self.recarregar()
 
     def recarregar(self) -> None:
-        from src.core import marca
-        propria = marca.atual()
-        self._logo = QPixmap(propria.logo) if propria is not None else QPixmap()
+        """A logo ou a cor mudou com a tela aberta."""
+        from src.core import visual_da_casa
+        self._visual = visual_da_casa.logo()
+        self._logo = QPixmap()
+        if self._visual is not None:
+            self._logo.loadFromData(self._visual.png, "PNG")
+        self._cores = visual_da_casa.cores("caixa", "escuro")       # a capa é escura nos dois modos
         self.update()
 
     def tem_logo(self) -> bool:
         return not self._logo.isNull()
 
+    def _clarao(self, pintor, area, centro, raio) -> None:
+        """A luz que sai de trás da logo, na cor dela. Amarelo quase apagado vira verde-oliva: do laranja ao amarelo, a luz é a de
+        uma chama."""
+        from src.core.cores_da_casa import hexa
+        matiz = self._visual.cor.matiz
+        cor = QColor(hexa(0.74, 0.17 * self._visual.cor.forca, 58 if 30 <= matiz <= 110 else matiz))
+        luz = QRadialGradient(centro, raio)
+        for ponto, forca in ((0, 74), (0.55, 26), (1, 0)):
+            luz.setColorAt(ponto, QColor(cor.red(), cor.green(), cor.blue(), forca))
+        pintor.fillRect(area, luz)
+
     def _pintar_logo(self, pintor, area) -> None:
-        pintor.fillRect(area, QColor("#09090b"))
+        logo = self._visual
+        funde = logo.fundo_escuro()                         # fundo escuro: vira o da capa inteira e deixa o clarão aparecer
+        pintor.fillRect(area, QColor(logo.fundo if funde else self.FUNDO))
         margem = 18
         if self._vertical:                                  # tela de entrada: a logo em cima, o nome da loja embaixo
             quadro = area.adjusted(margem, margem, -margem, -118)
         else:
-            quadro = QRectF(area.right() - area.height() - margem, 6, area.height(), area.height() - 12)
+            quadro = QRectF(area.right() - area.height() * 1.7 - margem, 6, area.height() * 1.7, area.height() - 12)
         if quadro.width() < 24 or quadro.height() < 24:
             return
+        # Recortada e quase preta (sem cor nenhuma), a logo sumiria na capa: vai sobre uma placa clara.
+        preta = logo.fundo == "" and not logo.clara and logo.cor.forca < 0.15
+        placa = preta or (logo.fundo.startswith("#") and not funde)
+        folga = (16 if self._vertical else 6) if placa else 0
         tamanho = self._logo.size()
-        tamanho.scale(quadro.size().toSize(), Qt.AspectRatioMode.KeepAspectRatio)
+        cabe = quadro.adjusted(folga, folga, -folga, -folga).size().toSize()
+        maior = QSize(round(tamanho.width() * 1.6), round(tamanho.height() * 1.6))      # logo pequena esticada demais fica borrada
+        tamanho.scale(cabe.boundedTo(maior), Qt.AspectRatioMode.KeepAspectRatio)
         destino = QRectF(0, 0, tamanho.width(), tamanho.height())
         destino.moveCenter(quadro.center())
-        luz = QRadialGradient(destino.center(), max(destino.width(), destino.height()) * 0.72)
-        luz.setColorAt(0, QColor(255, 140, 20, 60))         # o clarão que a logo já tem atrás do punho, saindo dela
-        luz.setColorAt(1, QColor(255, 140, 20, 0))
-        pintor.fillRect(area, luz)
+        self._clarao(pintor, area, destino.center(), max(destino.width(), destino.height()) * 0.85)
+        if placa:
+            chapa = QPainterPath()
+            chapa.addRoundedRect(destino.adjusted(-folga, -folga, folga, folga), 16, 16)
+            pintor.fillPath(chapa, QColor(logo.fundo or "#ffffff"))
+        pintor.save()
+        if logo.fundo == "foto":
+            cantos = QPainterPath()
+            cantos.addRoundedRect(destino, 14, 14)
+            pintor.setClipPath(cantos, Qt.ClipOperation.IntersectClip)
+        if funde:
+            pintor.setCompositionMode(QPainter.CompositionMode.CompositionMode_Lighten)
         pintor.drawPixmap(destino, self._logo, QRectF(self._logo.rect()))
+        pintor.restore()
 
     def paintEvent(self, evento):
         area = QRectF(self.rect())
@@ -290,8 +356,11 @@ class CapaBalcao(QFrame):
         pintor.setClipPath(contorno)
         if self.tem_logo():
             self._pintar_logo(pintor, area)
-            return
-        fundo = QColor("#12382f")
+        else:
+            self._pintar_foto(pintor, area)
+
+    def _pintar_foto(self, pintor, area) -> None:
+        fundo = QColor(self._cores.get("resumo") or "#12382f")
         pintor.fillRect(area, fundo)
         if self._foto.isNull() or area.isEmpty():
             return
@@ -302,18 +371,35 @@ class CapaBalcao(QFrame):
         largura, altura = destino.width() / escala, destino.height() / escala
         origem = QRectF((self._foto.width() - largura) * 0.74, (self._foto.height() - altura) * 0.60,
                         largura, altura)
-        pintor.drawPixmap(destino, self._foto, origem)
+        pintor.drawPixmap(destino, self._na_cor_da_casa(), origem)
+        r, g, b = fundo.red(), fundo.green(), fundo.blue()
         if self._vertical:
             sombra = QLinearGradient(area.topLeft(), area.bottomLeft())
-            sombra.setColorAt(0, QColor(5, 23, 18, 155))
-            sombra.setColorAt(0.45, QColor(5, 23, 18, 12))
-            sombra.setColorAt(1, QColor(5, 23, 18, 235))
+            sombra.setColorAt(0, QColor(5, 6, 9, 150))
+            sombra.setColorAt(0.45, QColor(5, 6, 9, 20))
+            sombra.setColorAt(1, QColor(5, 6, 9, 238))
         else:
             sombra = QLinearGradient(destino.topLeft(), destino.topRight())
             sombra.setColorAt(0, fundo)
-            sombra.setColorAt(0.45, QColor(18, 56, 47, 160))
-            sombra.setColorAt(1, QColor(18, 56, 47, 12))
+            sombra.setColorAt(0.45, QColor(r, g, b, 160))
+            sombra.setColorAt(1, QColor(r, g, b, 12))
         pintor.fillRect(destino, sombra)
+
+    def _na_cor_da_casa(self) -> QPixmap:
+        """A foto do balcão em preto e branco com a cor da casa por cima. No visual antigo, a foto como ela é."""
+        cor = self._cores.get("acao")
+        if not cor:
+            return self._foto
+        if getattr(self, "_foto_pintada", (None, None))[0] != cor:
+            pintada = QPixmap.fromImage(self._foto.toImage().convertToFormat(QImage.Format.Format_Grayscale8)
+                                        .convertToFormat(QImage.Format.Format_RGB32))
+            pincel = QPainter(pintada)
+            pincel.setCompositionMode(QPainter.CompositionMode.CompositionMode_Multiply)
+            tinta = QColor(cor)
+            pincel.fillRect(pintada.rect(), QColor.fromHslF(max(0.0, tinta.hslHueF()), min(0.75, tinta.hslSaturationF()), 0.66))
+            pincel.end()
+            self._foto_pintada = (cor, pintada)
+        return self._foto_pintada[1]
 
 
 class LinhaFluida(QLayout):

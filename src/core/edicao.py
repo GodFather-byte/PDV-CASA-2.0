@@ -67,9 +67,6 @@ class Edicao:
     ocultas: frozenset = frozenset()                   # configurações que não aparecem em Configurações
     menu_oculto: frozenset = frozenset()               # botões do menu principal que não aparecem
     menu_se_ligado: dict = field(default_factory=dict)  # botão -> módulo: o botão só aparece com o módulo ligado
-    sufixo_titulo: str = ""            # complemento do título da janela principal
-    titulo_entrada: str = "Entrada"    # título da tela de entrada (depois do nome)
-    aviso_entrada: str = ""            # faixa de aviso na tela de entrada (vazio: sem aviso)
     executavel: str = "WillPDV"        # nome do .exe e da pasta em dist/ (sem acento nem &: o instalador usa no cmd)
     script_instalador: str = "WillPDV.iss"     # em instalador/ (Inno Setup)
 
@@ -90,9 +87,7 @@ class Edicao:
 
 EDICOES = {
     "willpdv": Edicao("willpdv", "WillPDV", "WILLPDV", "willpdv.ico", None, "WILL-PDV",
-                      ocultas=CHAVES_PEDIDO_ONLINE | CHAVES_HOTEL, menu_oculto=frozenset({"hotel"}),
-                      sufixo_titulo=" • Qt piloto", titulo_entrada="Entrada Qt",
-                      aviso_entrada="Piloto Qt • Interface em validação"),
+                      ocultas=CHAVES_PEDIDO_ONLINE | CHAVES_HOTEL, menu_oculto=frozenset({"hotel"})),
     "willadega": Edicao(
         "willadega", "Will Adega", "WILL ADEGA", "willadega.ico", "willadega-logo.png",
         "WILL-ADEGA", perfil="adega",
@@ -181,8 +176,11 @@ def ocultas_na_loja(chave: str, usa_mesas: bool = True) -> frozenset:
 
 
 def ocultas_agora(banco) -> frozenset:
-    """`ocultas_na_loja` para a edição em uso e o banco deste caixa."""
-    return ocultas_na_loja(atual().chave, banco.cfg_bool("usar_mesas", True))
+    """`ocultas_na_loja` para a edição em uso e o banco deste caixa. Com marca exclusiva a cor é a da marca: não há o que
+    escolher."""
+    from src.core import marca
+    fora = ocultas_na_loja(atual().chave, banco.cfg_bool("usar_mesas", True))
+    return fora | {"cor_da_casa"} if marca.atual() is not None else fora
 
 
 def pasta_recursos() -> Path:

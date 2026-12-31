@@ -18,8 +18,9 @@ from src.controllers.tutoriais import ROTEIROS, Tutoriais
 from src.controllers.config_controller import modulos_desligados
 from src.controllers.fila_impressao_controller import ServicoFilaImpressao
 from src.controllers.mesas_modelo import montar_tiles
-from src.core import edicao, formatacao as fmt, licenca, marca, registro
+from src.core import edicao, formatacao as fmt, licenca, marca, registro, visual_da_casa
 from src.core.erros import ErroNegocio
+from src.core.identidade_visual import cuidar_da_logo
 from src.database import rede
 from src.database.conexao import BancoDados, caminho_padrao
 from src.porteiro.servico import ServicoPorteiro, descrever as descrever_porteiro
@@ -222,7 +223,6 @@ class JanelaPrincipal(QMainWindow):
         # rodapé do menu. Loja sem nome cadastrado continua com a marca da edição.
         cabecalho_menu = QHBoxLayout()
         self.logo_loja = QLabel()
-        self.logo_loja.setObjectName("logo_loja_menu")
         self.logo_loja.setVisible(False)
         cabecalho_menu.addWidget(self.logo_loja)
         self.lbl_marca = tema.texto(self.edicao.marca, "marca")
@@ -397,7 +397,7 @@ class JanelaPrincipal(QMainWindow):
         self.aviso_rede.setObjectName("aviso_rede")
         self.aviso_rede.setVisible(False)
         conteudo.addWidget(self.aviso_rede)
-        capa = tema.CapaBalcao()
+        capa = self.capa = tema.CapaBalcao()
         capa.setMinimumHeight(138)
         faixa = QHBoxLayout(capa)
         faixa.setContentsMargins(22, 12, 22, 12)
@@ -536,7 +536,7 @@ class JanelaPrincipal(QMainWindow):
         nome = " ".join((loja.get("nome_fantasia") or loja.get("razao_social") or "").split())
         programa = marca.nome()
         inicio = f"{nome} • {programa}" if nome else programa       # a casa do cliente primeiro
-        return f"{inicio}{caixa}{self.edicao.sufixo_titulo}"
+        return f"{inicio}{caixa}"
 
     def atualizar_marca(self) -> None:
         """O nome e o logotipo da loja no alto do menu e no título. Só redesenha quando o cadastro mudou."""
@@ -545,9 +545,8 @@ class JanelaPrincipal(QMainWindow):
         except Exception:  # noqa: BLE001 - a marca não pode impedir o menu de abrir
             return
         nome = " ".join((loja.get("nome_fantasia") or loja.get("razao_social") or "").split())
-        caminho = loja.get("logotipo") or ""
         propria = marca.atual()                                # marca exclusiva do cliente
-        cara = (nome, caminho, marca.assinatura())
+        cara = (nome, visual_da_casa.assinatura(), self._modo_tema())
         if cara == self._marca_mostrada:
             return
         self._marca_mostrada = cara
@@ -556,22 +555,7 @@ class JanelaPrincipal(QMainWindow):
         self.lbl_marca.setToolTip(f"{nome} · {marca.nome()}" if nome else "")
         self.lbl_marca.style().unpolish(self.lbl_marca)
         self.lbl_marca.style().polish(self.lbl_marca)
-        from src.core.identidade_visual import preview_logotipo
-        dados = preview_logotipo(caminho, (96, 40)) if caminho and propria is None else None
-        imagem = QPixmap()
-        self.logo_loja.setObjectName("logo_loja_menu" if propria is None else "logo_marca")
-        self.logo_loja.style().unpolish(self.logo_loja)
-        self.logo_loja.style().polish(self.logo_loja)
-        if propria is not None and imagem.load(propria.logo):
-            self.logo_loja.setPixmap(imagem.scaled(72, 60, Qt.AspectRatioMode.KeepAspectRatio,
-                                                   Qt.TransformationMode.SmoothTransformation))
-            self.logo_loja.setVisible(True)
-        elif dados and imagem.loadFromData(dados, "PNG"):
-            self.logo_loja.setPixmap(imagem)
-            self.logo_loja.setVisible(True)
-        else:
-            self.logo_loja.clear()
-            self.logo_loja.setVisible(False)
+        tema.por_logo(self.logo_loja, visual_da_casa.logo(), 84, 60, tema.cor("painel"))
         self.setWindowTitle(self._titulo())
 
     def _modo_tema(self) -> str:
@@ -590,19 +574,23 @@ class JanelaPrincipal(QMainWindow):
             self.mensagem.setText(str(erro))
             return
         tema.aplicar(QApplication.instance(), novo)
+        self.atualizar_marca()
         self._repintar_janelas()
         self._rotular_tema()
 
     def vestir(self) -> None:
-        """A marca exclusiva chegou, mudou ou saiu com o menu aberto (App.conferir_marca já trocou as cores)."""
+        """A logo, a cor da casa ou a marca exclusiva mudou com o menu aberto (App.conferir_marca já trocou as cores)."""
         self.lbl_credito.setText(f"{marca.nome()} · WB Sistemas")
         self.logo_edicao.setVisible(bool(self.edicao.logotipo) and marca.atual() is None)
+        self.capa.recarregar()
         self.atualizar_marca()
         self._repintar_janelas()
         self._rotular_tema()
 
     def _repintar_janelas(self) -> None:
         for janela in list(self.janelas.values()):          # telas já abertas refazem o visual na hora
+            if not callable(getattr(janela, "_aplicar_estilo", None)):
+                continue                                    # as outras seguem o tema, e `recarregar` nelas joga fora o que foi digitado
             for nome in ("_aplicar_estilo", "_estilo_painel_cartoes", "recarregar"):
                 refazer = getattr(janela, nome, None)
                 if callable(refazer):
@@ -1454,7 +1442,7 @@ class App:
         self._gancho_anterior = None
         self._gancho = None
         self.hora_de_atualizar = None               # troca de versão com o caixa parado (src/ui_qt/hora_de_atualizar.py)
-        self._cara = ""                             # a marca exclusiva que está na tela (src/core/marca.py); vazio = padrão
+        self._cara = ""                             # o visual que está na tela (src/core/visual_da_casa.py)
         self._timer_marca = None
         # A App não é QObject: sinal para método dela só por `ligar_metodo` (o porquê está em sinais.py).
         self._ao_sair = sinais.ligar_metodo(self.aplicacao.aboutToQuit, self, "finalizar")
@@ -1470,11 +1458,15 @@ class App:
         edicao.preparar(self.banco)                 # adega: perfil na primeira entrada e módulos de boate sempre desligados
         from src.core.erros_caixa import ligar as ligar_erros
         ligar_erros(self.banco)
-        tema.aplicar(self.aplicacao, self.banco.cfg("tema_visual") or "escuro")
-        self.conferir_marca()
+        try:
+            cuidar_da_logo(self.banco)
+        except Exception:  # noqa: BLE001 - a logo é enfeite: o caixa abre sem ela
+            logging.getLogger("pdv.qt").exception("A logo da loja não pôde ser guardada no banco.")
+        if not self.conferir_marca():               # o visual da loja falhou: as cores de sempre
+            tema.aplicar(self.aplicacao, self.banco.cfg("tema_visual") or "escuro")
         if self._servicos_habilitados:
             self._timer_marca = QTimer()
-            self._timer_marca.setInterval(20_000)            # só olha a data de um arquivo
+            self._timer_marca.setInterval(20_000)            # a data de um arquivo e três valores do banco
             sinais.ligar_metodo(self._timer_marca.timeout, self, "conferir_marca")
             self._timer_marca.start()
             if self.banco.remoto:
@@ -1614,32 +1606,38 @@ class App:
         finally:
             self._atualizando_adicional = False
 
+    def vestir(self) -> None:
+        """Repinta o programa inteiro com o visual em uso, também o que já está aberto."""
+        self._cara = visual_da_casa.assinatura()
+        aplicar_icone(self.aplicacao)
+        tema.aplicar(self.aplicacao, self.banco.cfg("tema_visual") or "escuro")
+        if self.login is not None:
+            self.login.vestir()
+        if self.principal is not None:
+            self.principal.vestir()
+
     def conferir_marca(self) -> bool:
-        """A marca exclusiva do cliente vem da nuvem e pode chegar com o programa aberto: nome, cores, logo e ícone trocam
-        na hora, sem fechar nada. Enfeite nunca derruba o caixa."""
+        """A logo, a cor da casa e a marca exclusiva podem mudar com o programa aberto (pela tela, pela retaguarda ou pela
+        central): as telas se repintam na hora, sem fechar nada. Enfeite nunca derruba o caixa."""
         try:
             if marca.mudou():
                 marca.recarregar()
-            if marca.assinatura() == self._cara:
+            if not self.banco.remoto or not self._cara:     # caixa adicional: só ao abrir, para não ir à rede à toa
+                visual_da_casa.vestir(self.banco)
+            if visual_da_casa.assinatura() == self._cara:
                 return False
             nova = marca.atual()
             if nova is not None and self.banco.cfg("marca_exclusiva") != nova.chave:
                 # A cara do cliente nasce no fundo dela; quem preferir o claro troca no menu e a escolha fica.
                 self.banco.cfg_set("marca_exclusiva", nova.chave)
                 self.banco.cfg_set("tema_visual", "escuro")
-            self._cara = marca.assinatura()
-            aplicar_icone(self.aplicacao)
-            tema.aplicar(self.aplicacao, self.banco.cfg("tema_visual") or "escuro")
-            if self.login is not None:
-                self.login.vestir()
-            if self.principal is not None:
-                self.principal.vestir()
+            self.vestir()
             if nova is not None:
                 from src.hardware import atalho_windows
                 atalho_windows.criar_em_segundo_plano(nova)
             return True
         except Exception:  # noqa: BLE001
-            logging.getLogger("pdv.qt").exception("A marca exclusiva não pôde ser aplicada.")
+            logging.getLogger("pdv.qt").exception("O visual da loja não pôde ser aplicado.")
             return False
 
     def entrar(self):

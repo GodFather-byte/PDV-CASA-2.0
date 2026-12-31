@@ -948,6 +948,15 @@ TABELAS = [
         sha256 TEXT NOT NULL,
         atualizado_em TEXT NOT NULL
     )""",
+    # A logo da loja para as telas (src/core/identidade_visual.py): PNG de até 900 px, com a transparência que tiver. No banco
+    # ela entra no backup; o do cupom continua sendo o BMP de `loja.logotipo`, e `arquivo` diz a qual deles esta corresponde.
+    """CREATE TABLE IF NOT EXISTS loja_imagens (
+        chave TEXT PRIMARY KEY,
+        imagem BLOB NOT NULL,
+        sha256 TEXT NOT NULL,
+        arquivo TEXT NOT NULL DEFAULT '',
+        atualizado_em TEXT NOT NULL
+    )""",
     # Comissão das garotas (v7): o código 50 do caixa marca a comissão no número da garota (o mesmo da comanda dela).
     # Não é venda: não entra em faturamento nem estoque. Fica 'pendente' até ser paga (sai dinheiro do caixa) ou cancelada.
     """CREATE TABLE IF NOT EXISTS garotas (

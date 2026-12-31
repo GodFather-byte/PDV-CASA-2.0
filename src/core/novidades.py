@@ -36,6 +36,16 @@ class Versao:
 
 
 VERSOES: tuple[Versao, ...] = (
+    Versao("1.15.1", "2026-12-31", (
+        Item("O caixa com a cara da loja", "A logo cadastrada ocupa a tela de entrada, o alto do caixa e o fundo da venda, e os botões e "
+             "o total ficam na cor dela. Quem ainda não tem logo fica no verde."),
+        Item("Escolher a cor", "Em Configurações, Aparência, dá para trocar a cor do caixa e ver como fica antes de salvar. Quem preferir "
+             "volta às cores de antes.", nivel=4),
+        Item("Logo pelo celular", "Na retaguarda, em Configurações, Aparência, escolha a imagem da logo e a cor. O caixa troca em "
+             "instantes, sem fechar nada.", nivel=4),
+        Item("Comandas com Pix", "A comanda que teve tentativa de Pix ou pedido do autoatendimento volta a poder ser juntada a outra.",
+             edicoes=(BOATE, RESTAURANTE)),
+    )),
     Versao("1.15.0", "2026-12-31", (
         Item("Consultar preço no F1", "Passe o leitor ou digite o nome e veja o preço, o gelado, o de atacado e o saldo, sem lançar nada "
              "na venda."),

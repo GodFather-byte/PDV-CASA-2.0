@@ -7,6 +7,7 @@ import re
 
 from src.core import formatacao as fmt
 from src.core.erros import ErroNegocio, ErroValidacao
+from src.core.visual_da_casa import OPCOES as CORES_DA_CASA
 from src.database.sementes import CONFIG_PADRAO
 
 # (chave, rótulo, tipo[texto|int|decimal|sn|escolha], seção, opções)
@@ -55,6 +56,8 @@ CAMPOS_CONFIG = [
     ("permitir_venda_sem_estoque", "Permitir vender sem saldo (registra estoque negativo para conferência)", "sn", "Estoque"),
     ("tema_visual", "Aparência do programa", "escolha", "Aparência",
      [("escuro", "Modo escuro (fundo escuro, o padrão)"), ("claro", "Modo claro (fundo claro)")]),
+    ("cor_da_casa", "Cor dos botões e do total (a loja com marca exclusiva usa as cores da marca)", "escolha", "Aparência",
+     CORES_DA_CASA),
     ("caixa_tela_cheia", "Abrir o caixa em tela cheia (Ctrl+F alterna)", "sn", "Aparência"),
     ("pagamento_direto", "Recebimento direto: Enter vai ao valor já preenchido (na forma que começa marcada) e, com a "
      "conta paga, a venda fecha sozinha; a letra troca a forma (D débito, C crédito, P Pix)", "sn", "Caixa"),
@@ -328,10 +331,26 @@ class ConfigController:
         limpos = {k: (str(v).strip() if v is not None else None) for k, v in dados.items() if k in validos}
         if limpos.get("uf") and len(limpos["uf"]) != 2:
             raise ErroValidacao("UF deve ter 2 letras.", {"uf": "inválido"})
-        if limpos.get("logotipo") and limpos["logotipo"] != self.loja().get("logotipo"):
-            from src.core.identidade_visual import importar_logotipo
-            limpos["logotipo"] = importar_logotipo(limpos["logotipo"], self.banco)
+        if "logotipo" in limpos and (limpos["logotipo"] or "") != (self.loja().get("logotipo") or ""):
+            from src.core import identidade_visual as identidade
+            if limpos["logotipo"]:
+                escolhida = limpos["logotipo"]
+                limpos["logotipo"] = identidade.importar_logotipo(escolhida, self.banco)       # a do cupom
+                identidade.guardar_logo(self.banco, escolhida, limpos["logotipo"])             # a das telas
+            else:
+                identidade.tirar_logo(self.banco)
         self.banco.atualizar("loja", 1, limpos)
+
+    def trocar_logotipo(self, imagem: bytes | None) -> None:
+        """A logo que veio da retaguarda (os bytes da imagem), ou None para tirar."""
+        from src.core import identidade_visual as identidade
+        caminho = None
+        if imagem is not None:
+            caminho = identidade.importar_logotipo(imagem, self.banco)
+            identidade.guardar_logo(self.banco, imagem, caminho)
+        else:
+            identidade.tirar_logo(self.banco)
+        self.banco.atualizar("loja", 1, {"logotipo": caminho})
 
     def loja_cadastrada(self) -> bool:
         """A casa já informou o nome (o que sai no cabeçalho de todos os comprovantes)."""

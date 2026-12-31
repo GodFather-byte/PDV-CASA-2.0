@@ -4,20 +4,20 @@ from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtWidgets import QWidget
 
 from src.core.erros import ErroNegocio
-from src.core.identidade_visual import _imagem
+from src.core.identidade_visual import Logo, _imagem
 
 OPACIDADE = 0.07            # discreta: aparece no fundo, não disputa com os números da venda
 FRACAO_LARGURA = 0.46
 FRACAO_ALTURA = 0.52
 
 
-def silhueta(caminho, cor: QColor) -> QImage | None:
-    """O desenho do logotipo em uma cor só, com o fundo transparente. O logotipo guardado tem fundo chapado (branco,
-    ou a cor de fundo da arte): o que difere do fundo vira o desenho. Arquivo ausente ou inválido devolve None."""
-    if not caminho:
+def silhueta(logo: Logo | None, cor: QColor) -> QImage | None:
+    """O desenho da logo em uma cor só, com o fundo transparente: o que difere do fundo (branco, preto ou a cor da arte)
+    vira o desenho. A logo recortada ganha antes o fundo que contrasta com ela. Sem logo, None."""
+    if logo is None:
         return None
     try:
-        cinza = _imagem(caminho).convert("L")
+        cinza = _imagem(logo.png, "black" if logo.clara else "white").convert("L")
     except ErroNegocio:
         return None
     from PIL import Image, ImageOps
@@ -68,7 +68,7 @@ class MarcaDagua(QWidget):
         pintor.end()
 
 
-def aplicar(pai: QWidget, caminho, tema_claro: bool) -> MarcaDagua | None:
-    """Cria a marca d'água sobre `pai` (ou None se não há logotipo válido). Tema escuro: desenho claro; claro: escuro."""
-    imagem = silhueta(caminho, QColor("#1e2a3c") if tema_claro else QColor("#ffffff"))
+def aplicar(pai: QWidget, logo: Logo | None, tema_claro: bool) -> MarcaDagua | None:
+    """Cria a marca d'água sobre `pai` (ou None se não há logo). Tema escuro: desenho claro; claro: escuro."""
+    imagem = silhueta(logo, QColor("#1e2a3c") if tema_claro else QColor("#ffffff"))
     return MarcaDagua(pai, imagem) if imagem is not None else None

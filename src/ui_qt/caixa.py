@@ -23,7 +23,7 @@ import sys
 from string import Template
 
 from PySide6.QtCore import QEvent, QPoint, Qt, QTimer
-from PySide6.QtGui import QColor, QKeySequence, QPainter, QPixmap, QShortcut
+from PySide6.QtGui import QColor, QKeySequence, QPainter, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QDialog, QFormLayout, QFrame, QGridLayout, QHBoxLayout,
                                QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow,
                                QMenu, QMessageBox, QPlainTextEdit, QPushButton, QSizePolicy, QSpinBox, QStackedWidget,
@@ -35,7 +35,6 @@ from src.controllers.produto_controller import ProdutoController
 from src.controllers import ficha_sangria
 from src.controllers.comissao_controller import LIMITE_CONFIRMAR_CENT
 from src.core.erros import ErroNegocio
-from src.core.identidade_visual import preview_logotipo
 from src.core.posicao import exemplos, parece_posicao, rotulo_do_campo
 from src.core.posicao import nome as nome_posicao
 from src.hardware.impressora_termica import ErroImpressao
@@ -46,6 +45,7 @@ from src.ui_qt import comissao
 from src.ui_qt.foto_produto import QuadroFoto
 from src.ui_qt.painel_mesas import PainelMesas, cores as cores_do_caixa
 from src.ui_qt.relogio import RelogioCaixa
+from src.ui_qt.tema import por_logo
 from src.ui_qt.grade import Grade
 
 PAGINA_SEM_OPERADOR, PAGINA_ABERTURA, PAGINA_VENDA = range(3)
@@ -64,8 +64,6 @@ QWidget#linha, QLabel { background: transparent; }
 QFrame#cabecalho_caixa { background: $quadro; border: 1px solid $quadro_borda; border-radius: 10px; }
 QLabel#nome_caixa { color: $texto; font-size: 21px; font-weight: 700; }
 QLabel#turno_caixa { color: $suave; font-size: 12px; }
-QLabel#logo_loja { background: #ffffff; border-radius: 7px; padding: 2px 6px; }
-QLabel#logo_marca { background: transparent; }
 QLabel#bandeira2 { color: $ambar; border: 2px solid $ambar; border-radius: 6px; padding: 2px 8px; font-size: 11pt;
                    font-weight: 800; }
 QLabel#aviso_fechamento { color: $ambar; border: 2px solid $ambar; border-radius: 6px; padding: 2px 8px; font-size: 11pt;
@@ -424,23 +422,8 @@ class JanelaCaixa(QMainWindow):
         cabecalho = QHBoxLayout(topo)
         cabecalho.setContentsMargins(12, 3, 8, 3)
         self.logo_loja = QLabel()
-        self.logo_loja.setObjectName("logo_loja")       # selo branco de cantos arredondados: o logotipo não fica solto
-        from src.core import marca
-        propria = marca.atual()
-        caminho_logo = self.ctx.config.loja().get("logotipo")
-        dados_logo = preview_logotipo(caminho_logo, (176, 52))
-        if dados_logo:
-            imagem = QPixmap()
-            imagem.loadFromData(dados_logo, "PNG")
-            self.logo_loja.setPixmap(imagem)
-            cabecalho.addWidget(self.logo_loja)
-            cabecalho.addSpacing(6)
-        elif propria is not None:                       # sem logotipo próprio nos dados da loja: a logo da marca exclusiva
-            self.logo_loja.setObjectName("logo_marca")
-            self.logo_loja.setPixmap(QPixmap(propria.logo).scaled(
-                176, 52, Qt.KeepAspectRatio, Qt.SmoothTransformation))
-            cabecalho.addWidget(self.logo_loja)
-            cabecalho.addSpacing(6)
+        cabecalho.addWidget(self.logo_loja)
+        self._mostrar_logo()
         identificacao = QVBoxLayout()
         identificacao.setSpacing(0)
         identificacao.addWidget(_rotulo("Frente de caixa", "nome_caixa"))
@@ -1393,6 +1376,11 @@ class JanelaCaixa(QMainWindow):
     def _modo_visual(self) -> str:
         return "claro" if self.ctx.banco.cfg("tema_visual") == "claro" else "escuro"
 
+    def _mostrar_logo(self) -> None:
+        """A logo da loja no alto da tela de venda."""
+        from src.core import visual_da_casa
+        por_logo(self.logo_loja, visual_da_casa.logo(), 176, 54, cores_do_caixa(self._modo_visual())["quadro"])
+
     def aplicar_tela_cheia(self, ligada: bool) -> None:
         """Caixa ocupando a tela toda (sem moldura) ou de volta à janela comum. O botão do cabeçalho mostra a ação seguinte."""
         if ligada:
@@ -1413,23 +1401,23 @@ class JanelaCaixa(QMainWindow):
             self.marca_dagua = None
         if not self.ctx.banco.cfg_bool("caixa_papel_de_parede", True):
             return
-        from src.core import marca
+        from src.core import visual_da_casa
         from src.ui_qt import marca_dagua
-        propria = marca.atual()
-        desenho = self.ctx.config.loja().get("logotipo") or (propria.logo if propria is not None else None)
-        self.marca_dagua = marca_dagua.aplicar(self.centralWidget(), desenho, self._modo_visual() == "claro")
+        self.marca_dagua = marca_dagua.aplicar(self.centralWidget(), visual_da_casa.logo(), self._modo_visual() == "claro")
         if self.marca_dagua is not None:
             self.marca_dagua.acompanhar()
             self.marca_dagua.show()
 
     def _aplicar_estilo(self) -> None:
-        """Atualiza os controles quando o operador alterna entre claro e escuro."""
-        from src.core import marca
+        """Atualiza os controles quando o operador alterna entre claro e escuro ou a cor e a logo da loja mudam."""
+        from src.core import visual_da_casa
         modo = self._modo_visual()
-        cara = (modo, marca.assinatura())                # a marca exclusiva pode chegar com o caixa aberto
+        # A cor, a logo e a marca exclusiva podem chegar com o caixa aberto, e o desenho do fundo pode ser desligado.
+        cara = (modo, visual_da_casa.assinatura(), self.ctx.banco.cfg_bool("caixa_papel_de_parede", True))
         if cara != getattr(self, "_estilo_cara", None):
             self._estilo_cara = cara
-            if getattr(self, "marca_dagua", None) is not None:
+            if hasattr(self, "marca_dagua"):              # a tela já está montada
+                self._mostrar_logo()
                 self._atualizar_marca_dagua()
             self.setStyleSheet(ESTILO_CAIXA.substitute(cores_do_caixa(modo)))
 
