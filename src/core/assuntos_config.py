@@ -85,7 +85,10 @@ ASSUNTOS = (
     Assunto("pix", "Pix no caixa", "QR Code com o valor certo e baixa sozinha quando o cliente paga.", (
         Cartao("Pix integrado", ("pix_integrado", "pix_no_caixa", "pix_mp_token")),
         Cartao("Ajustes do QR Code", ("pix_expira_min", "pix_email_pagador"), avancado=True)),
-            liga="pix_integrado", palavras="mercado pago qr code maquininha"),
+            liga="pix_integrado", palavras="mercado pago qr code"),
+    Assunto("maquininha", "Maquininha de cartão", "O valor vai do caixa para a maquininha e volta aprovado.", (
+        Cartao("Mercado Pago Point", ("point_ativa", "point_terminal_id", "point_imprimir", "point_pix")),),
+            liga="point_ativa", palavras="cartão crédito débito mercado pago point tef terminal"),
     Assunto("fiscal", "Nota fiscal (NFC-e)", "Cupom fiscal eletrônico. Confirme com o contador antes de mudar.", (
         Cartao("Emissão", ("nfce_emissao", "nfce_provedor", "nfce_regime_tributario", "nfce_imprimir", "nfce_pedir_cpf")),
         Cartao("Certificado e numeração", ("nfce_certificado_arquivo", "nfce_certificado_senha", "nfce_serie",
@@ -228,9 +231,16 @@ TEXTOS = {
     # pix
     "pix_integrado": ("Gerar o QR Code do Pix", "O valor já sai certo e o caixa dá baixa quando o cliente paga."),
     "pix_no_caixa": ("Mostrar o QR Code ao receber no caixa", "Desligado, só vale no pedido pelo cardápio."),
-    "pix_mp_token": ("Access Token do Mercado Pago", "O de produção, da conta da loja."),
+    "pix_mp_token": ("Access Token do Mercado Pago", "O de produção, da conta da loja. Vale para o Pix e para a maquininha."),
     "pix_expira_min": ("Validade do QR Code (minutos)", ""),
     "pix_email_pagador": ("E-mail usado como pagador", "O Mercado Pago exige um. Vazio usa o e-mail da loja."),
+    # maquininha
+    "point_ativa": ("Ligar a maquininha ao caixa", "Ao receber no cartão, o caixa pergunta: mandar para a maquininha ou só lançar "
+                                                   "no sistema."),
+    "point_terminal_id": ("Maquininha deste caixa", "Use Escolher a maquininha. O Access Token é o mesmo do Pix no caixa."),
+    "point_imprimir": ("Imprimir o comprovante na maquininha", "Só nos modelos com impressora."),
+    "point_pix": ("Receber também o Pix nela", "O QR Code aparece na maquininha, só nos modelos Smart. Com o Pix no caixa ligado, vale a "
+                                              "tela do caixa."),
     # fiscal
     "nfce_emissao": ("Emitir cupom fiscal", ""), "nfce_provedor": ("Quem envia para a SEFAZ", ""),
     "nfce_regime_tributario": ("Regime tributário", ""),

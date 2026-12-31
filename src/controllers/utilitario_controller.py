@@ -438,7 +438,7 @@ class UtilitarioController:
                 self.banco.executar(f"UPDATE caderneta SET venda_id = NULL WHERE venda_id IN ({marcas})", lote)
                 self.banco.executar(f"UPDATE repiques SET venda_id = NULL WHERE venda_id IN ({marcas})", lote)
                 # Ligadas à venda sem apagar em cascata. O pedido do totem aponta também para a cobrança Pix: sai antes dela.
-                for tabela in ("totem_pedidos", "pix_cobrancas", "quartos_vendas", "nfce_notas"):
+                for tabela in ("totem_pedidos", "pix_cobrancas", "point_cobrancas", "quartos_vendas", "nfce_notas"):
                     self.banco.executar(f"DELETE FROM {tabela} WHERE venda_id IN ({marcas})", lote)
                 self.banco.executar(f"DELETE FROM vendas WHERE id IN ({marcas})", lote)
             # Fica o turno que ainda tem venda ou que recebeu o adiantamento de uma conta fechada depois do corte.

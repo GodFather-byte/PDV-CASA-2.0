@@ -121,6 +121,8 @@ class VendasTesteController:
             return "tem fiado na caderneta"
         if self.banco.um("SELECT 1 FROM pix_cobrancas WHERE venda_id = ? AND situacao = 'aprovado' LIMIT 1", (vid,)):
             return "tem Pix recebido"
+        if self.banco.um("SELECT 1 FROM point_cobrancas WHERE venda_id = ? AND situacao IN ('aprovado', 'conferir') LIMIT 1", (vid,)):
+            return "tem cartão aprovado na maquininha"
         return None
 
     def candidatas(self, inicio: str, fim: str) -> list[dict]:
@@ -214,7 +216,7 @@ class VendasTesteController:
         antes = {"cupom": v["cupom"], "status": v["status"], "total_cent": v["total_cent"],
                  "fechada_em": v["fechada_em"], "turno_id": v["turno_id"]}
         # O pedido do totem aponta para a venda e para a cobrança Pix: sai antes das duas.
-        for tabela in ("totem_pedidos", "fila_impressao", "repiques", "quartos_vendas", "pix_cobrancas",
+        for tabela in ("totem_pedidos", "fila_impressao", "repiques", "quartos_vendas", "pix_cobrancas", "point_cobrancas",
                        "pedidos_mesa_importados", "nfce_notas"):
             self.banco.executar(f"DELETE FROM {tabela} WHERE venda_id = ?", (vid,))
         self.banco.executar("DELETE FROM pagamentos_venda WHERE venda_id = ?", (vid,))

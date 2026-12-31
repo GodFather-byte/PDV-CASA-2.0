@@ -347,6 +347,13 @@ class JanelaConfiguracoes(QDialog):
         elif "nfce_emissao" in chaves:
             self.btn_integracoes = self._botao("O que falta para emitir…", self.mostrar_integracoes)
             corpo.addWidget(self.btn_integracoes, 0, Qt.AlignmentFlag.AlignLeft)
+        elif "point_ativa" in chaves:
+            self.btn_maquininha = self._botao("Escolher a maquininha…", self.escolher_maquininha,
+                                              "Procura as maquininhas da conta do Mercado Pago e liga a deste caixa.")
+            self.btn_token_mp = self._botao("Access Token do Mercado Pago…", lambda: self.abrir_assunto("pix"),
+                                            "É o mesmo do Pix integrado e fica no assunto Pix no caixa.")
+            for botao in (self.btn_maquininha, self.btn_token_mp):
+                corpo.addWidget(botao, 0, Qt.AlignmentFlag.AlignLeft)
         elif "cardapio_digital" in chaves:
             self.btn_cardapio_qr = self._botao("Folha com o QR das mesas…", self.abrir_cardapio_qr,
                                                "Folha A4 com um QR por mesa, apontando para o cardápio na nuvem.")
@@ -798,6 +805,29 @@ class JanelaConfiguracoes(QDialog):
             return False
         from src.ui_qt.cardapio_qr import JanelaCardapioQr
         JanelaCardapioQr(self.ctx.banco, self).exec()
+        return True
+
+    def escolher_maquininha(self):
+        try:
+            self._autorizar("config")
+        except ErroNegocio as erro:
+            self.mensagem.setText(str(erro))
+            return False
+        if not (self.ctx.banco.cfg("pix_mp_token") or "").strip():
+            self.abrir_assunto("pix")
+            self.mensagem.setText("Cole aqui o Access Token do Mercado Pago, salve e volte para escolher a maquininha.")
+            return False
+        from src.controllers.point_controller import PointController
+        from src.ui_qt.cobranca_cartao import EscolherMaquininha
+        campos = self.campos["config"]
+        janela = EscolherMaquininha(PointController(self.ctx.banco), campos["point_terminal_id"].text().strip(), self)
+        janela.exec()
+        janela.deleteLater()
+        if janela.escolhida is None:
+            return False
+        campos["point_terminal_id"].setText(janela.escolhida.id)
+        campos["point_ativa"].setChecked(True)
+        self.mensagem.setText(f"Maquininha {janela.escolhida.nome} escolhida. Salve para valer.")
         return True
 
     # ------------------------------------------------ senha do painel do dono

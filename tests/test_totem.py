@@ -11,6 +11,7 @@ from src.core import seguranca
 from src.core.erros import ErroEstoqueInsuficiente, ErroNegocio
 from src.controllers.opcoes_produto_controller import OpcoesProdutoController
 from src.database.conexao import BancoDados
+from src.database.esquema import VERSAO_ESQUEMA
 from src.pagamentos.mercadopago_pix import Cobranca
 from src.totem.impressao import imprimir_teste
 from src.totem.pedidos import PedidosTotem
@@ -510,7 +511,7 @@ class TesteCombosNoTotem(BaseCaixa):
         colunas = [r[1] for r in migrado.conexao.execute("PRAGMA table_info(totem_pedidos)")]
         self.assertIn("impresso", colunas)
         self.assertIsNone(migrado.valor("SELECT impresso FROM totem_pedidos WHERE senha = 7"))
-        self.assertEqual(migrado.valor("PRAGMA user_version"), 65)
+        self.assertEqual(migrado.valor("PRAGMA user_version"), VERSAO_ESQUEMA)
 
     def _ligar_pix(self):
         self.banco.cfg_set("pix_integrado", "S")

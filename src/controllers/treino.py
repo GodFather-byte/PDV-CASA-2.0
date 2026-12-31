@@ -18,7 +18,8 @@ PRODUTOS = (("1", "AGUA (TREINO)", 300), ("2", "REFRIGERANTE (TREINO)", 600), ("
 # O que faz o caixa de treino parecer com o da loja. O resto fica no padrão do sistema.
 COPIAR = ("usar_mesas", "usar_garotas", "edicao")
 # Desligado no treino, custe o que custar: nada sai para impressora, SEFAZ ou Mercado Pago.
-SEGURAS = {"imprimir_cupom": "N", "imprimir_saida_ao_pagar": "N", "pix_integrado": "N", "nfce_emissao": "desligada", "pix_mp_token": "",
+SEGURAS = {"imprimir_cupom": "N", "imprimir_saida_ao_pagar": "N", "pix_integrado": "N", "point_ativa": "N",
+           "nfce_emissao": "desligada", "pix_mp_token": "",
            "nfce_token_homologacao": "", "nfce_token_producao": ""}
 
 

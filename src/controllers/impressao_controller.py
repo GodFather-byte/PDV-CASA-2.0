@@ -341,6 +341,10 @@ class ImpressaoController:
             for r in maquininha["linhas"]:
                 linhas.append(_lr(f"{r['tipo']} ({r['qtd']})", M(r["valor"]), w))
             linhas.append(_lr(f"TOTAL ({maquininha['qtd']})", M(maquininha["total"]), w))
+            if maquininha.get("confirmado"):               # maquininha ligada ao caixa ou Pix integrado
+                linhas += [_lr(f"  Mercado Pago confirmou ({maquininha['qtd_confirmado']})", M(maquininha["confirmado"]), w),
+                           _lr(f"  Lançado à mão ({maquininha['qtd'] - maquininha['qtd_confirmado']})",
+                               M(maquininha["total"] - maquininha["confirmado"]), w)]
 
         # 3) Vendas.
         linhas += ["", faixa("VENDAS", w), _lr("Produtos", M(resumo["venda"]), w)]

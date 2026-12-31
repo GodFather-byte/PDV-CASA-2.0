@@ -19,6 +19,11 @@ from src.core.posicao import padrao_valido, rotulo as rotulo_posicao
 # (CaixaController.cancelar_venda). Pagamento antigo sem turno (anterior à v9) conta no turno da venda, como antes.
 RECEBIDO_NO_TURNO = ("COALESCE(p.turno_id, v.turno_id) = ? "
                      "AND (v.status <> 'cancelada' OR COALESCE(p.turno_id, v.turno_id) <> v.turno_id)")
+# O Mercado Pago aprovou pelo próprio sistema (maquininha ligada ao caixa ou Pix integrado): não depende de comprovante. A que o
+# operador confirmou olhando a maquininha conta como lançada à mão.
+CONFIRMADO = ("(EXISTS (SELECT 1 FROM point_cobrancas c WHERE c.pagamento_id = p.id AND c.situacao = 'aprovado' "
+              "AND c.confirmada_por IS NULL) "
+              "OR EXISTS (SELECT 1 FROM pix_cobrancas x WHERE x.pagamento_id = p.id AND x.situacao = 'aprovado'))")
 
 
 def _horarios(texto: str) -> list[tuple[int, int]]:
@@ -231,16 +236,23 @@ class TurnoController:
         for tipo_id, r in recebidos.items():          # forma tirada do caixa mas com movimento neste turno: não pode sumir
             nome = self.banco.valor("SELECT tipo FROM tipos_pagamento WHERE id = ?", (tipo_id,), "")
             linhas.append({"tipo_id": tipo_id, "tipo": nome, "qtd": r["qtd"], "valor": r["valor"]})
-        return {"linhas": linhas, "qtd": sum(l["qtd"] for l in linhas), "total": sum(l["valor"] for l in linhas)}
+        certo = self.banco.um(
+            f"""SELECT COUNT(*) AS qtd, COALESCE(SUM(p.valor_cent - p.troco_cent), 0) AS valor
+                FROM pagamentos_venda p JOIN vendas v ON v.id = p.venda_id JOIN tipos_pagamento t ON t.id = p.tipo_pagamento_id
+                WHERE {RECEBIDO_NO_TURNO} AND t.na_gaveta = 0 AND {CONFIRMADO}""", (turno_id,))
+        return {"linhas": linhas, "qtd": sum(l["qtd"] for l in linhas), "total": sum(l["valor"] for l in linhas),
+                "qtd_confirmado": certo["qtd"], "confirmado": certo["valor"]}
 
     def maquininha_lancamentos(self, turno_id: int) -> list[dict]:
         """Cada pagamento do turno nas formas que não ficam na gaveta (cartão, Pix...), na ordem das formas e da hora: o operador
-        confere um a um com o comprovante da maquininha. Mesmo critério de `maquininha`, que dá só os totais por forma."""
+        confere um a um com o comprovante da maquininha. Mesmo critério de `maquininha`, que dá só os totais por forma.
+        `confirmado` = o Mercado Pago aprovou pelo próprio sistema (Point ou Pix integrado): esse não precisa de comprovante."""
         padrao = padrao_valido(self.banco.cfg("posicao_padrao", "comanda"))
         saida = []
         for r in self.banco.todos(
                 f"""SELECT t.id AS tipo_id, t.tipo, p.criado_em, v.cupom, v.modalidade, v.comanda, v.posicao,
-                           p.valor_cent - p.troco_cent AS valor
+                           p.valor_cent - p.troco_cent AS valor,
+                           {CONFIRMADO} AS confirmado
                     FROM pagamentos_venda p JOIN vendas v ON v.id = p.venda_id
                     JOIN tipos_pagamento t ON t.id = p.tipo_pagamento_id
                     WHERE {RECEBIDO_NO_TURNO} AND t.na_gaveta = 0 ORDER BY t.ordem, t.tipo, p.id""", (turno_id,)):
@@ -248,7 +260,7 @@ class TurnoController:
                      else "Balcão" if r["modalidade"] == "balcao" else "Caderneta" if r["modalidade"] == "caderneta"
                      else f"Entrega {r['posicao']}")
             saida.append({"tipo_id": r["tipo_id"], "tipo": r["tipo"], "criado_em": r["criado_em"], "cupom": r["cupom"],
-                          "local": local, "valor": r["valor"]})
+                          "local": local, "valor": r["valor"], "confirmado": bool(r["confirmado"])})
         return saida
 
     def sangria_do_horario(self, turno_id: int, agora: datetime | None = None) -> str | None:

@@ -36,6 +36,20 @@ class Versao:
 
 
 VERSOES: tuple[Versao, ...] = (
+    Versao("1.16.0", "2027-01-01", (
+        Item("Maquininha ligada ao caixa", "Quem usa a Point do Mercado Pago manda o valor direto para ela, e o pagamento só entra quando "
+             "aprova. Só lançar no sistema continua à mão, na mesma tela. Fica em Configurações, Maquininha de cartão."),
+        Item("Leve a maquininha até o cliente", "Mande a cobrança, leve a maquininha até a mesa ou o quarto e siga atendendo: o cartão entra "
+             "sozinho na conta certa quando aprovar."),
+        Item("Fechamento do cartão mais rápido", "A conferência separa o que a maquininha já confirmou do que foi lançado à mão, para "
+             "conferir só o que precisa."),
+        Item("Devolver no cartão", "Em Operações, Maquininha, o supervisor devolve o valor ao cliente sem procurar no aplicativo.",
+             nivel=3),
+        Item("Conta já paga no mapa", "A comanda que já recebeu tudo mostra no cartão dela: Paga, só falta fechar."),
+        Item("Juntar comanda com Pix", "Comanda com uma tentativa de Pix que não foi paga volta a poder ser passada para outra."),
+        Item("Limpeza de movimento", "Volta a funcionar em loja com Pix, quartos, comissões ou nota fiscal. A venda com nota fica guardada.",
+             nivel=4),
+    )),
     Versao("1.15.0", "2026-12-31", (
         Item("Consultar preço no F1", "Passe o leitor ou digite o nome e veja o preço, o gelado, o de atacado e o saldo, sem lançar nada "
              "na venda."),
