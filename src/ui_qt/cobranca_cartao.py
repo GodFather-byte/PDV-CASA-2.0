@@ -11,7 +11,8 @@ from __future__ import annotations
 
 import logging
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future
+from threading import Thread
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import (QAbstractItemView, QDialog, QHBoxLayout, QHeaderView, QListWidget, QListWidgetItem, QProgressBar,
@@ -37,12 +38,12 @@ TIPO = {"credit_card": "Crédito", "debit_card": "Débito", "voucher_card": "Val
 
 
 class Rede(QObject):
-    """Uma chamada de rede por vez, fora da linha da tela. `depois(valor, erro)` volta na linha da tela."""
+    """Uma chamada de rede por vez, fora da linha da tela. `depois(valor, erro)` volta na linha da tela. A linha é `daemon`: pedido
+    pendurado sem internet não segura o programa na hora de fechar ou de trocar de versão."""
     sincrona = False               # os testes ligam: responde na hora (mas de outra linha, como na loja)
 
     def __init__(self, pai=None):
         super().__init__(pai)
-        self._executor: ThreadPoolExecutor | None = None
         self._atual = None
         self._relogio = QTimer(self)
         self._relogio.setInterval(120)
@@ -55,16 +56,21 @@ class Rede(QObject):
     def rodar(self, funcao, depois) -> bool:
         if self._atual is not None:
             return False
+        futuro: Future = Future()
+        Thread(target=self._trabalhar, args=(funcao, futuro), name="maquininha", daemon=True).start()
         if self.sincrona:
-            with ThreadPoolExecutor(max_workers=1) as linha:
-                futuro = linha.submit(funcao)
             self._responder(futuro, depois)
             return True
-        if self._executor is None:
-            self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="maquininha")
-        self._atual = (self._executor.submit(funcao), depois)
+        self._atual = (futuro, depois)
         self._relogio.start()
         return True
+
+    @staticmethod
+    def _trabalhar(funcao, futuro: Future) -> None:
+        try:
+            futuro.set_result(funcao())
+        except Exception as falha:  # noqa: BLE001 - quem chamou decide
+            futuro.set_exception(falha)
 
     def _olhar(self) -> None:
         if self._atual is None:
@@ -78,19 +84,14 @@ class Rede(QObject):
         self._responder(futuro, depois)
 
     @staticmethod
-    def _responder(futuro, depois) -> None:
-        try:
-            valor, erro = futuro.result(), None
-        except Exception as falha:  # noqa: BLE001 - quem chamou decide
-            valor, erro = None, falha
-        depois(valor, erro)
+    def _responder(futuro: Future, depois) -> None:
+        erro = futuro.exception()
+        depois(None if erro is not None else futuro.result(), erro)
 
     def parar(self) -> None:
+        """Quem está no ar termina sozinho e a resposta é descartada."""
         self._relogio.stop()
         self._atual = None
-        if self._executor is not None:
-            self._executor.shutdown(wait=False, cancel_futures=True)
-            self._executor = None
 
 
 class JanelaCobrancaCartao(QDialog):
