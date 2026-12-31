@@ -51,8 +51,9 @@ próprio da E&A Superações, aplicativo Android do painel e da central, nuvem r
 - Caixa 2 em rede não vende sem o principal: só deixa de congelar. O dono não quer mais ligar caixas novos em rede.
 - Quem gravar `PedidoOnline` por outro caminho precisa chamar `sem_pedidos.chegou`.
 
-**Próxima versão, já combinada: maquininha Mercado Pago Point em todas as lojas.** Regra do dono: sempre dois caminhos,
-mandar para a Point ou só lançar no sistema. Na boate a maquininha vai até o quarto e o pagamento é lançado depois.
+**Maquininha Mercado Pago Point: pronta na branch `maquininha-dois-caminhos` (PR 304, rascunho) e parada.** Dono, 31/12 16:32: ainda não é
+para levar aos caixas, porque falta criar as contas do Mercado Pago dos clientes. Não juntar nem publicar até ele pedir; as próximas versões
+dos caixas saem sem ela. Regra dele: sempre dois caminhos, mandar para a Point ou só lançar no sistema.
 
 ## Continua pendente com o dono
 
