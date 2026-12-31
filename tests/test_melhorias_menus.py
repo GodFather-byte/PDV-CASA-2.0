@@ -21,9 +21,10 @@ class TesteMenusMelhoriasQt(BaseQt):
         janela = self.principal()
         estados = {chave: botao.isEnabled() for chave, botao in janela.botoes.items()}
         # Sem busca só fica escondido o que a casa não usa (ex.: tutorial de clientes sem caderneta nem delivery) e o que
-        # é de outra edição (o hotel é só do Will Hotel; o totem é só do Will Restaurante).
+        # é de outra edição (o hotel é só do Will Hotel; o totem é só do Will Restaurante). "Caixas da loja" só aparece
+        # em quem já ligou um caixa ao outro: cada caixa agora trabalha separado e se junta no painel do dono.
         escondidos = {chave for chave, botao in janela.botoes.items() if botao.isHidden()}
-        self.assertLessEqual(escondidos, {"tutorial_cliente", "hotel", "totem"})
+        self.assertLessEqual(escondidos, {"tutorial_cliente", "hotel", "totem", "caixas_loja"})
         janela.busca_modulos.setText("promocoes")
         self.assertFalse(janela.botoes["promocoes"].isHidden())
         self.assertTrue(janela.botoes["estoque"].isHidden())
