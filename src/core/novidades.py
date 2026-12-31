@@ -37,6 +37,8 @@ class Versao:
 
 VERSOES: tuple[Versao, ...] = (
     Versao("1.15.0", "2026-12-31", (
+        Item("Consultar preço no F1", "Passe o leitor ou digite o nome e veja o preço, o gelado, o de atacado e o saldo, sem lançar nada "
+             "na venda."),
         Item("Cadastro pelo leitor", "Passe o produto no leitor: nome, grupo e NCM já vêm preenchidos quando o código é conhecido, e o "
              "preço sai do custo e da margem. Enter salva e chama o próximo. Fica em Produtos, Cadastrar pelo leitor.", nivel=3),
         Item("Completar o cadastro", "Uma lista mostra o que está sem preço, sem custo, sem código de barras, sem NCM ou vendendo abaixo "

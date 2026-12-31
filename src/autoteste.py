@@ -48,6 +48,7 @@ MODULOS = [
     'src.ui_qt.cardapio_qr',
     'src.ui_qt.produto_novo',
     'src.ui_qt.cadastro_agil',
+    'src.ui_qt.consulta_preco',
     'src.ui_qt.completar_cadastro',
     'src.controllers.cadastro_agil',
     'src.controllers.ficha_barras',

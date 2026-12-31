@@ -522,7 +522,7 @@ class JanelaCaixa(QMainWindow):
         esc.activated.connect(self.esc_caixa)
         QShortcut(QKeySequence("Ctrl+F"), self).activated.connect(self.alternar_tela_cheia)
         QShortcut(QKeySequence("Ctrl+Q"), self).activated.connect(self.alterar_quantidade)
-        for tecla, acao in (("F4", self.foco_posicao), ("F5", self.caderneta), ("F6", self.entrega),
+        for tecla, acao in (("F1", self.consultar_preco), ("F4", self.foco_posicao), ("F5", self.caderneta), ("F6", self.entrega),
                             ("F8", self.pre_conta), ("F9", self.repique),
                             ("F10", self.transferir_mesa), ("F2", self.balanca), ("F11", self.gaveta),
                             ("Ctrl+R", self.rodizio), ("Ctrl+Shift+P", self.recarga),
@@ -822,6 +822,7 @@ class JanelaCaixa(QMainWindow):
         menu = QMenu(self.btn_operacoes)
         self.acoes = {}
         for chave, titulo, acao in (
+                ("consultar_preco", "Consultar preço (F1)", self.consultar_preco),
                 ("desconto", "Desconto", self.desconto), ("servico", "Serviço manual / automático", self.servico),
                 ("observacao", "Observação do item", self.observacao_item),
                 ("quantidade", "Alterar quantidade do item (Ctrl+Q)", self.alterar_quantidade),
@@ -2466,6 +2467,24 @@ class JanelaCaixa(QMainWindow):
         self._esconder_produtos()
         self.ent_codigo.setText(p["nome"])
         self.lancar_item(pedir_quantidade=not digitada, produto_id=produto_id)
+
+    def consultar_preco(self) -> None:
+        """F1: quanto custa, sem lançar. O que estiver digitado no campo do código já entra na consulta."""
+        if self.ctx.operador is None or self._ocupado or self._fechando_venda:
+            return
+        from src.ui_qt.consulta_preco import JanelaConsultaPreco
+        digitado = "" if self._achado is not None else self.ent_codigo.text().strip()
+        self._esconder_produtos()
+        janela = JanelaConsultaPreco(self.ctx, self, digitado)
+        escolhidos: list[int] = []
+        janela.lancar.connect(escolhidos.append)
+        janela.exec()
+        janela.deleteLater()
+        self.ent_codigo.clear()
+        if escolhidos:
+            self._produto_do_botao(escolhidos[0])
+        else:
+            self.ent_codigo.setFocus()
 
     def _arrumar_mais_vendidos(self) -> None:
         if self.ctx.operador is None or not (self.ctx.acesso.pode(self.ctx.operador, "cad_produtos") or self._pedir_supervisor(

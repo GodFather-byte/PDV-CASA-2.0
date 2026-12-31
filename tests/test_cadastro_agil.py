@@ -482,5 +482,68 @@ class TesteTelaCompletar(BaseCaixaQt):
         self.assertEqual(abertas, ["JanelaCadastroAgil", "JanelaCompletar"])
 
 
+@unittest.skipIf(QApplication is None, "PySide6 não instalado")
+class TesteConsultaDePreco(BaseCaixaQt):
+    """F1: responde quanto custa sem criar venda nem item."""
+
+    def setUp(self):
+        super().setUp()
+        self.abrir_turno()
+        sub = self.banco.valor("SELECT MIN(id) FROM subgrupos")
+        regra = CadastroAgil(self.banco, self.ctx.operador_id)
+        self.lata = regra.cadastrar(SKOL, "SKOL LATA 350ML", 500, sub, estoque=24, preco_gelada_cent=600)["id"]
+        self.litrao = regra.cadastrar("", "SKOL LITRAO", 1200, sub)["id"]
+
+    def consulta(self, texto=""):
+        from src.ui_qt.consulta_preco import JanelaConsultaPreco
+        j = JanelaConsultaPreco(self.ctx, inicial=texto)
+        self.addCleanup(j.deleteLater)
+        j.show()
+        return j
+
+    def test_leitor_mostra_preco_gelada_e_saldo_sem_mexer_na_venda(self):
+        j = self.consulta(SKOL)
+        self.assertEqual((j.nome.text(), j.preco.text()), ("SKOL LATA 350ML", "R$ 5,00"))
+        self.assertEqual(j.detalhe.text(), "Gelada: R$ 6,00.\nEm estoque: 24.")
+        self.assertFalse(j.lista.isVisible())
+        self.assertEqual(self.banco.valor("SELECT COUNT(*) FROM vendas"), 0)
+
+    def test_nome_lista_os_parecidos_e_as_setas_trocam(self):
+        j = self.consulta("skol")
+        self.assertEqual(j.lista.count(), 2)
+        self.assertEqual(j.nome.text(), "SKOL LATA 350ML")
+        j._andar(1)
+        self.assertEqual((j.nome.text(), j.preco.text()), ("SKOL LITRAO", "R$ 12,00"))
+        j.busca.setText("nada parecido")
+        self.assertFalse(j.procurar())
+        self.assertIn("Nenhum produto", j.mensagem.text())
+        self.assertFalse(j.btn_lancar.isEnabled())
+
+    def test_promocao_e_atacado_aparecem(self):
+        self.banco.executar("UPDATE produtos SET promo_de = '2000-01-01', promo_ate = '2099-12-31', promo_preco_cent = 400, "
+                            "atacado_qtd = 12, preco_atacado_cent = 380 WHERE id = ?", (self.lata,))
+        j = self.consulta(SKOL)
+        self.assertEqual(j.preco.text(), "R$ 4,00")
+        self.assertIn("O preço normal é R$ 5,00", j.detalhe.text())
+        self.assertIn("A partir de 12: R$ 3,80 cada.", j.detalhe.text())
+
+    def test_f1_no_caixa_leva_o_que_foi_digitado_e_pode_por_na_venda(self):
+        from src.ui_qt import consulta_preco
+        caixa = self.janela()
+        abertas = []
+
+        def exec_falso(janela):
+            abertas.append(janela.nome.text())
+            janela.pedir_lancamento()
+            return 1
+        caixa.ent_codigo.setText("litrao")
+        with mock.patch.object(consulta_preco.JanelaConsultaPreco, "exec", exec_falso), \
+                mock.patch.object(caixa, "_produto_do_botao") as lancou:
+            caixa.consultar_preco()
+        self.assertEqual(abertas, ["SKOL LITRAO"])
+        lancou.assert_called_once_with(self.litrao)
+        self.assertEqual(caixa.acoes["consultar_preco"].text(), "Consultar preço (F1)")
+
+
 if __name__ == "__main__":
     unittest.main()

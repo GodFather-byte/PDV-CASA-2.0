@@ -1,4 +1,4 @@
 -c requirements.txt
 pyinstaller>=6,<7
-cryptography>=43,<47
+cryptography>=50,<52
 nuitka>=4.3,<5
