@@ -55,10 +55,11 @@ class JanelaMaquinas(QDialog):
         self.btn_recarregar = QPushButton("Descartar alterações")
         self.btn_teste = QPushButton("Imprimir página de teste")
         self.btn_gaveta = QPushButton("Testar abertura da gaveta")
+        self.btn_maquininha = QPushButton("Procurar maquininha")
         self._botoes = (self.btn_salvar, self.btn_recarregar,
-                        self.btn_teste, self.btn_gaveta)
+                        self.btn_teste, self.btn_gaveta, self.btn_maquininha)
         for botao, acao in zip(self._botoes, (
-                self.salvar, self.recarregar, self.testar_impressao, self.testar_gaveta)):
+                self.salvar, self.recarregar, self.testar_impressao, self.testar_gaveta, self.procurar_maquininha)):
             botao.clicked.connect(acao)
             barra.addWidget(botao)
         fechar = QPushButton("Fechar")
@@ -195,6 +196,24 @@ class JanelaMaquinas(QDialog):
         self.mensagem.setText(
             "Envio solicitado. Confira a abertura física da gaveta." if gaveta else
             "Envio solicitado. Confira se o papel realmente saiu.")
+        return True
+
+    def procurar_maquininha(self):
+        """Lista as maquininhas da conta do Mercado Pago e preenche a deste caixa (falta Salvar)."""
+        from src.controllers.maquininha_controller import MaquininhaController
+        from src.ui_qt.caixa import Dialogos
+        from src.ui_qt.maquininha import escolher_maquininha
+        try:
+            self._autorizar()
+            escolhida = escolher_maquininha(MaquininhaController(self.ctx.banco), Dialogos(self))
+        except ErroNegocio as erro:
+            self.mensagem.setText(str(erro))
+            return False
+        if escolhida is None:
+            return False
+        self.campos["maquininha_terminal"].setText(escolhida)
+        self.mensagem.setText("Maquininha escolhida. Clique em Salvar e ligue a Maquininha integrada em Configurações > "
+                              "Integrações.")
         return True
 
     def testar_impressao(self):

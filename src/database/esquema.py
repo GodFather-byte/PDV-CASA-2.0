@@ -5,7 +5,7 @@ datas em texto ISO local. Booleanos sao INTEGER 0/1.
 """
 
 
-VERSAO_ESQUEMA = 65
+VERSAO_ESQUEMA = 66
 
 PAGAMENTOS_ITENS_DDL = [
     """CREATE TABLE IF NOT EXISTS pagamentos_itens (
@@ -263,7 +263,8 @@ MAQUINAS_DDL = """CREATE TABLE IF NOT EXISTS maquinas (
     impressora_remota_endereco TEXT,
     impressora_termica_logotipo INTEGER NOT NULL DEFAULT 0,
     impressora_papel_mm INTEGER NOT NULL DEFAULT 0,
-    impressora_letra TEXT NOT NULL DEFAULT 'normal'
+    impressora_letra TEXT NOT NULL DEFAULT 'normal',
+    maquininha_terminal TEXT
 )"""
 
 TABELAS = [
@@ -346,6 +347,33 @@ TABELAS = [
         aprovada_em TEXT
     )""",
     "CREATE INDEX IF NOT EXISTS ix_pix_venda ON pix_cobrancas(venda_id)",
+    # Maquininha integrada (v66): cada valor mandado para ela. A linha nasce ANTES do envio (`referencia` é a chave de
+    # idempotência), então nem queda de luz perde uma cobrança de vista. `enviada` = pode ter chegado à empresa.
+    # `confirmacao`: quem disse o resultado: 'provedor', 'manual' (o operador, olhando a maquininha), 'divergente' (o
+    # operador disse uma coisa e a empresa disse outra depois) ou 'removido' (saiu da venda sem estorno).
+    """CREATE TABLE IF NOT EXISTS maquininha_cobrancas (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        venda_id INTEGER REFERENCES vendas(id) ON DELETE SET NULL,
+        tipo_pagamento_id INTEGER NOT NULL REFERENCES tipos_pagamento(id),
+        valor_cent INTEGER NOT NULL CHECK (valor_cent > 0),
+        forma TEXT NOT NULL,
+        provedor TEXT NOT NULL,
+        maquininha TEXT NOT NULL,
+        terminal INTEGER NOT NULL DEFAULT 1,
+        referencia TEXT NOT NULL UNIQUE,
+        provedor_id TEXT,
+        enviada INTEGER NOT NULL DEFAULT 0,
+        situacao TEXT NOT NULL DEFAULT 'pendente'
+            CHECK (situacao IN ('pendente','conferir','aprovado','recusado','cancelado','expirado','erro','estornado')),
+        confirmacao TEXT NOT NULL DEFAULT '',
+        mensagem TEXT NOT NULL DEFAULT '',
+        pagamento_id INTEGER REFERENCES pagamentos_venda(id) ON DELETE SET NULL,
+        operador_id INTEGER,
+        criada_em TEXT NOT NULL,
+        resolvida_em TEXT
+    )""",
+    "CREATE INDEX IF NOT EXISTS ix_maquininha_venda ON maquininha_cobrancas(venda_id)",
+    "CREATE INDEX IF NOT EXISTS ix_maquininha_situacao ON maquininha_cobrancas(situacao)",
     # Autoatendimento (v64): cada pedido do totem ou do atendente vira uma comanda normal. `segredo` só o
     # aparelho que criou o Pix conhece (não vai para o papel nem para a lista do funcionário). `ticket` é o
     # texto que saiu na cozinha, para reimprimir igual. `impresso` (v65) diz se a térmica aceitou: NULL ainda
@@ -1344,6 +1372,8 @@ AUDITORIA = [
 # comando SQL ou ("coluna", tabela, nome, definição), que só adiciona a coluna se ela ainda não existir.
 # ("copiar_colunas", origem, destino) copia pelos nomes reais, preservando os defaults de campos novos.
 MIGRACOES = {
+    # v66: maquininha integrada. A tabela maquininha_cobrancas nasce em TABELAS; cada computador guarda a maquininha dele.
+    66: [("coluna", "maquinas", "maquininha_terminal", "TEXT")],
     # v65: o totem guarda se a comanda saiu na impressora da cozinha. NULL = pedido antigo ou Pix ainda aberto.
     65: [("coluna", "totem_pedidos", "impresso", "INTEGER")],
     # v64: pedidos do totem e do atendente. A tabela nasce em TABELAS (CREATE IF NOT EXISTS); banco antigo só avança a versão.

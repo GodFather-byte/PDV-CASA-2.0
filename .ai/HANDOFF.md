@@ -1,3 +1,12 @@
+# Handoff: maquininha integrada (Point, do Mercado Pago), em rascunho
+
+Pedido do dono em 31/12: "Começa no Mercado Pago". Escolheu a forma no caixa, o valor aparece na maquininha e a venda recebe
+quando aprova. Tudo em `docs/MAQUININHA.md`. Vem desligada; sem versão nova (`VERSAO` não mudou) e sem nada na nuvem.
+Falta: rodar contra o dispositivo virtual (segredo `MP_POINT_TOKEN_TESTE`, colado pelo dono, workflow "Maquininha
+virtual"), provar numa Point de verdade e o dono decidir a publicação. O esquema do banco sobe para 66.
+
+---
+
 # Handoff: versão 1.14.68, entrar como ADM sem fechar o sistema
 
 Pedido do dono em 31/12. O modo ADM já existia no caixa, mas no Windows o caixa (janela filha, em tela cheia) ficava por

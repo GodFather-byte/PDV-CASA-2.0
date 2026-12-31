@@ -1,0 +1,31 @@
+# Prova a maquininha integrada contra o Mercado Pago, com o dispositivo virtual de testes (nenhum dinheiro de verdade).
+# Precisa do segredo MP_POINT_TOKEN_TESTE (Access Token de TESTE da aplicação Point), colado pelo dono em
+# Settings > Secrets and variables > Actions. Sem ele, só avisa que não testou.
+name: Maquininha virtual
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [maquininha-point]
+    paths: ["src/pagamentos/**", "tools/testar_point.py", ".github/workflows/maquininha-virtual.yml"]
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+
+jobs:
+  point:
+    name: Point virtual
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install --require-hashes -r requirements.txt
+      - run: python -m tools.testar_point --opcional
+        env:
+          MP_POINT_TOKEN_TESTE: ${{ secrets.MP_POINT_TOKEN_TESTE }}

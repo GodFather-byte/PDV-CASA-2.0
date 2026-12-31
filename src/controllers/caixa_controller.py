@@ -910,6 +910,12 @@ class CaixaController(DivisaoContaMixin):
                 self.recalcular(venda_id)              # o crédito acrescenta a taxa ao total da venda
         return pid
 
+    def pode_remover_pagamento(self, pagamento_id: int) -> bool:
+        """`remover_pagamento` aceitaria? Para a tela não estornar na maquininha um pagamento que vai continuar na venda."""
+        p = self.banco.um("SELECT p.turno_id, v.status FROM pagamentos_venda p JOIN vendas v ON v.id = p.venda_id "
+                          "WHERE p.id = ?", (pagamento_id,))
+        return p is not None and p["status"] in ABERTAS and not self._de_outro_turno(p["turno_id"], self.turnos.atual())
+
     def remover_pagamento(self, pagamento_id: int) -> None:
         p = self.banco.um("SELECT venda_id, turno_id FROM pagamentos_venda WHERE id = ?", (pagamento_id,))
         if p is None:
@@ -1377,6 +1383,7 @@ class CaixaController(DivisaoContaMixin):
         self.banco.executar("UPDATE itens_venda SET venda_id = ? WHERE venda_id = ?", (destino_id, origem_id))
         self.banco.executar("UPDATE pagamentos_venda SET venda_id = ? WHERE venda_id = ?", (destino_id, origem_id))
         self.banco.executar("UPDATE repiques SET venda_id = ? WHERE venda_id = ?", (destino_id, origem_id))
+        self.banco.executar("UPDATE maquininha_cobrancas SET venda_id = ? WHERE venda_id = ?", (destino_id, origem_id))
         # O desconto dado na origem vale também na conta juntada: soma ao do destino, em valor (o percentual de cada uma
         # vira o valor que ele dava, que é o que o cliente já viu na pré-conta).
         desconto = self.banco.valor("SELECT desconto_cent FROM vendas WHERE id = ?", (origem_id,), 0)
