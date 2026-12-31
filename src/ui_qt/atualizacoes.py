@@ -193,7 +193,9 @@ class JanelaAtualizacoes(QDialog):
                                       "aberta). Com o turno fechado, o programa também instala sozinho.")
         elif aviso is None:
             self.titulo.setText("Nenhuma atualização pendente.")
-            self.notas.clear()
+            from src.core import edicao, novidades
+            self.notas.setPlainText(f"Você usa a versão {VERSAO}.\n\n"
+                                    + novidades.notas(VERSAO, edicao.atual().chave).replace("\n", "\n\n"))
         else:
             self.titulo.setText(
                 f"Versão {aviso['ultima']} disponível. Você usa a {aviso['versao_instalada']}."
