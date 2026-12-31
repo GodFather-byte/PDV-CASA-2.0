@@ -85,7 +85,7 @@ class TesteVariasLojas(BaseNuvem):
         self.vincular()
         r = self.trocar("ADEGA-2")
         self.assertEqual(r.status_code, 200, r.text)
-        self.assertEqual(r.json()["loja"], {"chave": "ADEGA-2", "nome": "Adega 2"})
+        self.assertEqual(r.json()["loja"], {"chave": "ADEGA-2", "nome": "Adega 2", "marca": ""})
         nova = {"Authorization": f"Bearer {r.json()['token']}"}
         self.assertEqual(self.http.get("/v1/painel/resumo", headers=self.dono).status_code, 401)   # a sessão antiga acabou
         resumo = self.http.get("/v1/painel/resumo", headers=nova).json()
