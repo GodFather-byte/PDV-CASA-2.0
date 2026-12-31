@@ -50,6 +50,7 @@ class Loja(Base):
     licenca_ate = Column(String, nullable=True)     # AAAA-MM-DD: até quando a assinatura está paga (backend.lojas assinatura)
     edicao = Column(String, nullable=True)          # programa da loja (willpdv, willadega); vazio = WillPDV
     grupo_id = Column(Integer, nullable=True)       # rede do dono (tabela grupos); vazio = loja avulsa
+    unidade = Column(String, nullable=True)         # loja física ("Loja 2"): junta no painel os caixas do mesmo lugar
 
 
 class Versao(Base):
@@ -100,7 +101,7 @@ Base.metadata.create_all(bind=engine)
 def _acrescentar_colunas() -> None:
     """create_all não altera tabela existente: colunas novas de tabelas que já existiam entram aqui."""
     from sqlalchemy import inspect, text
-    novas = {"lojas": {"licenca_ate": "VARCHAR", "edicao": "VARCHAR", "grupo_id": "INTEGER"},
+    novas = {"lojas": {"licenca_ate": "VARCHAR", "edicao": "VARCHAR", "grupo_id": "INTEGER", "unidade": "VARCHAR"},
              "pacotes_atualizacao": {"zip_url": "VARCHAR", "zip_sha256": "VARCHAR", "zip_tamanho": "INTEGER",
                                      "assinatura_zip": "VARCHAR"},
              "relatorios_horario": {"dois_periodos": "BOOLEAN"}}
@@ -188,6 +189,7 @@ async def _cache_de_leitura(request, call_next):
         _relatorio_horario.disparar_em_segundo_plano()    # só memória; vendas de um horário (a noite) quando ele fecha
         _contador.disparar_em_segundo_plano()             # só memória; no dia 1º manda o mês anterior ao contador
         _alertas_fornecedor.disparar_em_segundo_plano()   # só memória; de carona, caixa caído e erro novo
+        _avisos_celular.disparar_resumo()                 # só memória; de manhã, o resumo de ontem no celular
     except Exception:                                     # noqa: BLE001 - nunca atrapalha a requisição
         log.error("Disparo do relatório diário falhou.")
     resposta = await tratar(request, call_next)
@@ -621,6 +623,16 @@ _recados.instalar(app, Loja)
 from backend import avisos_celular as _avisos_celular  # noqa: E402
 
 _avisos_celular.instalar(app)
+
+# Quanto do que vendeu é mercadoria, taxa, despesa e lucro (backend/separacao.py).
+from backend import separacao as _separacao  # noqa: E402
+
+_separacao.instalar(app)
+
+# Caixas separados com o cadastro igual: produto e preço valendo na rede toda (backend/rede_produtos.py).
+from backend import rede_produtos as _rede_produtos  # noqa: E402
+
+_rede_produtos.instalar(app)
 
 # Retaguarda na nuvem: espelho dos cadastros e fila de alterações que o caixa aplica (backend/retaguarda.py).
 from backend import retaguarda as _retaguarda  # noqa: E402

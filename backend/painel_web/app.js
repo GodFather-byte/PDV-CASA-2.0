@@ -1514,6 +1514,7 @@
           $("avisos-diferenca").value = reaisSimples(dados.config.diferenca_cent);
           $("avisos-sangria").value = reaisSimples(dados.config.sangria_cent);
           $("avisos-cancelamento").value = reaisSimples(dados.config.cancelamento_cent);
+          $("avisos-resumo").checked = dados.config.resumo !== false;
         } });
     } catch (e) { $("avisos-situacao").textContent = e.message || "Não consegui carregar os avisos."; }
   }
@@ -1524,7 +1525,8 @@
     try {
       await chamarApi("/avisos/config", { metodo: "POST", corpo: {
         fechamento: $("avisos-fechamento").value, diferenca_cent: centavosDoCampo("avisos-diferenca"),
-        sangria_cent: centavosDoCampo("avisos-sangria"), cancelamento_cent: centavosDoCampo("avisos-cancelamento") } });
+        sangria_cent: centavosDoCampo("avisos-sangria"), cancelamento_cent: centavosDoCampo("avisos-cancelamento"),
+        resumo: $("avisos-resumo").checked } });
       $("avisos-status").textContent = "Limites salvos.";
     } catch (e) { $("avisos-status").textContent = e.message || "Não consegui salvar."; }
     botao.disabled = false;
@@ -1778,13 +1780,13 @@
   }
 
   function renderizarLucro(d) {
-    $("lucro-faturamento").textContent = formatarCentavos(d.faturamento_cent);
-    $("lucro-desconto").textContent = formatarCentavos(d.desconto_cent);
-    $("lucro-custo").textContent = dinheiroOuTraco(d.custo_cent, d.cmv_sincronizado);
-    $("lucro-valor").textContent = dinheiroOuTraco(d.lucro_cent, d.cmv_sincronizado);
-    $("lucro-margem").textContent = d.cmv_sincronizado
-      ? "Margem " + (d.margem || "—")
-      : "O caixa ainda não enviou o custo.";
+    if (window.SeparacaoWill) {
+      window.SeparacaoWill.montar($("separacao-relatorio"), d.separacao, {
+        temRede: !!redeGuardada(),
+        enviar: (caminho, corpo) => chamarApi("/separacao" + caminho, { metodo: "POST", corpo }),
+        recarregar: () => carregarLucro().catch(() => {}),
+      });
+    }
     const nota = $("nota-lucro");
     nota.hidden = !d.parcial;
     nota.textContent = d.parcial
@@ -2169,7 +2171,10 @@
     const parte = total > 0 ? Math.round((loja.faturamento_cent || 0) * 100 / total) : 0;
     const vendas = loja.vendas === undefined || loja.vendas === null ? null
       : loja.vendas + (loja.vendas === 1 ? " venda" : " vendas");
-    const lucro = temCusto ? "lucro " + formatarCentavos(loja.lucro_cent) + (loja.margem && loja.margem !== "—" ? " (" + loja.margem + ")" : "") : null;
+    const s = loja.separacao;
+    const lucro = !temCusto || !s || !s.vendas_cent ? null
+      : window.SeparacaoWill && window.SeparacaoWill.incompleto(s) ? "falta informar custo"
+        : "mercadoria " + formatarCentavos(s.mercadoria_cent) + " · lucro " + formatarCentavos(s.lucro_cent);
     const ticket = loja.ticket_medio_cent === undefined || loja.ticket_medio_cent === null
       ? null : "ticket " + formatarCentavos(loja.ticket_medio_cent);
     const situacao = situacaoNaRede(loja);
@@ -2216,9 +2221,7 @@
     const dados = await chamarApi("/rede?de=" + encodeURIComponent(de) + "&ate=" + encodeURIComponent(ate));
     if (estado.modo !== "rede") return;                   // o dono abriu uma loja enquanto a resposta vinha
     $("rede-faturamento").textContent = formatarCentavos(dados.faturamento_cent);
-    $("rede-custo").textContent = dados.cmv_sincronizado ? formatarCentavos(dados.custo_cent) : "—";
-    $("rede-lucro").textContent = dados.cmv_sincronizado ? formatarCentavos(dados.lucro_cent) : "—";
-    $("rede-margem").textContent = dados.cmv_sincronizado ? "Margem " + (dados.margem || "—") : "";
+    if (window.SeparacaoWill) $("separacao-rede").replaceChildren(window.SeparacaoWill.resumo(dados.separacao));
     const porLoja = (dados.por_loja || []).slice().sort((a, b) => (b.faturamento_cent || 0) - (a.faturamento_cent || 0)
       || String(a.nome).localeCompare(String(b.nome)));
     const parados = porLoja.filter((l) => situacaoNaRede(l).alerta).length;
@@ -2226,7 +2229,26 @@
       + (parados ? " · " + parados + (parados === 1 ? " sem enviar" : " sem enviar") : " · todas enviando");
     const lojas = $("lista-rede-lojas");
     limpar(lojas);
-    porLoja.forEach((loja) => lojas.append(cartaoDaLojaNaRede(loja, dados.faturamento_cent || 0, dados.cmv_sincronizado)));
+    // Caixas da mesma loja (o fornecedor dá o nome na central) aparecem juntos, com a soma no título.
+    const juntas = new Map();
+    porLoja.forEach((loja) => {
+      const chave = loja.unidade || "";
+      if (!juntas.has(chave)) juntas.set(chave, []);
+      juntas.get(chave).push(loja);
+    });
+    [...juntas].sort(([a], [b]) => (a === "") - (b === "") || a.localeCompare(b, "pt-BR", { numeric: true })).forEach(([nome, daqui]) => {
+      if (nome) {
+        lojas.append(el("li", { class: "rede-grupo" },
+          el("span", { text: nome + " · " + daqui.length + (daqui.length === 1 ? " caixa" : " caixas") }),
+          el("span", { text: formatarCentavos(daqui.reduce((t, l) => t + (l.faturamento_cent || 0), 0)) })));
+      } else if (juntas.size > 1) lojas.append(el("li", { class: "rede-grupo" }, el("span", { text: "Outras" })));
+      daqui.forEach((loja) => lojas.append(cartaoDaLojaNaRede(loja, dados.faturamento_cent || 0, dados.cmv_sincronizado)));
+    });
+    if (window.RedeWill && !estado.redeMontada) {
+      estado.redeMontada = true;
+      window.RedeWill.montar({ iguais: $("bloco-caixas-iguais"), estoque: $("bloco-estoque-rede"),
+        chamar: (caminho, corpo) => chamarApi(caminho, corpo === undefined ? {} : { metodo: "POST", corpo }) });
+    }
     if (!porLoja.length) lojas.append(el("li", { class: "vazio", text: "Nenhuma loja ativa nesta rede." }));
     const formas = $("lista-rede-formas");
     limpar(formas);
@@ -2253,6 +2275,7 @@
     Object.assign(estado, { resumo: null, historico: null, ranking: null, periodo: null, vendas: null, dia: null,
       paginaVendas: 1, lojas: null, mesAtual: null, carregando: false });
     estado.modo = "loja";
+    estado.redeMontada = false;
     $("tela-rede").hidden = true;
     guardarSessao(dados, chave);
     gravarArmazenamento(REDE_ULTIMA, chave);
@@ -2337,6 +2360,10 @@
     const v = r.vendas || {};
     const loja = r.loja || estado.loja;
     if (loja && loja.nome) $("nome-loja").textContent = loja.nome;
+
+    const separado = $("separacao-hoje");
+    separado.hidden = !(window.SeparacaoWill && r.separacao && r.separacao.vendas_cent > 0);
+    if (!separado.hidden) separado.replaceChildren(window.SeparacaoWill.resumo(r.separacao, { compacto: true }));
 
     // Status de atualização do PDV (relógio da loja no último envio).
     const status = $("status-atualizacao");

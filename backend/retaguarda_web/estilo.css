@@ -253,3 +253,7 @@ th .ordenar:hover, th .ordenar:focus-visible { text-decoration: underline; }
 .parcial-folha pre { overflow-x: auto; font: 13px/1.4 Consolas, "Courier New", monospace; margin: .7rem 0; padding: .8rem;
   background: var(--fundo); border-radius: 10px; }
 @media (max-width: 420px) { .parcial-folha pre { font-size: 11px; padding: .6rem; } }
+
+/* Produto salvo uma vez valendo em todos os caixas da rede. */
+.valer-em-todos { display: flex; gap: .5rem; align-items: center; flex: 1 0 100%; font-weight: 600; font-size: .92rem; padding: .2rem 0 .4rem; }
+.valer-em-todos input { width: 18px; height: 18px; }

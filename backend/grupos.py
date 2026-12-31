@@ -194,7 +194,7 @@ def resumo(db: Session, grupo: Grupo) -> dict:
         "criado_em": grupo.criado_em,
         "link": f"/painel/?grupo={grupo.chave}",
         "plano": plano(db, grupo),
-        "lojas": [{"chave": loja.chave_loja, "nome": loja.nome, "ativa": bool(loja.ativa),
+        "lojas": [{"chave": loja.chave_loja, "nome": loja.nome, "ativa": bool(loja.ativa), "unidade": loja.unidade or "",
                    "licenca_ate": loja.licenca_ate} for loja in lojas(db, grupo.id)],
     }
 
@@ -270,8 +270,9 @@ def definir_assinatura(db: Session, grupo: Grupo, dados: dict) -> str:
 
 def consolidado(db: Session, grupo: Grupo, inicio, fim) -> dict:
     """Soma o lucro das lojas da rede. Não devolve item cru."""
-    from backend import painel
+    from backend import painel, separacao
     chaves = [loja.chave_loja for loja in lojas(db, grupo.id) if loja.ativa]
+    separadas = []
     vendas = []
     retratos = []
     por_loja = []
@@ -299,8 +300,12 @@ def consolidado(db: Session, grupo: Grupo, inicio, fim) -> dict:
             pares = painel._ler_caixas(db, loja.chave_loja)
             _, momento, recebido_em = painel._mais_recente(pares)
             vendas_loja = sum(1 for v in da_loja if v.get("status") == "fechada")
+            cfg = separacao.config(db, loja.chave_loja)
+            parte = separacao.calcular(da_loja, cfg, inicio, fim, separacao.devolvido(db, loja.chave_loja, inicio, fim),
+                                       painel._hoje(), separacao.custos_conhecidos(db, loja.chave_loja, cfg))
+            separadas.append(parte)
             por_loja.append({
-                "chave": loja.chave_loja, "nome": loja.nome,
+                "chave": loja.chave_loja, "nome": loja.nome, "unidade": loja.unidade or "",
                 "faturamento_cent": bloco["faturamento_cent"],
                 "custo_cent": bloco["custo_cent"], "lucro_cent": bloco["lucro_cent"],
                 "margem": bloco["margem"],
@@ -308,6 +313,7 @@ def consolidado(db: Session, grupo: Grupo, inicio, fim) -> dict:
                 "vendas": vendas_loja,
                 "ticket_medio_cent": round(bloco["faturamento_cent"] / vendas_loja) if vendas_loja else 0,
                 "atualizado_em": recebido_em, "atraso_min": painel._atraso_min(momento, recebido_em),
+                "separacao": separacao.enxuta(parte),
             })
             retratos.extend(dados for _, dados in pares)
     corpo = painel.montar_lucro(vendas, retratos)
@@ -317,5 +323,6 @@ def consolidado(db: Session, grupo: Grupo, inicio, fim) -> dict:
         "grupo": {"id": grupo.id, "chave": grupo.chave, "nome": grupo.nome},
         "lojas": [{"chave": loja.chave_loja, "nome": loja.nome} for loja in lojas(db, grupo.id) if loja.ativa],
         "por_loja": por_loja,
+        "separacao": separacao.enxuta(separacao.somar(separadas)),
     })
     return corpo

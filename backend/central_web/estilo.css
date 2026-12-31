@@ -454,3 +454,6 @@ details[open] summary { margin-bottom: 10px; }
   .naoimprime, .naoimprime * { display: none !important; }
   #kitTexto { background: #fff; color: #000; }
 }
+
+.caixas-rede { display: grid; gap: .45rem; margin: .5rem 0; }
+.caixa-rede { display: grid; grid-template-columns: minmax(0, 1fr) 9rem; gap: .6rem; align-items: center; font-weight: 500; }

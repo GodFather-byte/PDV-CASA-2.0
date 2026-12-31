@@ -109,9 +109,13 @@
     }
     return dados;
   }
-  async function pedir(tipo, dados, resumo) {
-    await api("/comandos", "POST", { tipo: tipo, dados: dados, resumo: resumo });
-    recado("Alteração enviada. O caixa aplica na próxima sincronização.");
+  async function pedir(tipo, dados, resumo, todas) {
+    const r = await api("/comandos", "POST", { tipo: tipo, dados: dados, resumo: resumo, todas: !!todas });
+    const outros = (r && r.outros_caixas) || [];
+    const ruins = outros.filter((o) => o.situacao === "erro");
+    recado(!outros.length ? "Alteração enviada. O caixa aplica na próxima sincronização."
+      : ruins.length ? "Enviado aqui, mas não em " + ruins.map((o) => o.loja).join(", ") + ": " + ruins[0].detalhe
+        : "Enviado para este e mais " + outros.length + (outros.length === 1 ? " caixa." : " caixas."));
   }
 
   // ---------------------------------------------------------------- telas de estado
@@ -1440,6 +1444,18 @@
       });
       rodape.append(excluir);
     }
+    let paraTodos = null;
+    if (ent.chave === "produtos" && estado.visao && estado.visao.outros_caixas > 0) {
+      // Rede de caixas separados: o mesmo produto e o mesmo preço em todos, sem repetir o trabalho em cada um.
+      paraTodos = el("input");
+      paraTodos.type = "checkbox";
+      paraTodos.dataset.seletor = "valer-em-todos";
+      paraTodos.checked = true;
+      const rotulo = el("label", null, "valer-em-todos");
+      rotulo.append(paraTodos, el("span", "Valer também " + (estado.visao.outros_caixas === 1 ? "no outro caixa" : "nos outros "
+        + estado.visao.outros_caixas + " caixas") + " da rede"));
+      rodape.append(rotulo);
+    }
     const salvar = el("button", linha ? "Salvar alterações" : "Cadastrar", "botao");
     salvar.type = "submit";
     $("formulario").onsubmit = (ev) => {
@@ -1482,7 +1498,8 @@
           }
         }
         const alvo = linha ? nome : String(valores.nome || valores.descricao || "novo");
-        await pedir("cadastro.salvar", dados, tituloCurto(ent) + ": " + (linha ? "" : "novo ") + alvo + " (" + rotulos.slice(0, 4).join(", ") + (rotulos.length > 4 ? "…" : "") + ")");
+        await pedir("cadastro.salvar", dados, tituloCurto(ent) + ": " + (linha ? "" : "novo ") + alvo + " (" + rotulos.slice(0, 4).join(", ") + (rotulos.length > 4 ? "…" : "") + ")",
+                    paraTodos && paraTodos.checked);
         if (fotoEscolhida && fotoEscolhida.origem) {
           // Depois do cadastro: o caixa aplica na ordem, então o produto novo já existe quando a foto chegar.
           await enviarFoto(fotoEscolhida, linha ? { produto_id: linha.id } : { codigo: String(valores.codigo || "") }, alvo);
