@@ -1,3 +1,13 @@
+# Handoff: versão 1.14.68, entrar como ADM sem fechar o sistema
+
+Pedido do dono em 31/12. O modo ADM já existia no caixa, mas no Windows o caixa (janela filha, em tela cheia) ficava por
+cima do menu e o programa parecia travado. Agora o caixa é escondido enquanto o ADM mexe (`app.entrar_modo_adm`) e volta
+como estava. "Entrar como ADM" (Ctrl+Shift+A) existe também no menu, com ou sem caixa aberto (`app.pedir_adm`), e o X do
+menu no modo ADM volta ao operador. Testes: `tests.test_qt_modo_adm`. A cobertura da janela no Windows foi deduzida do
+código e do comportamento conhecido de janela filha, não vista numa máquina.
+
+---
+
 # Handoff: visual novo do site willpdv.com.br (30/12/2026)
 
 Pedido do dono em 30/12: "o site está muito feio, mude totalmente o visual". Mexe só em `backend/site_web/`,

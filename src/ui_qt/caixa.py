@@ -4109,26 +4109,11 @@ class JanelaCaixa(QMainWindow):
             principal.app.encerrar_sessao()
 
     def entrar_como_adm(self) -> None:
-        """F12 / botão ADM: senha de um ADM abre o menu de administração por cima do caixa, sem fechar turno nem venda.
-        Volta sozinho ao operador ao fechar o modo ADM ou depois de 5 minutos sem mexer."""
+        """Ctrl+Shift+A / botão ADM: a senha de um ADM abre o menu de administração no lugar do caixa, sem fechar turno nem
+        venda. Volta ao operador ao sair do modo ADM ou depois de 5 minutos sem mexer."""
         principal = self._principal()
-        if principal is None:
-            return
-        if getattr(principal, "operador_do_caixa", None) is not None:
-            principal.mostrar_modo_adm()
-            return
-        senha = self.dialogos.pedir_texto("Entrar como ADM", "Senha do administrador (ADM):", senha=True)
-        if senha is None:
-            return
-        try:
-            adm = self.ctx.acesso.validar_adm(senha)
-        except ErroNegocio as e:
-            self.dialogos.erro("Entrar como ADM", str(e))
-            return
-        if adm is None:
-            self.dialogos.erro("Entrar como ADM", "Senha inválida ou o operador não é ADM.")
-            return
-        principal.entrar_modo_adm(adm, self)
+        if principal is not None and not self._ocupado and not self._fechando_venda:
+            principal.pedir_adm(self.dialogos)
 
     def _declaracao_do_fechamento(self, turno_id: int, valor_gaveta: int) -> dict[int, int] | None:
         """O operador só digita a gaveta. Cartão e Pix já foram conferidos na tela da maquininha (ele confirmou que bate), então

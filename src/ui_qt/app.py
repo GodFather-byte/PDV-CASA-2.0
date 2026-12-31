@@ -338,6 +338,12 @@ class JanelaPrincipal(QMainWindow):
         self.btn_voltar_operador.setVisible(False)
         self.btn_voltar_operador.clicked.connect(lambda: self.sair_modo_adm())
         lateral.addWidget(self.btn_voltar_operador)
+        self.btn_entrar_adm = QPushButton("Entrar como ADM")
+        self.btn_entrar_adm.setToolTip("Senha do ADM: libera cadastros, operadores e configurações sem sair do sistema "
+                                       "(Ctrl+Shift+A)")
+        self.btn_entrar_adm.clicked.connect(lambda: self.pedir_adm())
+        lateral.addWidget(self.btn_entrar_adm)
+        QShortcut(QKeySequence("Ctrl+Shift+A"), self).activated.connect(self.pedir_adm)
         self.sessao = tema.texto("", "legenda")
         lateral.addWidget(self.sessao)
         sair = QPushButton("Encerrar sessão")
@@ -642,6 +648,7 @@ class JanelaPrincipal(QMainWindow):
             return
         self.ctx.operador = self.ctx.acesso.operador(self.ctx.operador_id)
         operador = self.ctx.operador
+        self.btn_entrar_adm.setVisible(self.operador_do_caixa is None and operador is not None and operador.nivel < 4)
         self.sessao.setText(f"{operador.nome}   ·   Nível {operador.nivel}")
         self.loja.setText(self.ctx.config.nome_loja())
         self.terminal.setText(f"Terminal  {self.ctx.banco.cfg_int('terminal', 1):02d}")
@@ -823,6 +830,10 @@ class JanelaPrincipal(QMainWindow):
     def abrir_caixa(self):
         if self.ctx.operador is None:
             return
+        if self._caixa_em_espera is not None:             # modo ADM: o caixa que espera é do operador, volta com ele
+            caixa = self._caixa_em_espera
+            self.sair_modo_adm()
+            return caixa
         try:
             from src.ui_qt.caixa import JanelaCaixa
             nova = "caixa" not in self.janelas
@@ -1226,15 +1237,45 @@ class JanelaPrincipal(QMainWindow):
             self.mensagem.setText(str(erro))
 
     # ---------------------------------------------------------------- modo ADM por cima do caixa
-    def entrar_modo_adm(self, adm, janela_caixa) -> None:
-        """O ADM entra sem fechar o caixa: o caixa fica parado (turno, venda e gaveta continuam do operador) e o menu
-        passa a ser o do ADM. Volta ao operador pelo botão ou depois de 5 minutos sem mexer."""
+    def pedir_adm(self, dialogos=None) -> bool:
+        """Pede a senha do ADM e entra no modo ADM, com o caixa aberto ou só no menu. `dialogos`: os da janela do caixa."""
+        if self.operador_do_caixa is not None:
+            self.mostrar_modo_adm()
+            return True
+        if self.ctx.operador is None or self.ctx.operador.nivel >= 4:
+            return False
+        if dialogos is None:
+            from src.ui_qt.caixa import Dialogos
+            dialogos = Dialogos(self)
+        senha = dialogos.pedir_texto("Entrar como ADM", "Senha do administrador (ADM):", senha=True)
+        if senha is None:
+            return False
+        try:
+            adm = self.ctx.acesso.validar_adm(senha)
+        except ErroNegocio as erro:
+            dialogos.erro("Entrar como ADM", str(erro))
+            return False
+        if adm is None:
+            dialogos.erro("Entrar como ADM", "Senha inválida ou o operador não é ADM.")
+            return False
+        self.entrar_modo_adm(adm, self.janelas.get("caixa"))
+        return True
+
+    def entrar_modo_adm(self, adm, janela_caixa=None) -> None:
+        """O ADM entra sem fechar nada: o caixa, se aberto, fica guardado (turno, venda e gaveta continuam do operador) e
+        o menu passa a ser o do ADM. Volta ao operador pelo botão, pelo X do menu ou depois de 5 minutos sem mexer.
+
+        O caixa é escondido, não só desativado: ele é janela filha do menu e abre em tela cheia, e o Windows mantém a
+        filha sempre por cima da mãe. Só desativado, ele cobria o menu do ADM e o programa parecia travado."""
         self.operador_do_caixa = self.ctx.operador
         self._caixa_em_espera = janela_caixa
         self.ctx.operador = adm
         self.ctx.banco.log("adm_entrou_no_caixa", f"{adm.nome} no caixa de {self.operador_do_caixa.nome}", adm.id)
-        janela_caixa.setEnabled(False)
-        self.btn_voltar_operador.setText(f"Voltar ao caixa de {self.operador_do_caixa.nome}")
+        if janela_caixa is not None:
+            janela_caixa.setEnabled(False)
+            janela_caixa.hide()
+        self.btn_voltar_operador.setText(("Voltar ao caixa de " if janela_caixa is not None else "Voltar para ")
+                                         + self.operador_do_caixa.nome)
         self.btn_voltar_operador.setVisible(True)
         self.atualizar()
         if self._vigia_adm is None:
@@ -1244,7 +1285,7 @@ class JanelaPrincipal(QMainWindow):
         self.mostrar_modo_adm()
 
     def mostrar_modo_adm(self) -> None:
-        self.showNormal()
+        self.showNormal() if self.isMinimized() else self.show()
         self.raise_()
         self.activateWindow()
 
@@ -1294,6 +1335,9 @@ class JanelaPrincipal(QMainWindow):
             self._primeiro_uso_timer.stop()
             self._atualizacoes_timer.stop()
             evento.accept()
+        elif self.operador_do_caixa is not None:          # X no modo ADM: volta ao operador, não fecha o sistema
+            evento.ignore()
+            self.sair_modo_adm()
         elif self.app.encerrar(confirmar=True):
             evento.accept()
         else:
