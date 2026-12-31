@@ -650,6 +650,12 @@ def _rotas_de_leitura_e_escrita(router: APIRouter, prefixo: str, loja_da_sessao,
     def abrir(chave_loja: str = Depends(loja_da_sessao), outras: list = Depends(irmas), db: Session = Depends(get_db)):
         return {**visao(db, chave_loja), "outros_caixas": len(outras)}
 
+    @router.get(prefixo + "/barras/{codigo}")
+    def produto_pelo_codigo(codigo: str, _loja: str = Depends(loja_da_sessao), db: Session = Depends(get_db)):
+        """Nome, grupo e NCM que as lojas usam para um código de barras (backend/base_produtos.py)."""
+        from backend import base_produtos
+        return base_produtos.responder(db, codigo)
+
     @router.get(prefixo + "/duplicados")
     def duplicados(chave_loja: str = Depends(loja_da_sessao), db: Session = Depends(get_db)):
         dados, quando = secao(db, chave_loja, "cadastro:produtos")

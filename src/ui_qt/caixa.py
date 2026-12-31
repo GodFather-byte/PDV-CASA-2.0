@@ -2388,8 +2388,8 @@ class JanelaCaixa(QMainWindow):
         if not self.ctx.acesso.pode(self.ctx.operador, "cad_produtos") and not self._pedir_supervisor(
                 "cad_produtos", "Cadastrar produto pelo caixa sempre exige autorização:"):
             return None
-        achado = self._buscar_produto_na_internet(cbarra)
-        achado.update({"categoria": "", "ncm": "", "fonte": "internet" if achado.get("nome") else ""})
+        achado = {"categoria": "", "ncm": "", **self._buscar_produto_na_internet(cbarra)}
+        achado["fonte"] = achado.get("fonte") or ("internet" if achado.get("nome") else "")
         categorias = [(r["id"], f"{r['nome']} - {r['grupo']}", r["nome"]) for r in self.ctx.banco.todos(
             "SELECT s.id, s.nome, g.nome AS grupo FROM subgrupos s "
             "JOIN grupos g ON g.id = s.grupo_id ORDER BY g.nome, s.nome")]
@@ -2416,16 +2416,17 @@ class JanelaCaixa(QMainWindow):
         return p
 
     def _buscar_produto_na_internet(self, cbarra: str) -> dict:
-        """Nome e foto do produto novo pelo código de barras (base pública Open Food Facts). Sem internet ou sem o
-        produto na base: segue o cadastro digitando, sem travar o caixa."""
-        from src.controllers import foto_produto_controller as fotos
+        """Nome, categoria, NCM e foto do produto novo pelo código de barras: o que as lojas já cadastraram e, depois, a base
+        pública Open Food Facts. Sem internet ou sem achar: segue o cadastro digitando, sem travar o caixa."""
+        from src.controllers import ficha_barras
         self.avisar("Buscando o nome e a foto do produto na internet…", AMBAR)
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
             from src.ui_qt.trabalho import esperar
-            return esperar(lambda: fotos.buscar_produto(cbarra), 8)
+            base = ficha_barras.base_da_nuvem(self.ctx.banco)
+            return esperar(lambda: ficha_barras.buscar(base, cbarra), 8)
         except (ErroNegocio, TimeoutError):
-            return {"nome": "", "foto": None}
+            return dict(ficha_barras.VAZIA)
         finally:
             QApplication.restoreOverrideCursor()
             self.avisar("")

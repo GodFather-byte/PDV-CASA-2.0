@@ -124,6 +124,12 @@ def fmt_qtd(q, casas: int = 3) -> str:
     return f"{q:,.{casas}f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
+def fmt_qtd_curta(q) -> str:
+    """24.0 -> '24' e 2.5 -> '2,5', sem ponto de milhar: serve também para pôr num campo que a pessoa vai editar."""
+    texto = f"{float(q or 0):.{CASAS_QTD}f}".rstrip("0").rstrip(".")
+    return "0" if texto in ("", "-0") else texto.replace(".", ",")
+
+
 def arred_qtd(q) -> float:
     return round(float(q), CASAS_QTD)
 

@@ -1366,6 +1366,31 @@
   const NAO_DUPLICA = ["id", "codigo", "cbarra", "atalho", "qt_atual", "qt_inicial", "custo_medio_cent", "ult_preco_cent",
                        "ult_atualizacao"];
 
+  /** Produto novo: o código de barras traz o nome, o grupo e o NCM do que as lojas já cadastraram (backend/base_produtos.py).
+   *  Só preenche o que está vazio. */
+  function ligarCodigoDeBarras(controles) {
+    const achar = (nome) => controles.find((c) => c.campo.nome === nome);
+    const barras = achar("cbarra"), nome = achar("nome"), ncm = achar("ncm"), grupo = achar("subgrupo_id");
+    if (!barras || !nome) return;
+    const aviso = el("small", "Passe o código no leitor: o nome vem sozinho quando já é conhecido.", "suave");
+    barras.no.append(aviso);
+    barras.entrada.addEventListener("change", async () => {
+      const codigo = barras.entrada.value.replace(/\D/g, "");
+      if (codigo.length < 8) return;
+      aviso.textContent = "Procurando…";
+      try {
+        const p = await api("/barras/" + codigo);
+        if (!nome.entrada.value.trim()) nome.entrada.value = p.nome;
+        if (ncm && p.ncm && !ncm.entrada.value.trim()) ncm.entrada.value = p.ncm;
+        if (grupo && p.grupo && grupo.entrada.value === "") {
+          const igual = [...grupo.entrada.options].find((o) => o.text.toUpperCase().split(" - ")[0].trim() === p.grupo);
+          if (igual) grupo.entrada.value = igual.value;
+        }
+        aviso.textContent = "Achado: " + p.nome + ". Confira e ponha o preço.";
+      } catch (erro) { aviso.textContent = erro.status === 404 ? "Código novo por aqui: digite o nome." : erro.message; }
+    });
+  }
+
   function abrirFormulario(ent, linha, modelo) {
     const nome = linha ? nomeDaLinha(ent, linha) : "";
     const { corpo, rodape } = abrirDialogo(linha ? tituloCurto(ent) + ": " + nome
@@ -1389,6 +1414,7 @@
       corpo.append(grade);
     });
 
+    if (!linha && ent.chave === "produtos") ligarCodigoDeBarras(controles);
     const fotoEscolhida = ent.chave === "produtos" ? blocoFotoProduto(corpo, controles, linha) : null;
 
     // Produto novo: a quantidade que já está na loja entra junto (o caixa lança como entrada de estoque).

@@ -110,6 +110,8 @@ QPushButton#primario:hover, QPushButton#tutorial_novo:hover, QPushButton#tutoria
     background: $sobre_acao; border-color: $sobre_acao; }
 QPushButton#primario:pressed, QPushButton#tutorial_novo:pressed, QPushButton#tutorial_salvar:pressed {
     background: $selecao; color: $texto_selecao; border-color: $destaque; }
+QPushButton#filtro_falta { border-radius: 13px; padding: 4px 12px; }
+QPushButton#filtro_falta:checked { background: $acao; color: $texto_acao; border-color: $acao; font-weight: 600; }
 QPushButton#perigo { background: transparent; color: $perigo; border-color: $borda_perigo; }
 QPushButton#perigo:hover { background: $fundo_perigo; }
 QPushButton#discreto { color: $suave; background: transparent; border-color: transparent; }
