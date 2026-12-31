@@ -198,9 +198,28 @@ def _parametros(params):
     return [_para_json(v) for v in (params or ())]
 
 
-def _ler_exato(sock: socket.socket, n: int) -> bytes:
+FATIA_ESPERA = 0.25
+
+
+def _esperar_chegada(sock: socket.socket, cortada: threading.Event) -> None:
+    """Espera ter o que ler, até o prazo do socket, olhando o corte a cada fatia. No Windows, o `shutdown` dado por outra
+    linha não acorda quem já está esperando: sem isto a tela ficava presa os 25 s mesmo com a sonda avisando."""
+    prazo = sock.gettimeout()
+    fim = None if prazo is None else time.monotonic() + prazo
+    while not cortada.is_set():
+        resta = FATIA_ESPERA if fim is None else min(FATIA_ESPERA, fim - time.monotonic())
+        if select.select([sock], [], [], max(0.0, resta))[0]:
+            return
+        if fim is not None and time.monotonic() >= fim:
+            raise socket.timeout("timed out")
+    raise ConnectionError("ligação cortada: o caixa principal não responde")
+
+
+def _ler_exato(sock: socket.socket, n: int, cortada: threading.Event | None = None) -> bytes:
     partes, falta = [], n
     while falta:
+        if cortada is not None:
+            _esperar_chegada(sock, cortada)
         pedaco = sock.recv(min(falta, 1 << 20))
         if not pedaco:
             raise ConnectionError("a outra ponta fechou a ligação")
@@ -215,6 +234,7 @@ class _Canal:
     def __init__(self, sock: socket.socket, chave_envio: bytes, chave_chegada: bytes):
         from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
         self.sock = sock
+        self.cortada: threading.Event | None = None      # só no caixa adicional: a sonda liga para soltar quem espera
         self._envio = ChaCha20Poly1305(chave_envio)
         self._chegada = ChaCha20Poly1305(chave_chegada)
         self._n_envio = 0
@@ -226,12 +246,13 @@ class _Canal:
         self.sock.sendall(struct.pack(">I", len(cifrado)) + cifrado)
 
     def receber(self, limite: int = _MAX_QUADRO) -> dict:
-        (tamanho,) = struct.unpack(">I", _ler_exato(self.sock, 4))
+        (tamanho,) = struct.unpack(">I", _ler_exato(self.sock, 4, self.cortada))
         if not 16 <= tamanho <= limite:
             raise ConnectionError("quadro de tamanho inválido")
         from cryptography.exceptions import InvalidTag
         try:
-            claro = self._chegada.decrypt(self._n_chegada.to_bytes(12, "big"), _ler_exato(self.sock, tamanho), None)
+            claro = self._chegada.decrypt(self._n_chegada.to_bytes(12, "big"), _ler_exato(self.sock, tamanho, self.cortada),
+                                          None)
         except InvalidTag:
             raise ConnectionError("mensagem não confere com o código de ligação") from None
         self._n_chegada += 1
@@ -559,6 +580,7 @@ class ConexaoRemota:
                 vez_principal = _ler_exato(sock, 16)
                 ida, volta = _chaves(self._segredo, vez + vez_principal)
                 canal = _Canal(sock, ida, volta)
+                canal.cortada = threading.Event()
                 from src.core import edicao
                 from src.versao import VERSAO
                 canal.enviar({"o": "ola", "esquema": esquema.VERSAO_ESQUEMA, "versao": VERSAO,
@@ -609,6 +631,8 @@ class ConexaoRemota:
             return
         canal = self._canal
         if canal is not None:
+            if canal.cortada is not None:
+                canal.cortada.set()
             try:
                 canal.sock.shutdown(socket.SHUT_RDWR)
             except OSError:

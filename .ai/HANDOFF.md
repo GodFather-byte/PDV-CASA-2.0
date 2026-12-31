@@ -7,7 +7,8 @@ Pedido do dono em 31/12: juntar as melhorias numa versão só. Testar primeiro n
   esconde), quantidade 1, 2, 3, 6 e 12, dinheiro certo/20/50/100 e venda em espera (até 5, sem pagamento lançado; chave
   `caixa_espera_{terminal}`; não deixa fechar o turno). Os botões somem em janela menor que 1140 px.
 - **Caixa 2** (`src/database/rede.py`, `SondaPrincipal`): uma linha própria pergunta ao principal a cada 3 s; três falhas
-  cortam a ligação presa e tudo responde na hora, com faixa na tela. Não vende sem o principal: só deixa de congelar.
+  cortam a ligação presa e tudo responde na hora (no Windows só a partir da 1.14.72: a espera é em fatias, porque lá o
+  `shutdown` de outra linha não acorda quem espera), com faixa na tela. Não vende sem o principal: só deixa de congelar.
 - **Fora da linha da tela** (`src/ui_qt/trabalho.py`): backup do fechamento e busca de foto.
 - **Erros corrigidos**: vendas de teste com pedido de totem (Belo Grill) e telas fechadas durante a busca (EA 2).
 - **Central**: "Saúde dos caixas" (`backend/saude_caixas.py`: a causa sai da trilha do vigia de travamento) e "Atualizar
