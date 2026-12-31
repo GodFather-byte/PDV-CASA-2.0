@@ -640,6 +640,25 @@ def _ja_aberto() -> bool:
     return False
 
 
+TROCA_EM_CURSO_MIN = 3
+
+
+def troca_em_curso(banco) -> bool:
+    """O Windows ainda está trocando os arquivos (a tarefa não respondeu e o pedido é de agora). Quem clica no ícone nessa hora
+    abriria o programa velho por cima da cópia e a troca falharia: melhor mostrar o aviso e esperar ele reabrir sozinho."""
+    tentativa, ultimo = banco.cfg(CHAVE_TENTATIVA), ultimo_resultado(banco)
+    if not tentativa or tentativa == VERSAO or ultimo.get("versao") != tentativa or ultimo.get("situacao") != "em_andamento":
+        return False
+    try:
+        minutos = fmt.minutos_entre(str(ultimo.get("em") or ""))
+    except ValueError:
+        return False
+    if not 0 <= minutos < TROCA_EM_CURSO_MIN or not ultimo.get("pedido"):
+        return False
+    from src.atualizacao import tarefa
+    return not tarefa.arquivo_resultado(tarefa.pasta_pedidos(), str(ultimo["pedido"])).is_file()
+
+
 def ao_iniciar() -> str:
     """Na abertura: confere a tentativa anterior e, se há versão pronta, troca antes de abrir a tela (em segundos); sem o
     preparo rápido, o instalador só roda com a loja parada. Não baixa de novo aqui. Devolve "trocar" ou "instalar" quando
@@ -657,6 +676,8 @@ def ao_iniciar() -> str:
     try:
         if banco.remoto:                 # caixa adicional: o pacote baixado está no computador do caixa principal
             return ""
+        if troca_em_curso(banco):
+            return "trocar"
         conferir_tentativa(banco)
         if estado(banco).get("arquivo"):
             from src.atualizacao import rapida

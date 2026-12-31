@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import unittest
+from datetime import timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -138,6 +139,28 @@ class TesteHoraDeTrocar(BaseTeste):
         with mock.patch.object(cliente, "_ja_aberto", return_value=True), mock.patch.object(cliente, "rodada") as rodada:
             self.assertEqual(cliente.ao_iniciar(), "")
         rodada.assert_not_called()
+
+    def test_clicar_no_icone_durante_a_troca_so_mostra_o_aviso(self):
+        from src.atualizacao import tarefa
+        from src.core import formatacao as fmt
+        pasta = Path(self._pasta())
+        agora = fmt.agora_dt()                                              # o relógio dos testes
+
+        def tentar(quando, **extra):
+            self.banco.cfg_set(cliente.CHAVE_TENTATIVA, NOVA)
+            self.banco.cfg_set(cliente.CHAVE_RESULTADO, json.dumps({
+                "versao": NOVA, "situacao": "em_andamento", "em": quando.strftime("%Y-%m-%d %H:%M:%S"), "pedido": "ab" * 8, **extra}))
+            return cliente.troca_em_curso(self.banco)
+        with mock.patch.object(tarefa, "pasta_pedidos", return_value=pasta):
+            self.assertTrue(tentar(agora))
+            self.assertFalse(tentar(agora - timedelta(minutes=5)))          # passou do tempo: abre e confere o que houve
+            self.assertFalse(tentar(agora, situacao="recusada"))
+            self.assertFalse(tentar(agora, pedido=""))
+            self.assertFalse(tentar(agora, em="?"))
+            tarefa.arquivo_resultado(pasta, "ab" * 8).write_text("instalada", encoding="utf-8")
+            self.assertFalse(tentar(agora))                                 # o Windows já respondeu: segue abrindo
+        with mock.patch.object(cliente, "VERSAO", NOVA):
+            self.assertFalse(cliente.troca_em_curso(self.banco))            # esta já é a versão nova
 
     def test_guarda_a_versao_de_antes_e_desde_quando_roda(self):
         cliente.registrar_versao(self.banco)
