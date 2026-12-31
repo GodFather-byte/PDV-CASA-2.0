@@ -165,7 +165,7 @@ def desligar(db: Session, destino: str, corpo: dict) -> None:
 
 
 # ---------------------------------------------------------------- envio
-def _entregar(aparelho: Aparelho, mensagem: str) -> int:
+def _entregar(aparelho, mensagem: str) -> int:
     """Manda um aviso. Devolve o código HTTP de quem entrega (0 = não consegui falar com ele)."""
     from py_vapid import Vapid02
     from pywebpush import WebPushException, webpush
@@ -184,7 +184,9 @@ def _entregar(aparelho: Aparelho, mensagem: str) -> int:
 
 def mandar(db: Session, destinos: list[str], titulo: str, texto: str, url: str, chave: str | None = None) -> int:
     """Avisa todos os aparelhos dos destinos. Com `chave`, uma vez só. Devolve quantos aparelhos aceitaram."""
-    aparelhos = db.query(Aparelho).filter(Aparelho.destino.in_(destinos)).all() if destinos else []
+    linhas = db.query(Aparelho.endereco_hash, Aparelho.endpoint, Aparelho.p256dh, Aparelho.auth).filter(
+        Aparelho.destino.in_(destinos)).all() if destinos else []
+    aparelhos = {linha.endereco_hash: linha for linha in linhas}      # o mesmo celular na loja e na rede recebe um só
     if not aparelhos or _chave() is None:
         return 0
     if chave is not None:
@@ -194,20 +196,16 @@ def mandar(db: Session, destinos: list[str], titulo: str, texto: str, url: str, 
         except IntegrityError:
             db.rollback()
             return 0
-        aparelhos = db.query(Aparelho).filter(Aparelho.destino.in_(destinos)).all()
+    db.commit()           # devolve a conexão: são poucas para a nuvem inteira, e a entrega pode levar 10 s por aparelho
     mensagem = json.dumps({"titulo": titulo[:80], "texto": texto[:240], "url": url, "marca": (chave or "teste")[:200]},
                           ensure_ascii=False)
-    aceitos, vistos = 0, set()
-    for a in aparelhos:
-        if a.endereco_hash in vistos:                   # o mesmo celular na loja e na rede recebe um só
-            continue
-        vistos.add(a.endereco_hash)
-        codigo = _entregar(a, mensagem)
-        if codigo in (404, 410):                        # desinstalou ou bloqueou: não insiste
-            db.query(Aparelho).filter_by(endereco_hash=a.endereco_hash).delete()
-        aceitos += 200 <= codigo < 300
-    db.commit()
-    return aceitos
+    codigos = {endereco: _entregar(aparelho, mensagem) for endereco, aparelho in aparelhos.items()}
+    sairam = [endereco for endereco, codigo in codigos.items() if codigo in (404, 410)]
+    if sairam:                                          # desinstalou ou bloqueou: não insiste
+        db.query(Aparelho).filter(Aparelho.endereco_hash.in_(sairam)).delete(synchronize_session=False)
+        db.commit()
+        esquecer()
+    return sum(200 <= codigo < 300 for codigo in codigos.values())
 
 
 # ---------------------------------------------------------------- o que avisar ao dono

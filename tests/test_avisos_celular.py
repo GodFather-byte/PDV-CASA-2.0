@@ -92,6 +92,19 @@ class TesteAparelho(BaseAvisos):
             self.assertEqual(avisos.mandar(db, ["loja:ADEGA-1"], "t", "x", "/"), 0)
             self.assertEqual(db.query(avisos.Aparelho).count(), 0)
 
+    def test_entrega_nao_segura_conexao_do_banco(self):
+        """A nuvem tem quatro conexões ao todo: esperar o celular com uma na mão travaria o envio das lojas."""
+        self.ligar(self.entrar())
+        presas = []
+        with nuvem.SessionLocal() as db:
+            def entregar(*_):
+                presas.append(db.in_transaction())
+                return 201
+            with mock.patch.object(avisos, "_entregar", side_effect=entregar):
+                avisos.mandar(db, ["loja:ADEGA-1"], "t", "x", "/", "evento|1")
+                avisos.mandar(db, ["loja:ADEGA-1"], "t", "x", "/")
+        self.assertEqual(presas, [False, False])
+
     def test_desligar_e_isolamento_entre_lojas(self):
         um, dois = self.entrar(), self.entrar("ADEGA-2", "senha-forte-2")
         self.ligar(um)
