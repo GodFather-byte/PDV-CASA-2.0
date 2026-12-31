@@ -54,6 +54,12 @@ QLabel#credito_marca { color: $suave; font-size: 11px; font-weight: 600; }
 QLabel#suave, QLabel#linha_porteiro, QLabel[tom="suave"] { color: $suave; }
 QLabel#secao, QLabel#subtitulo { color: $texto; font-size: 15px; font-weight: 700; }
 QLabel#legenda { color: $suave; font-size: 12px; font-weight: 600; }
+QLabel#opcao { color: $texto; font-size: 13px; font-weight: 600; }
+QLabel#opcao_ajuda { color: $suave; font-size: 12px; }
+QListWidget#assuntos { background: transparent; border: 0; outline: 0; }
+QListWidget#assuntos::item { padding: 8px 9px; border-radius: 7px; margin: 1px 0; }
+QListWidget#assuntos::item:hover { background: $controle; }
+QListWidget#assuntos::item:selected { background: $selecao; color: $texto_selecao; border-left: 3px solid $acao; }
 QLabel[tom="sucesso"] { color: $destaque; }
 QLabel[tom="perigo"] { color: $perigo; }
 QLabel#aviso, QLabel[tom="alerta"] { color: $alerta; }

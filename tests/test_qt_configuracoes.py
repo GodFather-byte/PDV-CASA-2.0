@@ -9,11 +9,11 @@ from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QLineEdit
 
 from src.core.erros import ErroNegocio, ErroPermissao
 from src.controllers.contexto import Contexto
-from src.ui_qt.configuracoes import (
-    SECOES, CHAVES_LOJA, CHAVES_PREFERENCIAS, JanelaConfiguracoes,
-)
+from src.ui_qt.configuracoes import SECOES, CHAVES_LOJA, JanelaConfiguracoes
 from src.ui_qt.tema import aplicar
 from tests.base import BaseTeste
+
+DAS_MESAS = ("posicao_padrao", "tempo_inatividade_min", "pergunta_pessoas", "painel_mesas_fixo", "painel_mostra_garotas")
 
 
 class TestConfiguracoesQt(BaseTeste):
@@ -71,23 +71,22 @@ class TestConfiguracoesQt(BaseTeste):
         self.assertEqual(janela.campos["loja"]["nome_fantasia"].text(), "Casa de teste")
         self.assertEqual(janela.campos["loja"]["telefone"].text(), "1234")
         self.assertEqual(janela.campos["loja"]["email"].text(), "loja@exemplo")
-        self.assertEqual(janela.campos["preferencias"]["posicao_padrao"].currentData(),
+        self.assertEqual(janela.campos["config"]["posicao_padrao"].currentData(),
                          esperados["posicao_padrao"])
-        self.assertEqual(janela.campos["preferencias"]["tempo_inatividade_min"].text(),
+        self.assertEqual(janela.campos["config"]["tempo_inatividade_min"].text(),
                          esperados["tempo_inatividade_min"])
         for chave in ("painel_mesas_fixo", "painel_mostra_garotas", "pergunta_pessoas"):
-            self.assertEqual(janela.campos["preferencias"][chave].isChecked(),
+            self.assertEqual(janela.campos["config"][chave].isChecked(),
                              esperados[chave] == "S")
 
     def test_integracoes_preparacao_e_pendencias_sem_operacao(self):
         janela = self.janela()
-        janela.abas.setCurrentIndex(SECOES.index("parametros"))
         for modulo in ("ifood", "nfce"):
             chave = f"integracao_{modulo}_estado"
-            editor = janela.campos["parametros"][chave]
+            editor = janela.campos["config"][chave]
             self.assertEqual(editor.currentData(), "desativado")
             self.assertEqual(editor.count(), 2)
-            self.definir(janela, "parametros", chave, "preparacao")
+            self.definir(janela, "config", chave, "preparacao")
         self.assertTrue(janela.salvar())
         with patch("src.ui_qt.configuracoes.QMessageBox.information") as mensagem:
             self.assertTrue(janela.mostrar_integracoes())
@@ -110,42 +109,118 @@ class TestConfiguracoesQt(BaseTeste):
         antes = self.ctx.config.todas()
         janela = self.janela()
         self.assertEqual(set(janela.campos["loja"]), set(CHAVES_LOJA))
-        self.assertEqual(set(janela.campos["preferencias"]), set(CHAVES_PREFERENCIAS))
         self.assertNotIn("SEGREDO_NAO_EXIBIR", repr(janela._originais))
         for editor in janela.findChildren(QLineEdit):
             self.assertNotIn("SEGREDO_NAO_EXIBIR", editor.text())
         self.assertFalse(janela.findChildren(QLineEdit, "api_token"))
         self.definir(janela, "loja", "nome_fantasia", "Outra casa")
         self.assertTrue(janela.salvar())
-        janela.abas.setCurrentIndex(1)
-        self.definir(janela, "preferencias", "pergunta_pessoas", True)
+        self.definir(janela, "config", "pergunta_pessoas", True)
         self.assertTrue(janela.salvar())
         depois = self.ctx.config.todas()
-        for chave in set(antes) - set(CHAVES_PREFERENCIAS):
+        for chave in set(antes) - {"pergunta_pessoas"}:
             self.assertEqual(antes[chave], depois[chave], chave)
 
-    def test_salva_loja_por_api_com_normalizacao_sem_salvar_outra_aba(self):
+    def test_um_botao_salva_o_que_mudou_em_qualquer_assunto_e_so_isso(self):
         janela = self.janela()
+        self.assertEqual(janela.btn_salvar.text(), "Salvar")
         self.definir(janela, "loja", "nome_fantasia", "  Minha casa  ")
+        self.assertEqual(janela.btn_salvar.text(), "Salvar 1 alteração")
         self.definir(janela, "loja", "uf", "RJ")
-        self.definir(janela, "preferencias", "tempo_inatividade_min", "71")
-        with patch.object(self.ctx.config, "salvar_loja", wraps=self.ctx.config.salvar_loja) as salvar, \
-                patch.object(self.ctx.config, "salvar_config") as config:
+        self.definir(janela, "config", "tempo_inatividade_min", "71")
+        self.assertEqual(janela.btn_salvar.text(), "Salvar 3 alterações")
+        with patch.object(self.ctx.config, "salvar_loja", wraps=self.ctx.config.salvar_loja) as loja, \
+                patch.object(self.ctx.config, "salvar_config", wraps=self.ctx.config.salvar_config) as config:
             janela.btn_salvar.click()
-            salvar.assert_called_once_with({"nome_fantasia": "  Minha casa  ", "uf": "RJ"})
-            config.assert_not_called()
+            loja.assert_called_once_with({"nome_fantasia": "  Minha casa  ", "uf": "RJ"})
+            config.assert_called_once_with({"tempo_inatividade_min": "71"})
         self.assertEqual(self.ctx.config.loja()["nome_fantasia"], "Minha casa")
         self.assertEqual(janela.campos["loja"]["nome_fantasia"].text(), "Minha casa")
-        self.assertNotEqual(self.ctx.config.todas()["tempo_inatividade_min"], "71")
+        self.assertEqual(self.ctx.config.todas()["tempo_inatividade_min"], "71")
         self.assertIn("salvas", janela.mensagem.text())
+        self.assertEqual(janela.btn_salvar.text(), "Salvar")
+
+    def test_erro_num_assunto_leva_ate_a_opcao(self):
+        janela = self.janela()
+        janela.show()
+        janela.abrir_assunto("aparencia")
+        self.definir(janela, "loja", "telefone", "4321")
+        self.definir(janela, "config", "num_mesas", "0")
+        self.assertFalse(janela.salvar())
+        self.assertEqual(self.ctx.config.loja()["telefone"], "4321")
+        self.assertIn("Os dados da loja foram salvos. Falta corrigir:", janela.mensagem.text())
+        self.assertEqual(janela.assunto, "mesas")
+        self.assertEqual(janela.pendentes(), 1)
+        self.definir(janela, "config", "num_mesas", "10")
+        self.definir(janela, "config", "sync_lote_seg", "abc")          # dentro das avançadas da nuvem
+        self.assertFalse(janela.salvar())
+        self.assertIn("“Enviar a cada (segundos)”", janela.mensagem.text())
+        self.assertTrue(janela.campos["config"]["sync_lote_seg"].isVisible())
+
+    def test_fechar_com_alteracao_avisa_uma_vez(self):
+        janela = self.janela()
+        janela.show()
+        self.definir(janela, "loja", "telefone", "não salvo")
+        janela.btn_fechar.click()
+        self.assertTrue(janela.isVisible())
+        self.assertIn("1 alteração sem salvar", janela.mensagem.text())
+        janela.btn_fechar.click()
+        self.assertFalse(janela.isVisible())
+        self.assertNotEqual(self.ctx.config.loja()["telefone"], "não salvo")
+
+    def test_menu_por_assunto_busca_em_tudo_e_avancadas_fechadas(self):
+        janela = self.janela()
+        janela.show()
+        self.assertTrue(janela.abrir_assunto("turno"))
+        campos = janela.campos["config"]
+        self.assertTrue(campos["num_turnos"].isVisible())
+        self.assertFalse(campos["usar_delivery"].isVisible())
+        janela.busca.setText("gaveta")                       # de dois assuntos ao mesmo tempo, só as que falam disso
+        self.assertTrue(campos["limite_gaveta"].isVisible())
+        self.assertTrue(campos["exigir_senha_gaveta"].isVisible())
+        self.assertFalse(campos["num_turnos"].isVisible())
+        self.assertTrue(janela._paginas["pix"].item.isHidden())
+        janela.busca.setText("aliquota")                     # sem acento, e dentro das avançadas
+        self.assertTrue(campos["nfce_cbs_aliquota"].isVisible())
+        janela.busca.setText("motoboy")                      # ninguém escreveu isso numa opção: acha pelo assunto
+        self.assertTrue(campos["usar_delivery"].isVisible())
+        janela.busca.setText("xyzw")
+        self.assertTrue(janela.nada.isVisible())
+        self.assertTrue(janela.abrir_assunto("nuvem"))
+        self.assertEqual(janela.busca.text(), "")
+        self.assertFalse(janela.nada.isVisible())
+        self.assertTrue(campos["painel_dono"].isVisible())
+        self.assertFalse(campos["api_url"].isVisible())
+        janela._paginas["nuvem"].btn_avancado.click()
+        self.assertTrue(campos["api_url"].isVisible())
+        self.assertFalse(janela.abrir_assunto("hotel"))      # o WillPDV não tem hotel
+
+    def test_assunto_desligado_aparece_apagado_no_menu(self):
+        janela = self.janela()
+        item = janela._paginas["pix"].item
+        self.assertIn("desligado", item.text())
+        janela.campos["config"]["pix_integrado"].setChecked(True)
+        self.assertNotIn("desligado", item.text())
+
+    def test_clicar_no_nome_liga_e_desliga(self):
+        from PySide6.QtTest import QTest
+        from PySide6.QtCore import Qt
+        from src.ui_qt.configuracoes import _Nome
+        janela = self.janela()
+        janela.show()
+        janela.abrir_assunto("aparencia")
+        caixa = janela.campos["config"]["caixa_tela_cheia"]
+        antes = caixa.isChecked()
+        nome = next(n for n in janela.findChildren(_Nome) if n.buddy() is caixa)
+        QTest.mouseClick(nome, Qt.MouseButton.LeftButton)
+        self.assertNotEqual(caixa.isChecked(), antes)
 
     def test_salva_preferencias_com_tipos_e_opcoes_do_controller(self):
         janela = self.janela()
-        janela.abas.setCurrentIndex(1)
         for chave, valor in (("posicao_padrao", "mesa"), ("tempo_inatividade_min", "15"),
                              ("pergunta_pessoas", True), ("painel_mesas_fixo", False),
                              ("painel_mostra_garotas", False)):
-            self.definir(janela, "preferencias", chave, valor)
+            self.definir(janela, "config", chave, valor)
         with patch.object(self.ctx.config, "salvar_config", wraps=self.ctx.config.salvar_config) as salvar:
             janela.btn_salvar.click()
             salvar.assert_called_once_with({
@@ -153,14 +228,12 @@ class TestConfiguracoesQt(BaseTeste):
                 "pergunta_pessoas": "S", "painel_mesas_fixo": "N", "painel_mostra_garotas": "N",
             })
         dados = self.ctx.config.todas()
-        self.assertEqual([dados[k] for k in CHAVES_PREFERENCIAS], ["mesa", "15", "S", "N", "N"])
+        self.assertEqual([dados[k] for k in DAS_MESAS], ["mesa", "15", "S", "N", "N"])
 
     def test_nao_grava_se_nao_ha_alteracao(self):
         janela = self.janela()
         with patch.object(self.ctx.config, "salvar_loja") as loja, \
                 patch.object(self.ctx.config, "salvar_config") as config:
-            self.assertTrue(janela.salvar())
-            janela.abas.setCurrentIndex(1)
             self.assertTrue(janela.salvar())
             loja.assert_not_called()
             config.assert_not_called()
@@ -172,9 +245,8 @@ class TestConfiguracoesQt(BaseTeste):
         self.assertTrue(janela.salvar())
         self.assertEqual(self.ctx.config.loja()["telefone"], "novo telefone externo")
         self.assertEqual(self.ctx.config.loja()["logotipo"], "logo.bmp")
-        janela.abas.setCurrentIndex(1)
         self.ctx.config.salvar_config({"tempo_inatividade_min": "42"})
-        self.definir(janela, "preferencias", "pergunta_pessoas", True)
+        self.definir(janela, "config", "pergunta_pessoas", True)
         self.assertTrue(janela.salvar())
         self.assertEqual(self.ctx.config.todas()["tempo_inatividade_min"], "42")
 
@@ -183,24 +255,24 @@ class TestConfiguracoesQt(BaseTeste):
         dados["posicao_padrao"] = "desconhecida"
         with patch.object(self.ctx.config, "todas", return_value=dados):
             janela = self.janela()
-        janela.abas.setCurrentIndex(1)
-        self.assertEqual(janela.campos["preferencias"]["posicao_padrao"].currentIndex(), -1)
-        self.definir(janela, "preferencias", "tempo_inatividade_min", "16")
+        self.assertEqual(janela.campos["config"]["posicao_padrao"].currentIndex(), -1)
+        self.definir(janela, "config", "tempo_inatividade_min", "16")
         with patch.object(self.ctx.config, "salvar_config", wraps=self.ctx.config.salvar_config) as salvar:
             self.assertTrue(janela.salvar())
             salvar.assert_called_once_with({"tempo_inatividade_min": "16"})
-        janela.campos["preferencias"]["posicao_padrao"].setCurrentIndex(-1)
+        janela.campos["config"]["posicao_padrao"].setCurrentIndex(-1)
         self.assertFalse(janela.salvar())
         self.assertIn("Escolha uma das opções", janela.mensagem.text())
 
-    def test_descartar_recarrega_apenas_aba_atual_pela_api(self):
+    def test_descartar_le_tudo_de_novo_do_controlador(self):
         janela = self.janela()
         self.definir(janela, "loja", "telefone", "não salvo")
-        self.definir(janela, "preferencias", "tempo_inatividade_min", "99")
+        self.definir(janela, "config", "tempo_inatividade_min", "99")
         self.ctx.config.salvar_loja({"telefone": "9876"})
         janela.btn_recarregar.click()
         self.assertEqual(janela.campos["loja"]["telefone"].text(), "9876")
-        self.assertEqual(janela.campos["preferencias"]["tempo_inatividade_min"].text(), "99")
+        self.assertNotEqual(janela.campos["config"]["tempo_inatividade_min"].text(), "99")
+        self.assertEqual(janela.pendentes(), 0)
 
     def test_uf_invalida_nao_grava_e_mantem_edicao_para_corrigir(self):
         janela = self.janela()
@@ -214,16 +286,15 @@ class TestConfiguracoesQt(BaseTeste):
 
     def test_inteiro_invalido_faz_rollback_das_preferencias(self):
         janela = self.janela()
-        janela.abas.setCurrentIndex(1)
         antes = self.ctx.config.todas()
-        self.definir(janela, "preferencias", "posicao_padrao", "mesa")
+        self.definir(janela, "config", "posicao_padrao", "mesa")
         for invalido in ("abc", "-1"):
             with self.subTest(invalido=invalido):
-                self.definir(janela, "preferencias", "tempo_inatividade_min", invalido)
+                self.definir(janela, "config", "tempo_inatividade_min", invalido)
                 self.assertFalse(janela.salvar())
                 self.assertEqual(self.ctx.config.todas(), antes)
                 self.assertNotIn("salvas", janela.mensagem.text())
-        self.definir(janela, "preferencias", "tempo_inatividade_min", "0")
+        self.definir(janela, "config", "tempo_inatividade_min", "0")
         self.assertTrue(janela.salvar())
         self.assertEqual(self.ctx.config.todas()["tempo_inatividade_min"], "0")
 
@@ -251,13 +322,16 @@ class TestConfiguracoesQt(BaseTeste):
             todas.assert_not_called()
         self.definir(janela, "loja", "telefone", "123")
         self.assertTrue(janela.salvar())
-        janela.abas.setCurrentIndex(1)
-        self.assertFalse(janela.btn_salvar.isEnabled())
-        with patch.object(self.ctx.config, "salvar_config") as salvar:
-            self.assertFalse(janela.salvar())
-            self.assertFalse(janela.recarregar())
+        self.assertEqual([c for c, p in janela._paginas.items() if not p.item.isHidden()], ["loja"])
+        self.assertFalse(janela.abrir_assunto("venda"))
+        self.assertFalse(janela.campos["config"]["num_turnos"].isEnabled())
+        with patch.object(self.ctx.config, "salvar_config") as salvar, patch.object(self.ctx.config, "todas") as todas:
+            janela.campos["config"]["num_turnos"].setText("9")            # nem escrevendo por fora
+            self.assertTrue(janela.salvar())
+            self.assertTrue(janela.recarregar())
             salvar.assert_not_called()
-        self.assertEqual(janela._originais["preferencias"], {})
+            todas.assert_not_called()
+        self.assertEqual(janela._originais["config"], {})
 
     def test_permissao_por_modulo_independente_da_permissao_de_loja(self):
         self.operador(2)
@@ -265,11 +339,11 @@ class TestConfiguracoesQt(BaseTeste):
         with patch.object(self.ctx.config, "loja") as loja:
             janela = self.janela()
             loja.assert_not_called()
-        self.assertEqual(janela.abas.currentIndex(), 1)
-        self.definir(janela, "preferencias", "tempo_inatividade_min", "18")
+        self.assertEqual(janela.assunto, "venda")                     # o primeiro que o acesso dele permite
+        self.assertTrue(janela._paginas["loja"].item.isHidden())
+        self.definir(janela, "config", "tempo_inatividade_min", "18")
         self.assertTrue(janela.salvar())
-        janela.abas.setCurrentIndex(0)
-        self.assertFalse(janela.salvar())
+        self.assertFalse(janela.abrir_assunto("loja"))
         self.assertEqual(janela._originais["loja"], {})
 
     def test_revalida_nivel_atual_no_banco_antes_de_salvar_e_limpa_dados(self):
@@ -304,13 +378,13 @@ class TestConfiguracoesQt(BaseTeste):
         self.operador(3)
         self.ctx.acesso.alterar_nivel_modulo("cfg_configuracoes", 3)
         janela = self.janela()
-        janela.abas.setCurrentIndex(1)
+        janela.abrir_assunto("mesas")
         self.ctx.acesso.alterar_nivel_modulo("cfg_configuracoes", 4)
         self.assertFalse(janela.recarregar())
-        self.assertEqual(janela._originais["preferencias"], {})
+        self.assertEqual(janela._originais["config"], {})
         self.ctx.acesso.alterar_nivel_modulo("cfg_configuracoes", 3)
         self.assertTrue(janela.recarregar())
-        self.assertEqual(janela.campos["preferencias"]["tempo_inatividade_min"].text(),
+        self.assertEqual(janela.campos["config"]["tempo_inatividade_min"].text(),
                          self.ctx.config.todas()["tempo_inatividade_min"])
 
     def test_falha_do_controller_nao_informa_sucesso(self):
@@ -339,7 +413,7 @@ class TestConfiguracoesQt(BaseTeste):
         with patch.object(self.ctx.config, "loja", side_effect=ErroNegocio("Falha ao reler.")):
             self.assertTrue(janela.salvar())
         self.assertEqual(self.ctx.config.loja()["telefone"], "123")
-        self.assertIn("Aba salva", janela.mensagem.text())
+        self.assertIn("Configurações salvas, mas", janela.mensagem.text())
         with patch.object(self.ctx.config, "salvar_loja") as salvar:
             self.assertTrue(janela.salvar())
             salvar.assert_not_called()
@@ -356,14 +430,13 @@ class TestConfiguracoesQt(BaseTeste):
 
     def test_parametros_modulos_financeiro_e_validacao_atomica(self):
         janela = self.janela()
-        janela.abas.setCurrentIndex(SECOES.index("parametros"))
-        self.definir(janela, "parametros", "usar_contas", True)
-        self.definir(janela, "parametros", "servico_pct", "12,5")
-        self.definir(janela, "parametros", "num_mesas", "0")
+        self.definir(janela, "config", "usar_contas", True)
+        self.definir(janela, "config", "servico_pct", "12,5")
+        self.definir(janela, "config", "num_mesas", "0")
         antes = self.ctx.config.todas()
         self.assertFalse(janela.salvar())
         self.assertEqual(self.ctx.config.todas(), antes)
-        self.definir(janela, "parametros", "num_mesas", "30")
+        self.definir(janela, "config", "num_mesas", "30")
         self.assertTrue(janela.salvar())
         self.assertTrue(self.banco.cfg_bool("usar_contas"))
         self.assertEqual(self.banco.cfg("servico_pct"), "12.5")
@@ -378,12 +451,12 @@ class TestConfiguracoesQt(BaseTeste):
     def test_token_oculto_so_substituido_ou_apagado_explicitamente(self):
         self.ctx.config.salvar_config({"api_token": "token-anterior"})
         janela = self.janela()
-        token = janela.campos["nuvem"]["api_token"]
+        token = janela.campos["config"]["api_token"]
         self.assertEqual(token.echoMode(), QLineEdit.EchoMode.Password)
         self.assertEqual(token.text(), "")
         self.assertNotIn("token-anterior", repr(janela._originais))
-        janela.abas.setCurrentIndex(SECOES.index("nuvem"))
-        self.definir(janela, "nuvem", "api_url", "https://exemplo.invalid")
+        janela.abrir_assunto("nuvem")
+        self.definir(janela, "config", "api_url", "https://exemplo.invalid")
         self.assertTrue(janela.salvar())
         self.assertEqual(self.banco.cfg("api_token"), "token-anterior")
         token.setText("token-substituto")
@@ -397,18 +470,17 @@ class TestConfiguracoesQt(BaseTeste):
     def test_revogacao_limpa_token_digitado_e_impede_salvar(self):
         id_ = self.operador(4)
         janela = self.janela()
-        janela.abas.setCurrentIndex(SECOES.index("nuvem"))
-        janela.campos["nuvem"]["api_token"].setText("nao-gravar")
+        janela.abrir_assunto("nuvem")
+        janela.campos["config"]["api_token"].setText("nao-gravar")
         self.ctx.cadastros.salvar("operadores", {"nivel": "1"}, id_)
         self.assertFalse(janela.salvar())
-        self.assertEqual(janela.campos["nuvem"]["api_token"].text(), "")
+        self.assertEqual(janela.campos["config"]["api_token"].text(), "")
         self.assertEqual(self.banco.cfg("api_token"), "")
 
     def test_tema_claro_e_escuro_aplicados_sem_trocar_regras(self):
         from src.ui_qt import tema
         janela = self.janela()
-        janela.abas.setCurrentIndex(SECOES.index("parametros"))
-        self.definir(janela, "parametros", "tema_visual", "claro")
+        self.definir(janela, "config", "tema_visual", "claro")
         self.assertTrue(janela.salvar())
         self.assertEqual(self.aplicacao.styleSheet(), tema.ESTILO_CLARO)
         tema.aplicar(self.aplicacao, "escuro")
@@ -439,12 +511,12 @@ class TestConfiguracoesQt(BaseTeste):
 
     def test_token_nao_fica_no_retrato_se_recarga_falhar(self):
         janela = self.janela()
-        janela.abas.setCurrentIndex(SECOES.index("nuvem"))
-        janela.campos["nuvem"]["api_token"].setText("segredo-digitado")
+        janela.abrir_assunto("nuvem")
+        janela.campos["config"]["api_token"].setText("segredo-digitado")
         with patch.object(self.ctx.config, "todas", side_effect=ErroNegocio("Falha ao reler")):
             self.assertTrue(janela.salvar())
         self.assertNotIn("segredo-digitado", repr(janela._originais))
-        self.assertEqual(janela.campos["nuvem"]["api_token"].text(), "")
+        self.assertEqual(janela.campos["config"]["api_token"].text(), "")
         self.assertEqual(self.banco.cfg("api_token"), "segredo-digitado")
 
     # ------------------------------------------------ senha do painel do dono (trocada pelo PDV)
@@ -453,7 +525,7 @@ class TestConfiguracoesQt(BaseTeste):
 
     def na_aba_nuvem(self):
         janela = self.janela()
-        janela.abas.setCurrentIndex(SECOES.index("nuvem"))
+        janela.abrir_assunto("nuvem")
         return janela
 
     def esperar_a_nuvem(self):
@@ -524,9 +596,9 @@ class TestConfiguracoesQt(BaseTeste):
         caixas.assert_not_called()
         self.nuvem()
         janela = self.na_aba_nuvem()
-        self.definir(janela, "nuvem", "api_url", "https://outro.exemplo")       # editado e ainda não salvo
+        self.definir(janela, "config", "api_url", "https://outro.exemplo")       # editado e ainda não salvo
         nuvem, _, caixas = self.trocar_senha(janela, [])
-        self.assertIn("Salve as alterações desta aba", janela.mensagem.text())
+        self.assertIn("Salve as alterações antes", janela.mensagem.text())
         caixas.assert_not_called()
         self.assertTrue(janela.salvar())
         nuvem, _, _ = self.trocar_senha(janela, [("senha-qt-1234", True), ("senha-qt-1234", True)])

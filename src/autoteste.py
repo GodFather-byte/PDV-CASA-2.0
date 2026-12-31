@@ -66,7 +66,7 @@ MODULOS = [
     "src.core.custo_lucro", "src.core.ed25519", "src.core.erros", "src.core.formatacao", "src.core.instancia", "src.core.licenca",
     "src.core.suporte_remoto", "src.core.setor_venda",
     "src.core.posicao", "src.core.registro", "src.core.relatorio", "src.core.seguranca", "src.core.backup_seguro",
-    "src.core.identidade_visual", "src.core.marca",
+    "src.core.identidade_visual", "src.core.marca", "src.core.assuntos_config",
     "src.database.conexao", "src.database.esquema", "src.database.protecao", "src.database.sementes",
     "src.database.rede", "src.ui_qt.rede_caixas",
     "src.hardware.campainha", "src.hardware.dispositivos", "src.hardware.imagem_escpos", "src.hardware.impressora_termica",

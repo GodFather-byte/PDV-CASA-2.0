@@ -326,37 +326,35 @@ if BaseQt is not None:
                 for chave in ("usar_caderneta", "usar_delivery", "agrupar_itens_balcao", "tema_visual", "usar_mesas",
                               "bandeira2_ativa"):
                     self.assertIn(chave, campos)
-                self.ctx.config.salvar_config(janela._valores("parametros"))     # gravar a aba não esbarra nos fixos
+                self.ctx.config.salvar_config({c: v for c, v in janela._valores("config").items()
+                                               if c not in ("api_token", "central_caixa_token")})   # gravar tudo não esbarra nos fixos
 
         def test_adega_so_no_balcao_nao_ve_opcao_de_mesa_nem_aba_vazia(self):
             """Antes a adega sem mesas via 10000 comandas, limite da comanda e uma aba inteira só com opções de mesa."""
             from PySide6.QtWidgets import QLabel
-            from src.ui_qt.configuracoes import SECOES
             self.admin()
             with patch.dict(os.environ, ADEGA):
                 edicao.preparar(self.banco)
                 janela = self.janela(JanelaConfiguracoes(self.ctx))
                 campos = {chave for secao in janela.campos.values() for chave in secao}
                 self.assertFalse(campos & edicao.CHAVES_MESAS)
-                self.assertFalse(janela.abas.isTabVisible(SECOES.index("preferencias")))
-                self.assertTrue(janela.abas.isTabVisible(SECOES.index("parametros")))
-                self.assertEqual(janela.abas.currentIndex(), SECOES.index("loja"))
+                self.assertNotIn("quartos", janela._paginas)
+                self.assertNotIn("noite", janela._paginas)
+                self.assertIn("venda", janela._paginas)
+                self.assertEqual(janela.assunto, "loja")
                 textos = " ".join(r.text() for r in janela.findChildren(QLabel)).lower()
                 for palavra in ("garota", "porteiro", "portaria", "ficha na comanda", "quarto", "consumação"):
                     self.assertNotIn(palavra, textos)
-                janela.abas.setCurrentIndex(SECOES.index("parametros"))
-                janela.campos["parametros"]["usar_mesas"].setChecked(True)
+                janela.campos["config"]["usar_mesas"].setChecked(True)
                 self.assertTrue(janela.salvar())
                 self.assertIn("Feche e abra as Configurações", janela.mensagem.text())
                 self.assertTrue(self.banco.cfg_bool("usar_mesas"))
                 com_mesas = self.janela(JanelaConfiguracoes(self.ctx))
                 campos = {chave for secao in com_mesas.campos.values() for chave in secao}
                 self.assertTrue(edicao.CHAVES_MESAS <= campos)                     # a adega com mesas ajusta as mesas
-                self.assertTrue(com_mesas.abas.isTabVisible(SECOES.index("preferencias")))
-                com_mesas.abas.setCurrentIndex(SECOES.index("parametros"))
-                com_mesas.campos["parametros"]["num_mesas"].setText("12")
+                com_mesas.campos["config"]["num_mesas"].setText("12")
                 self.assertTrue(com_mesas.salvar())
-                self.assertEqual(com_mesas.mensagem.text(), "Configurações desta aba salvas.")
+                self.assertIn("Configurações salvas.", com_mesas.mensagem.text())
                 self.assertEqual(self.banco.cfg("num_mesas"), "12")
 
         def test_adega_com_mesas_nao_tem_porteiro_no_menu(self):

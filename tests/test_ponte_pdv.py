@@ -553,14 +553,14 @@ class TesteTelaQt(BasePonte):
     def setUp(self):
         super().setUp()
         from src.controllers.contexto import Contexto
-        from src.ui_qt.configuracoes import SECOES, JanelaConfiguracoes
+        from src.ui_qt.configuracoes import JanelaConfiguracoes
         self.app = QApplication.instance() or QApplication([])
         self.ctx = Contexto(self.banco)
         self.ctx.operador = self.ctx.acesso.operador(self.operador_adm())
         self.banco.cfg_set(ponte.CHAVE_ATIVA, "N")
         self.janela = JanelaConfiguracoes(self.ctx)
         self.addCleanup(self._descartar_janela)
-        self.janela.abas.setCurrentIndex(SECOES.index("nuvem"))
+        self.janela.abrir_assunto("nuvem")
 
     def _descartar_janela(self):
         # Fechar não basta: a janela viva até o fim do processo é destruída depois do QApplication e o Python
@@ -572,7 +572,7 @@ class TesteTelaQt(BasePonte):
         self.janela = None
 
     def test_token_do_caixa_oculto_copiar_id_e_apagar(self):
-        campo = self.janela.campos["nuvem"][ponte.CHAVE_TOKEN]
+        campo = self.janela.campos["config"][ponte.CHAVE_TOKEN]
         self.assertEqual(campo.echoMode(), QLineEdit.EchoMode.Password)
         self.assertEqual(campo.text(), "")
         self.assertNotIn(TOKEN, repr(self.janela._originais))
@@ -598,8 +598,8 @@ class TesteTelaQt(BasePonte):
         with mock.patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
             novo = self.janela.gerar_novo_id_caixa()
         self.assertNotEqual(novo, CAIXA)
-        self.assertEqual(self.janela.campos["nuvem"][ponte.CHAVE_CAIXA_ID].text(), novo)
-        self.assertFalse(self.janela.campos["nuvem"][ponte.CHAVE_ATIVA].isChecked())
+        self.assertEqual(self.janela.campos["config"][ponte.CHAVE_CAIXA_ID].text(), novo)
+        self.assertFalse(self.janela.campos["config"][ponte.CHAVE_ATIVA].isChecked())
         self.assertEqual(QApplication.clipboard().text(), novo)
         self.assertEqual(self.banco.cfg(ponte.CHAVE_TOKEN), "")
         self.assertFalse(ponte.ativa(self.banco))
@@ -608,7 +608,7 @@ class TesteTelaQt(BasePonte):
 
     def test_ligar_sem_token_mostra_erro_e_nao_grava(self):
         self.banco.cfg_set(ponte.CHAVE_TOKEN, "")
-        self.janela.campos["nuvem"][ponte.CHAVE_ATIVA].setChecked(True)
+        self.janela.campos["config"][ponte.CHAVE_ATIVA].setChecked(True)
         self.assertFalse(self.janela.salvar())
         self.assertIn("token do caixa", self.janela.mensagem.text())
         self.assertFalse(ponte.ativa(self.banco))
