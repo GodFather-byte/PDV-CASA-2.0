@@ -260,6 +260,13 @@ def instalar(app, Loja):
     def pagina():
         return FileResponse(Path(__file__).with_name("central_web") / "index.html")
 
+    @app.get("/central/icones/{arquivo}", include_in_schema=False)
+    def icone(arquivo: str):
+        if arquivo not in ("icone-192.png", "icone-512.png", "icone-maskable-192.png", "icone-maskable-512.png", "aviso.png"):
+            raise HTTPException(404)
+        return FileResponse(Path(__file__).with_name("central_web") / "icones" / arquivo,
+                            headers={"Cache-Control": "public, max-age=86400"})
+
     @app.get("/central/{arquivo}", include_in_schema=False)
     def recurso(arquivo: str):
         if arquivo not in ("app.js", "estilo.css", "sw.js", "manifest.webmanifest"):
@@ -408,7 +415,7 @@ def instalar(app, Loja):
                 "validade": validade, "paga_ate": loja.licenca_ate, "dias": dias,
                 "situacao": "sem_licenca" if dias is None else "vencida" if dias <= 0 else "a_vencer" if dias <= 7 else "vigente",
                 "emissao": "central_local" if modo_ponte and not emissao.habilitada(db, loja.chave_loja) else "nuvem",
-                "edicao": emissao.edicao_da_loja(loja),
+                "edicao": emissao.edicao_da_loja(loja), "marca": loja.marca or "",
                 "mensalidade_cent": plano.valor_cent if plano else None,
                 "plano": cobranca.resumo_assinatura(plano) if plano else None,
                 "assinatura": tipo_assinatura(db, loja, plano),

@@ -1,0 +1,164 @@
+# Aplicativos Android: Will Painel (dono), Central WB (fornecedor) e o da marca exclusiva (E&A Superações). Abrem a página da
+# nuvem numa janela própria, então o que muda na nuvem já vale neles: só precisa montar de novo se mudar nome, ícone ou endereço.
+# No PR: monta, assina, confere e abre num Android de mentira. Na main (Actions > Run workflow): publica nas Releases.
+name: Apps Android
+on:
+  pull_request:
+    paths:
+      - "apps/android/**"
+      - "tools/chave_android.py"
+      - "backend/aplicativos.py"
+      - ".github/workflows/apps-android.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: apps-android-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  APP_VERSAO: "1.0.0"
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+
+jobs:
+  montar:
+    name: Montar e assinar
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
+      - name: Chave de assinatura (calculada, existe só nesta máquina)
+        env:
+          PDV_ATUALIZACAO_CHAVE: ${{ secrets.PDV_ATUALIZACAO_CHAVE }}
+        run: |
+          if [ -z "$PDV_ATUALIZACAO_CHAVE" ]; then echo "Sem a semente (PR de fora): monta com a chave de teste."; exit 0; fi
+          pip install --quiet cryptography fastapi
+          ANDROID_CHAVE_SENHA=$(python -c "import secrets; print(secrets.token_hex(24))")
+          echo "::add-mask::$ANDROID_CHAVE_SENHA"
+          export ANDROID_CHAVE_SENHA
+          python -m tools.chave_android "$RUNNER_TEMP/willpdv.p12"
+          echo "ANDROID_CHAVE=$RUNNER_TEMP/willpdv.p12" >> "$GITHUB_ENV"
+          echo "ANDROID_CHAVE_SENHA=$ANDROID_CHAVE_SENHA" >> "$GITHUB_ENV"
+      - name: Montar
+        working-directory: apps/android
+        run: gradle --no-daemon assembleRelease bundleRelease
+      - name: Conferir a assinatura e juntar os arquivos
+        run: |
+          mkdir -p prontos
+          ferramenta=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner
+          junta() {   # sabor, nome do arquivo
+            cp "apps/android/app/build/outputs/apk/$1/release/app-$1-release.apk" "prontos/$2.apk"
+            cp "apps/android/app/build/outputs/bundle/${1}Release/app-$1-release.aab" "prontos/$2.aab"
+            "$ferramenta" verify --print-certs "prontos/$2.apk" | grep "SHA-256 digest"
+          }
+          junta painel WillPainel; junta central CentralWB; junta ea EA
+          ls -l prontos
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apps-android
+          path: prontos
+          retention-days: 14
+
+  emulador:
+    name: Abrir num Android de mentira
+    needs: montar
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: apps-android
+          path: prontos
+      - name: Ligar a aceleração
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Roteiro
+        run: |
+          cat > roteiro.sh <<'FIM'
+          set -e
+          mkdir -p fotos
+          # Sem as boas-vindas do Chrome, que num celular de verdade o dono já passou.
+          adb shell 'echo "chrome --disable-fre --no-default-browser-check --no-first-run" > /data/local/tmp/chrome-command-line'
+          adb shell am set-debug-app --persistent com.android.chrome || true
+          for par in "WillPainel br.com.willpdv.painel" "CentralWB br.com.willpdv.central" "EA br.com.willpdv.ea"; do
+            set -- $par
+            adb install -r "prontos/$1.apk"
+            adb shell am start -W -n "$2/com.google.androidbrowserhelper.trusted.LauncherActivity"
+            sleep 25
+            adb exec-out screencap -p > "fotos/$1.png"
+            adb shell dumpsys activity activities | grep -E "topResumedActivity|ResumedActivity" | head -2
+            adb shell pm get-app-links "$2" | head -12 || true
+            adb shell am force-stop "$2"
+            adb shell am force-stop com.android.chrome
+          done
+          adb shell input keyevent KEYCODE_HOME; sleep 2
+          adb shell input swipe 540 1700 540 400 300; sleep 3
+          adb exec-out screencap -p > fotos/tela-inicial.png
+          adb logcat -d | grep -iE "AndroidRuntime.*FATAL|digital.?asset|assetlinks|TWALauncher" | tail -30 || true
+          FIM
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis_playstore
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: bash roteiro.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fotos-android
+          path: fotos
+          retention-days: 7
+
+  publicar:
+    name: Publicar nas Releases
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: [montar]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: O site publica esta assinatura?
+        env:
+          PDV_ATUALIZACAO_CHAVE: ${{ secrets.PDV_ATUALIZACAO_CHAVE }}
+        run: |
+          pip install --quiet cryptography fastapi
+          python -m tools.chave_android --conferir
+      - uses: actions/download-artifact@v4
+        with:
+          name: apps-android
+          path: prontos
+      - name: Publicar
+        env:
+          GH_TOKEN: ${{ secrets.DOWNLOADS_TOKEN || github.token }}
+          GH_REPO: ${{ vars.DOWNLOADS_REPO || github.repository }}
+        run: |
+          publicar() {   # etiqueta, título, notas, arquivo
+            if gh release view "$1" > /dev/null 2>&1; then
+              gh release edit "$1" --title "$2" --notes "$3" --latest=false
+            else
+              gh release create "$1" --title "$2" --notes "$3" --latest=false
+            fi
+            gh release upload "$1" "$4" --clobber
+          }
+          instalar="Baixe no celular e toque no arquivo. Na primeira vez o Android pede para permitir a instalação pelo navegador."
+          publicar app-android-painel "Will Painel para Android $APP_VERSAO" "Painel do dono. $instalar" prontos/WillPainel.apk
+          publicar app-android-central "Central WB para Android $APP_VERSAO" "Central do fornecedor. $instalar" prontos/CentralWB.apk
+          publicar app-android-ea "E&A Superações para Android $APP_VERSAO" "Painel do dono da E&A Superações. $instalar" prontos/EA.apk
+          echo "https://github.com/$GH_REPO/releases/download/app-android-painel/WillPainel.apk"

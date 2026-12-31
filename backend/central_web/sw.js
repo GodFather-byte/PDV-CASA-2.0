@@ -7,7 +7,7 @@ self.addEventListener("push", (evento) => {
   let dados = {};
   try { dados = evento.data ? evento.data.json() : {}; } catch (_) { /* aviso sem texto legível: mostra o padrão */ }
   evento.waitUntil(self.registration.showNotification(dados.titulo || "WillPDV", {
-    body: dados.texto || "Abra o painel para ver.", icon: "/painel/icones/icone-192.png", badge: "/painel/icones/icone-192.png",
+    body: dados.texto || "Abra o painel para ver.", icon: "/central/icones/icone-192.png", badge: "/central/icones/aviso.png",
     tag: dados.marca || undefined, data: { url: dados.url } }));
 });
 

@@ -74,6 +74,14 @@ def _logo_ea(lado: int, proporcao: float, forma: str) -> Image.Image:
     return quadro.resize((lado, lado), Image.Resampling.LANCZOS)
 
 
+def _aviso(lado: int = 96) -> Image.Image:
+    """O desenho pequeno da barra do Android: só o contorno conta (o sistema pinta), então é branco no transparente."""
+    grande = lado * ESCALA
+    imagem = Image.new("RGBA", (grande, grande), (0, 0, 0, 0))
+    _w(ImageDraw.Draw(imagem), grande / 62, -23, (255, 255, 255, 255), 8.4)
+    return imagem.resize((lado, lado), Image.Resampling.LANCZOS)
+
+
 def _salvar(imagem: Image.Image, destino: Path) -> None:
     destino.parent.mkdir(parents=True, exist_ok=True)
     imagem.save(destino, optimize=True)
@@ -82,6 +90,7 @@ def _salvar(imagem: Image.Image, destino: Path) -> None:
 def main() -> None:
     paginas = {"painel": RAIZ / "backend/painel_web/icones", "central": RAIZ / "backend/central_web/icones"}
     for app, pasta in paginas.items():
+        _salvar(_aviso(), pasta / "aviso.png")
         for lado in (192, 512):
             _salvar(desenhar(app, lado, "arredondado"), pasta / f"icone-{lado}.png")
             _salvar(desenhar(app, lado, "cheio"), pasta / f"icone-maskable-{lado}.png")

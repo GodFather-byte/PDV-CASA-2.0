@@ -27,7 +27,7 @@ from src.controllers.quartos_controller import MAX_BLOCOS, QuartosController, fm
 from src.core import formatacao as fmt
 from src.core.erros import ErroNegocio, ErroPermissao
 from src.hardware import campainha
-from src.ui_qt.painel_mesas import CORES as CORES_MESAS, ESTADOS as ESTADOS_MESAS, _fonte
+from src.ui_qt.painel_mesas import ESTADOS as ESTADOS_MESAS, _fonte, cores as cores_do_caixa
 from src.ui_qt.tema import texto, ajustar_janela
 from src.ui_qt.grade import Grade
 
@@ -847,7 +847,7 @@ class GradeQuartos(QWidget):
     def paintEvent(self, ev) -> None:
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        cores = CORES_MESAS[self.modo]
+        cores = cores_do_caixa(self.modo)
         for i in range(self.pagina * self.POR_PAGINA, min((self.pagina + 1) * self.POR_PAGINA, len(self.itens))):
             item = self.itens[i]
             x, y, w, h = self.celula(i)
@@ -980,7 +980,7 @@ class PainelQuartosCaixa(QFrame):
         self.atualizar()
 
     def _estilizar(self) -> None:
-        c = CORES_MESAS[self.modo]
+        c = cores_do_caixa(self.modo)
         self.setStyleSheet(
             f"QFrame#painel_quartos_caixa {{ background: {c['quadro']}; border: 1px solid {c['quadro_borda']};"
             f" border-radius: 12px; }}"

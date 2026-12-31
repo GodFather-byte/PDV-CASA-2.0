@@ -169,9 +169,12 @@ def plano(db: Session, grupo: Grupo) -> dict | None:
             "whatsapp": p.whatsapp}
 
 
-def manifesto(grupo: Grupo) -> dict:
+def manifesto(grupo: Grupo, marca: str = "") -> dict:
     """Manifesto do aplicativo da rede: o painel do dono com o nome da rede na tela inicial do celular, abrindo
-    direto no login dela. Ícones e escopo são os do painel."""
+    direto no login dela. Ícones e escopo são os do painel, ou os da marca exclusiva da rede."""
+    if marca:
+        from backend import marcas
+        return marcas.manifesto(marca, f"/painel/?grupo={grupo.chave}&marca={marca}")
     nome = grupo.nome[:45]
     icones = [{"src": f"/painel/icones/{arquivo}", "sizes": tamanho, "type": "image/png", "purpose": uso}
               for arquivo, tamanho, uso in (("icone-192.png", "192x192", "any"), ("icone-512.png", "512x512", "any"),

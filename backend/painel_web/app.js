@@ -383,6 +383,7 @@
     $("tela-app").hidden = false;
     $("nome-loja").textContent = estado.loja && estado.loja.nome ? estado.loja.nome : (estado.loja && estado.loja.chave) || "Loja";
     $("tela-rede").hidden = true;
+    if (window.MarcaWill && estado.loja) window.MarcaWill.usar(estado.loja.marca);
     mostrarFaixaDaRede();
     atualizarLinkCardapio();
     montarCopiloto();
@@ -2134,7 +2135,10 @@
     $("tela-rede").hidden = false;
     $("nome-rede").textContent = (estado.grupo && estado.grupo.nome) || "Rede";
     if (window.CopilotoWill) window.CopilotoWill.encaixar();
-    if (estado.grupo) aplicarAppDaRede(estado.grupo.chave, estado.grupo.nome);
+    if (estado.grupo) {
+      aplicarAppDaRede(estado.grupo.chave, estado.grupo.nome);
+      if (window.MarcaWill) window.MarcaWill.usar(estado.grupo.marca);
+    }
     gravarArmazenamento(REDE_ULTIMA, "resumo");
     montarSeletoresDaRede(RESUMO_DA_REDE);
     window.scrollTo(0, 0);

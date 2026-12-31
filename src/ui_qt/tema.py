@@ -6,7 +6,7 @@ from pathlib import Path
 from string import Template
 
 from PySide6.QtCore import QCoreApplication, QEvent, QRect, QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QFontDatabase, QGuiApplication, QLinearGradient, QPainter, QPainterPath, QPalette, QPixmap
+from PySide6.QtGui import QColor, QFontDatabase, QGuiApplication, QLinearGradient, QPainter, QPainterPath, QPalette, QPixmap, QRadialGradient
 from PySide6.QtWidgets import QApplication, QDialog, QFrame, QLabel, QLayout, QScrollArea, QVBoxLayout, QWidget
 
 
@@ -49,6 +49,7 @@ QLabel#titulo_painel { font-size: 26px; }
 QLabel#marca { color: $destaque; font-size: 22px; font-weight: 800; }
 QLabel#marca_loja { color: $texto; font-size: 19px; font-weight: 800; }
 QLabel#logo_loja_menu { background: #ffffff; border-radius: 7px; padding: 2px 6px; }
+QLabel#logo_marca { background: transparent; }
 QLabel#credito_marca { color: $suave; font-size: 11px; font-weight: 600; }
 QLabel#suave, QLabel#linha_porteiro, QLabel[tom="suave"] { color: $suave; }
 QLabel#secao, QLabel#subtitulo { color: $texto; font-size: 15px; font-weight: 700; }
@@ -80,7 +81,17 @@ QLabel#foto_marca { color: #ffffff; font-size: 19px; font-weight: 800; }
 QLabel#foto_detalhe { color: #ddf6e9; font-size: 13px; font-weight: 600; }
 QLabel#foto_aviso { color: #ffe3b5; font-size: 12px; }
 QCheckBox, QRadioButton { spacing: 7px; }
-QCheckBox::indicator, QRadioButton::indicator { width: 17px; height: 17px; }
+/* Desenhadas aqui porque a moldura do estilo nativo some no fundo escuro: a opção desmarcada parecia só um texto. */
+QCheckBox::indicator, QGroupBox::indicator, QRadioButton::indicator, QTableView::indicator, QListView::indicator {
+    width: 16px; height: 16px; border: 1px solid $borda_forte; background: $campo; border-radius: 4px; }
+QRadioButton::indicator { border-radius: 9px; }
+QCheckBox::indicator:hover, QRadioButton::indicator:hover { border-color: $destaque; }
+QCheckBox::indicator:checked, QGroupBox::indicator:checked, QTableView::indicator:checked, QListView::indicator:checked {
+    background: $acao; border-color: $acao; image: url("$marcado"); }
+QCheckBox::indicator:indeterminate { background: $selecao; border-color: $acao; }
+QRadioButton::indicator:checked { border-color: $acao; background: qradialgradient(cx:0.5, cy:0.5, radius:0.5, fx:0.5,
+    fy:0.5, stop:0 $acao, stop:0.48 $acao, stop:0.58 $campo, stop:1 $campo); }
+QCheckBox::indicator:disabled, QRadioButton::indicator:disabled { background: $fundo_inativo; border-color: $borda; }
 QProgressBar { background: $controle; border: 0; border-radius: 4px; }
 QProgressBar::chunk { background: $acao; border-radius: 4px; }
 QPushButton { background: $controle; color: $texto; border: 1px solid $borda; border-radius: 7px;
@@ -152,15 +163,34 @@ QPlainTextEdit:focus, QTextEdit:focus { border: 2px solid $destaque; }
 QPushButton#primario:focus, QPushButton#tutorial_novo:focus, QPushButton#tutorial_salvar:focus {
     border: 2px solid $texto_acao; }
 """)
-ESTILO = _FOLHA.substitute({chave: par[0] for chave, par in _CORES.items()})
-ESTILO_CLARO = _FOLHA.substitute({chave: par[1] for chave, par in _CORES.items()})
-_modo = {"indice": 0}                  # 0 = escuro, 1 = claro: o que `aplicar` pôs na tela
+
+
+def _folha(cores: dict) -> str:
+    """A folha de estilo com estas cores. O sinal de marcado é um desenho: escuro sobre botão claro, claro sobre escuro."""
+    from src.core import edicao
+    r, g, b = (int(cores["texto_acao"][i:i + 2], 16) for i in (1, 3, 5))
+    desenho = "marcado-claro.png" if r + g + b > 382 else "marcado-escuro.png"
+    return _FOLHA.substitute(cores, marcado=(edicao.pasta_recursos() / desenho).as_posix())
+
+
+ESTILO = _folha({chave: par[0] for chave, par in _CORES.items()})
+ESTILO_CLARO = _folha({chave: par[1] for chave, par in _CORES.items()})
+_modo = {"cores": None}                # as cores que `aplicar` pôs na tela
+
+
+def _cores_do_modo(aparencia: str) -> dict:
+    """As cores do modo claro ou escuro, com as da marca exclusiva por cima (src/core/marca.py) quando a loja tem uma."""
+    from src.core import marca
+    indice = 1 if aparencia == "claro" else 0
+    cores = {chave: par[indice] for chave, par in _CORES.items()}
+    cores.update({k: v for k, v in marca.cores("tema", "claro" if indice else "escuro").items() if k in cores})
+    return cores
 
 
 def cor(chave: str) -> str:
     """Hexadecimal de uma cor do tema em uso, para o texto rico (tabela dentro de um QLabel), que a folha de estilo
     não alcança."""
-    return _CORES[chave][_modo["indice"]]
+    return (_modo["cores"] or _cores_do_modo("escuro"))[chave]
 
 
 def aplicar(aplicacao: QApplication, aparencia: str = "escuro") -> None:
@@ -173,9 +203,9 @@ def aplicar(aplicacao: QApplication, aparencia: str = "escuro") -> None:
                 QFontDatabase.addApplicationFont(str(caminho))
     aplicacao.setStyle("Fusion")
     # Calendários, indicadores de seleção e ícones de controles nativos também acompanham o tema.
-    indice = 1 if aparencia == "claro" else 0
-    _modo["indice"] = indice
-    cores = {chave: QColor(par[indice]) for chave, par in _CORES.items()}
+    from src.core import marca
+    em_uso = _modo["cores"] = _cores_do_modo(aparencia)
+    cores = {chave: QColor(valor) for chave, valor in em_uso.items()}
     paleta = aplicacao.style().standardPalette()
     papeis = QPalette.ColorRole
     for papel, chave in (
@@ -188,11 +218,13 @@ def aplicar(aplicacao: QApplication, aparencia: str = "escuro") -> None:
     for papel in (papeis.Text, papeis.ButtonText, papeis.WindowText):
         paleta.setColor(QPalette.ColorGroup.Disabled, papel, cores["inativo"])
     aplicacao.setPalette(paleta)
-    aplicacao.setStyleSheet(ESTILO_CLARO if aparencia == "claro" else ESTILO)
+    if marca.atual() is not None:
+        aplicacao.setStyleSheet(_folha(em_uso))
+    else:
+        aplicacao.setStyleSheet(ESTILO_CLARO if aparencia == "claro" else ESTILO)
     instalar_ajuste_de_janelas(aplicacao)
     from src.core import edicao
-    ed = edicao.atual()
-    aplicacao.setApplicationName(f"{ed.nome}{ed.sufixo_titulo}")
+    aplicacao.setApplicationName(f"{marca.nome()}{edicao.atual().sufixo_titulo}")
 
 
 def texto(conteudo: str, nome: str = "", quebra: bool = True) -> QLabel:
@@ -203,13 +235,43 @@ def texto(conteudo: str, nome: str = "", quebra: bool = True) -> QLabel:
 
 
 class CapaBalcao(QFrame):
-    """Foto local reenquadrada conforme o painel, com fundo legível durante todo o redimensionamento."""
+    """Foto local reenquadrada conforme o painel, com fundo legível durante todo o redimensionamento. Loja com marca
+    exclusiva: a logo dela no lugar da foto, sobre o fundo da marca."""
 
     def __init__(self, vertical=False):
         super().__init__()
         from src.core import edicao
         self._vertical = vertical
         self._foto = QPixmap(str(edicao.pasta_recursos() / "balcao-pdv.jpg"))
+        self.recarregar()
+
+    def recarregar(self) -> None:
+        from src.core import marca
+        propria = marca.atual()
+        self._logo = QPixmap(propria.logo) if propria is not None else QPixmap()
+        self.update()
+
+    def tem_logo(self) -> bool:
+        return not self._logo.isNull()
+
+    def _pintar_logo(self, pintor, area) -> None:
+        pintor.fillRect(area, QColor("#09090b"))
+        margem = 18
+        if self._vertical:                                  # tela de entrada: a logo em cima, o nome da loja embaixo
+            quadro = area.adjusted(margem, margem, -margem, -118)
+        else:
+            quadro = QRectF(area.right() - area.height() - margem, 6, area.height(), area.height() - 12)
+        if quadro.width() < 24 or quadro.height() < 24:
+            return
+        tamanho = self._logo.size()
+        tamanho.scale(quadro.size().toSize(), Qt.AspectRatioMode.KeepAspectRatio)
+        destino = QRectF(0, 0, tamanho.width(), tamanho.height())
+        destino.moveCenter(quadro.center())
+        luz = QRadialGradient(destino.center(), max(destino.width(), destino.height()) * 0.72)
+        luz.setColorAt(0, QColor(255, 140, 20, 60))         # o clarão que a logo já tem atrás do punho, saindo dela
+        luz.setColorAt(1, QColor(255, 140, 20, 0))
+        pintor.fillRect(area, luz)
+        pintor.drawPixmap(destino, self._logo, QRectF(self._logo.rect()))
 
     def paintEvent(self, evento):
         area = QRectF(self.rect())
@@ -218,6 +280,9 @@ class CapaBalcao(QFrame):
         contorno = QPainterPath()
         contorno.addRoundedRect(area, 14, 14)
         pintor.setClipPath(contorno)
+        if self.tem_logo():
+            self._pintar_logo(pintor, area)
+            return
         fundo = QColor("#12382f")
         pintor.fillRect(area, fundo)
         if self._foto.isNull() or area.isEmpty():

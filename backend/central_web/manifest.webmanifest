@@ -1,6 +1,8 @@
 {
-  "name": "WillPDV Minha central",
-  "short_name": "Central",
+  "id": "/central/",
+  "name": "Central WB",
+  "short_name": "Central WB",
+  "description": "Central do fornecedor: lojas, licenças, saúde dos caixas e versões.",
   "lang": "pt-BR",
   "start_url": "/central/",
   "scope": "/central/",
@@ -8,7 +10,9 @@
   "background_color": "#101c20",
   "theme_color": "#101c20",
   "icons": [
-    { "src": "/painel/icones/icone-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "/painel/icones/icone-512.png", "sizes": "512x512", "type": "image/png" }
+    { "src": "/central/icones/icone-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/central/icones/icone-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/central/icones/icone-maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "/central/icones/icone-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }

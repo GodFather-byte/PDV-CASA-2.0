@@ -50,6 +50,9 @@ CORES = {
         "texto": "#eef5ef", "suave": "#b4c6c4", "mudo": "#9cafac", "azul": "#8bc6e2",
         "verde": "#55dfb0", "ambar": "#ffce82", "vermelho": "#ff9a98", "rosa": "#efacd1",
         "sobre_marca": "#0d2a22", "sobre_botao": "#85edc5", "selecao": "#234c42",
+        # O botão principal, o foco e os detalhes são verdes como o "certo, em dia"; a marca exclusiva separa os dois.
+        "acao": "#55dfb0", "foco": "#55dfb0", "detalhe": "#55dfb0", "resumo": "#163c33", "resumo_borda": "#356352",
+        "resumo_texto": "#c5e2d1", "resumo_total": "#f4fff7", "resumo_troco": "#85ebbb",
     },
     "claro": {
         "fundo": "#eff1eb", "quadro": "#fffefa", "quadro_borda": "#cbd5ce", "campo": "#ffffff",
@@ -57,8 +60,19 @@ CORES = {
         "texto": "#162b28", "suave": "#425c55", "mudo": "#546b63", "azul": "#266280",
         "verde": "#11694f", "ambar": "#875310", "vermelho": "#a33437", "rosa": "#913969",
         "sobre_marca": "#ffffff", "sobre_botao": "#0b5943", "selecao": "#dceee3",
+        "acao": "#11694f", "foco": "#11694f", "detalhe": "#11694f", "resumo": "#163c33", "resumo_borda": "#356352",
+        "resumo_texto": "#c5e2d1", "resumo_total": "#f4fff7", "resumo_troco": "#85ebbb",
     },
 }
+
+
+def cores(modo: str) -> dict:
+    """A paleta da tela de venda no modo claro ou escuro, com as cores da marca exclusiva por cima quando a loja tem uma."""
+    from src.core import marca
+    modo = "claro" if modo == "claro" else "escuro"
+    base = CORES[modo]
+    trocadas = marca.cores("caixa", modo)
+    return {**base, **{k: v for k, v in trocadas.items() if k in base}} if trocadas else base
 
 
 def misturar(c1: str, c2: str, t: float) -> str:
@@ -168,7 +182,7 @@ class GradeCartoes(QWidget):
 
     # ------------------------------------------------------------ desenho
     def _cor(self, nome: str) -> str:
-        return CORES[self.modo][nome]
+        return cores(self.modo)[nome]
 
     def _cartao(self, p: QPainter, x1, y1, x2, y2, raio, fundo, borda, largura=1) -> None:
         p.setPen(QPen(QColor(borda), largura))
@@ -445,14 +459,14 @@ class PainelMesas(QWidget):
             self.grade.update()
 
     def _estilizar(self) -> None:
-        c = CORES[self.modo]
+        c = cores(self.modo)
         self.lbl_resumo.setStyleSheet(f"color: {c['suave']}; font-size: 12px;")
         for botao in self._abas.values():
             botao.setStyleSheet(
                 f"QPushButton {{ background: {c['cartao']}; color: {c['texto']}; border: 1px solid {c['borda']};"
                 f" border-radius: 7px; padding: 5px 8px; font-weight: 600; font-size: 12px; text-align: center; }}"
                 f"QPushButton:hover {{ background: {c['cartao2']}; }}"
-                f"QPushButton:checked {{ background: {c['verde']}; color: {c['sobre_marca']}; border-color: {c['verde']}; }}")
+                f"QPushButton:checked {{ background: {c['acao']}; color: {c['sobre_marca']}; border-color: {c['acao']}; }}")
         self._marcar_abas()
         self._arrumar_abas()
 

@@ -611,6 +611,8 @@ def _postar(banco, corpo: dict, http=None) -> dict:
         bandeira2_nuvem.anotar_resposta(banco, dados)      # o dono ligou/desligou a bandeira 2 pelo painel
         from src.sync import recado_nuvem
         recado_nuvem.anotar_resposta(banco, dados)         # recado do fornecedor para todas as lojas
+        from src.core import marca
+        marca.anotar_resposta(dados)                       # marca exclusiva do cliente: nome, logo e cores
         return dados
     except Exception:
         # Mensagem persistida sem URL, token ou conteúdo da exceção de rede.
@@ -657,6 +659,8 @@ def enviar(banco, http=None, *, foto=_FOTO_PADRAO) -> dict | None:
         corpo.update(bandeira2_nuvem.para_envio(banco))     # o dono vê no painel o que o caixa está aplicando
         from src.sync import recado_nuvem
         corpo.update(recado_nuvem.para_envio(banco))        # a nuvem só manda o recado quando mudar
+        from src.core import marca
+        corpo.update(marca.para_envio())                    # idem para a marca exclusiva
         if lotes == 0:
             from src.controllers import vendas_teste_controller as vendas_teste
             apagadas = vendas_teste.pendentes_envio(banco)

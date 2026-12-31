@@ -131,6 +131,20 @@ def para_resposta(db: Session, dados: dict, chave_loja: str) -> dict:
     return {"marca": para_o_caixa(chave) if chave else None}
 
 
+def icone_dos_destinos(db: Session, destinos: list[str]) -> str:
+    """O ícone da notificação (backend/avisos_celular.py) quando a loja do aviso tem marca exclusiva; vazio = o do painel."""
+    from backend.main import Loja
+    lojas = [d[5:] for d in destinos if d.startswith("loja:")]
+    linha = db.query(Loja.marca).filter(Loja.chave_loja.in_(lojas)).first() if lojas else None
+    chave = valida(linha[0]) if linha else ""
+    return f"/v1/marca/{chave}/icone-192.png?d={digital(chave)}" if chave else ""
+
+
+def loja_publica(loja, nome: str | None = None) -> dict:
+    """A loja como a página do painel recebe ao entrar: código, nome e a marca, para ela se pintar."""
+    return {"chave": loja.chave_loja, "nome": nome or loja.nome, "marca": valida(loja.marca)}
+
+
 def opcoes() -> list[dict]:
     """Para a central escolher a marca de uma loja."""
     return [{"chave": chave, "rotulo": marca["rotulo"]} for chave, marca in MARCAS.items()]
