@@ -9,6 +9,7 @@ const ARQUIVOS_SHELL = [
   "./app.js",
   "./avisos.js",
   "./marca.js",
+  "./aplicativo.js",
   "./separacao.js",
   "./rede.js",
   "./pdf.js",

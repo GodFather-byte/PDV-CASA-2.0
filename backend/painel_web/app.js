@@ -383,10 +383,16 @@
     $("tela-app").hidden = false;
     $("nome-loja").textContent = estado.loja && estado.loja.nome ? estado.loja.nome : (estado.loja && estado.loja.chave) || "Loja";
     $("tela-rede").hidden = true;
-    if (window.MarcaWill && estado.loja) window.MarcaWill.usar(estado.loja.marca);
+    if (window.MarcaWill && estado.loja) window.MarcaWill.usar(estado.loja.marca).then(montarAplicativo);
+    montarAplicativo();
     mostrarFaixaDaRede();
     atualizarLinkCardapio();
     montarCopiloto();
+  }
+
+  /** Oferta do aplicativo Android: o endereço muda quando a loja tem marca exclusiva. */
+  function montarAplicativo() {
+    if (window.AplicativoWill) window.AplicativoWill.montar();
   }
 
   /** Copiloto (IA) da loja aberta: ícone no cabeçalho. As alterações só vão ao caixa depois do "Confirmar". */
@@ -2137,7 +2143,7 @@
     if (window.CopilotoWill) window.CopilotoWill.encaixar();
     if (estado.grupo) {
       aplicarAppDaRede(estado.grupo.chave, estado.grupo.nome);
-      if (window.MarcaWill) window.MarcaWill.usar(estado.grupo.marca);
+      if (window.MarcaWill) window.MarcaWill.usar(estado.grupo.marca).then(montarAplicativo);
     }
     gravarArmazenamento(REDE_ULTIMA, "resumo");
     montarSeletoresDaRede(RESUMO_DA_REDE);
@@ -3244,6 +3250,7 @@
     const botaoRede = $("botao-instalar-rede");
     window.addEventListener("beforeinstallprompt", (e) => {
       e.preventDefault();
+      if (window.AplicativoWill && window.AplicativoWill.dentro()) return;       // já está no aplicativo
       estado.eventoInstalacao = e;
       botao.hidden = false;
       if (botaoRede) botaoRede.hidden = false;

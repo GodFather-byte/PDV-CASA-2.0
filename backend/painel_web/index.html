@@ -16,6 +16,7 @@
   <link rel="stylesheet" href="estilo.css">
   <link rel="stylesheet" href="/copiloto/copiloto.css?v=2">
   <script src="marca.js"></script>
+  <script src="aplicativo.js"></script>
 </head>
 <body>
   <a class="pular" href="#conteudo">Ir para o conteúdo</a>
@@ -150,8 +151,7 @@
           <details class="cartao instalar-rede" id="instalar-rede">
         <summary>Ter o app da rede no celular e no Mac</summary>
         <p>No <strong>iPhone</strong>: toque em Compartilhar (o quadrado com a seta) e depois em <strong>Adicionar à Tela de Início</strong>.</p>
-        <p>No <strong>Android</strong>: toque no menu ⋮ do Chrome e depois em <strong>Instalar app</strong> (ou Adicionar à tela inicial).</p>
-        <p>O ícone aparece com o nome da rede e abre direto aqui, nas lojas dela. Não precisa de loja de aplicativos.</p>
+        <p>No <strong>Android</strong>: <a data-baixar-android href="/baixar/android/painel">baixe o aplicativo</a> e toque no arquivo. Na primeira vez o celular pede para permitir a instalação pelo navegador.</p>
         <p>No <strong>Mac</strong>: <a id="baixar-app-mac" href="https://github.com/GodFather-byte/willpdv-downloads/releases/download/app-mac-painel/WillPainel.dmg">baixe o Will Painel para Mac</a>,
           abra o arquivo e arraste para Aplicativos. Na primeira vez, clique com o botão direito no app e em Abrir.</p>
         <button type="button" id="botao-instalar-rede" hidden>Instalar agora</button>
@@ -207,6 +207,16 @@
       <section id="aba-hoje" class="aba" role="tabpanel" aria-labelledby="tab-hoje">
         <h1 class="titulo-aba">Resumo da loja</h1>
         <p id="recado-fornecedor" class="recado-fornecedor" role="status" hidden></p>
+        <section class="bloco oferta-app" id="oferta-app" hidden>
+          <div>
+            <h2>Painel no celular</h2>
+            <p class="legenda">Baixe o aplicativo para Android: abre sem a barra do navegador e mostra os avisos da loja na tela.</p>
+          </div>
+          <div class="oferta-app-acoes">
+            <a class="botao-principal" data-baixar-android href="/baixar/android/painel">Baixar aplicativo</a>
+            <button type="button" class="botao-link" id="oferta-app-depois">Agora não</button>
+          </div>
+        </section>
         <section class="bloco" id="bloco-lojas" hidden>
           <h2>Minhas lojas</h2>
           <p id="lojas-total" class="legenda"></p>

@@ -28,6 +28,19 @@ class TesteAppsAndroid(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 chave_android.chave(ruim)
 
+    def test_o_site_publica_uma_impressao_de_verdade(self):
+        self.assertRegex(aplicativos.IMPRESSAO_DIGITAL, aplicativos.FORMATO)
+        self.assertEqual(aplicativos.digitais()[0], aplicativos.IMPRESSAO_DIGITAL)
+
+    def test_a_pagina_oferece_e_nao_insiste(self):
+        web = RAIZ / "backend" / "painel_web"
+        pagina = (web / "index.html").read_text(encoding="utf-8")
+        for trecho in ('id="oferta-app"', 'id="oferta-app-depois"', "data-baixar-android", "aplicativo.js"):
+            self.assertIn(trecho, pagina)
+        self.assertIn('"./aplicativo.js"', (web / "sw.js").read_text(encoding="utf-8"))
+        for marca in marcas.MARCAS.values():
+            self.assertIn(marca["aplicativo"], aplicativos.APLICATIVOS)
+
     def test_cracha_do_site_com_os_pacotes_do_projeto(self):
         gradle = (APPS / "build.gradle").read_text(encoding="utf-8")
         self.assertEqual(set(re.findall(r'applicationId "([^"]+)"', gradle)),

@@ -73,9 +73,9 @@ _EA = {
 
 MARCAS = {
     "ea": {"nome": "E&A Superações", "curto": "E&A", "frase": "Adega e Tabacaria", "logo": "ea1.png",
-           "icone": "ea-icone", "cores": _EA, "rotulo": "E&A Superações (loja 1 e rede)"},
+           "icone": "ea-icone", "cores": _EA, "aplicativo": "ea", "rotulo": "E&A Superações (loja 1 e rede)"},
     "ea2": {"nome": "E&A Superações", "curto": "E&A", "frase": "Adega e Tabacaria", "logo": "ea2.png",
-            "icone": "ea-icone", "cores": _EA, "rotulo": "E&A Superações (loja 2)", "rede": "ea"},
+            "icone": "ea-icone", "cores": _EA, "aplicativo": "ea", "rotulo": "E&A Superações (loja 2)", "rede": "ea"},
 }
 DESENHOS = {"logo.png": "logo", "icone-192.png": "192", "icone-512.png": "512", "icone-maskable-192.png": "maskable-192",
             "icone-maskable-512.png": "maskable-512"}
@@ -153,7 +153,7 @@ def opcoes() -> list[dict]:
 def para_a_pagina(chave: str) -> dict:
     marca, d = MARCAS[chave], digital(chave)
     return {"chave": chave, "digital": d, "nome": marca["nome"], "curto": marca["curto"], "frase": marca["frase"],
-            "cores": marca["cores"]["painel"], "logo": f"/v1/marca/{chave}/logo.png?d={d}",
+            "cores": marca["cores"]["painel"], "aplicativo": marca.get("aplicativo", ""), "logo": f"/v1/marca/{chave}/logo.png?d={d}",
             "icone": f"/v1/marca/{chave}/icone-192.png?d={d}", "manifesto": f"/v1/marca/{chave}/manifest.webmanifest"}
 
 

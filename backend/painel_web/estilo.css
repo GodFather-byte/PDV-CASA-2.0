@@ -1295,3 +1295,10 @@ label.sep-linha input { width: 5.5rem; text-align: right; }
   .com-marca .identidade-acesso::before { inset: 1rem 1.2rem 3.6rem; }
   .com-marca .identidade-acesso h1 { margin-top: auto; text-align: center; }
 }
+
+/* ---------- Oferta do aplicativo Android ---------- */
+.oferta-app { display: grid; gap: .8rem; margin-top: 0; margin-bottom: .85rem; }
+.oferta-app h2 { margin-bottom: .2rem; }
+.oferta-app p { margin: 0; }
+.oferta-app-acoes { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1rem; }
+.oferta-app .botao-principal { margin: 0; padding: .65rem 1.1rem; text-decoration: none; }

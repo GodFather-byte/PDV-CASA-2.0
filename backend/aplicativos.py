@@ -16,7 +16,8 @@ import re
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse, RedirectResponse
 
-IMPRESSAO_DIGITAL = ""
+IMPRESSAO_DIGITAL = ("DB:10:A1:DC:28:E3:2B:FB:56:CF:23:A0:BA:6B:7E:C0:"
+                     "E4:FE:DB:67:47:75:EA:1B:DC:30:82:4D:A8:52:4F:9E")
 FORMATO = re.compile(r"(?:[0-9A-F]{2}:){31}[0-9A-F]{2}")
 APLICATIVOS = {
     "painel": {"pacote": "br.com.willpdv.painel", "nome": "Will Painel", "etiqueta": "app-android-painel",
