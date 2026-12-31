@@ -370,9 +370,9 @@ class JanelaConfiguracoes(QDialog):
             for apagar in (self.apagar_token, self.apagar_token_caixa):
                 apagar.toggled.connect(self._mudou)
                 corpo.addWidget(apagar)
-            self.btn_copiar_caixa = self._botao("Copiar o número deste caixa", self.copiar_id_caixa,
-                                                "Passe este número ao fornecedor; ele devolve o token do caixa.")
-            self.btn_testar_central = self._botao("Testar a conexão agora", self.testar_central_agora)
+            self.btn_copiar_caixa = self._botao("Copiar o número", self.copiar_id_caixa,
+                                                "O número deste caixa. Passe ao fornecedor; ele devolve o token do caixa.")
+            self.btn_testar_central = self._botao("Testar a conexão", self.testar_central_agora)
             self.btn_situacao_central = self._botao("Situação da central…", self.mostrar_situacao_central)
             self.btn_novo_caixa = self._botao("Gerar outro número…", self.gerar_novo_id_caixa,
                                               "Token perdido ou revogado: apaga o token, desliga a central e exige nova aprovação.")
