@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- O site também aponta para o aplicativo, em /.well-known/assetlinks.json: sem os dois lados aparece a barra de endereço. -->
+    <string name="dono_do_site" translatable="false">[{\"relation\": [\"delegate_permission/common.handle_all_urls\"], \"target\": {\"namespace\": \"web\", \"site\": \"https://willpdv.com.br\"}}]</string>
+</resources>

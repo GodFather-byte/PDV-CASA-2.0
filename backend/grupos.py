@@ -195,7 +195,7 @@ def resumo(db: Session, grupo: Grupo) -> dict:
         "link": f"/painel/?grupo={grupo.chave}",
         "plano": plano(db, grupo),
         "lojas": [{"chave": loja.chave_loja, "nome": loja.nome, "ativa": bool(loja.ativa), "unidade": loja.unidade or "",
-                   "licenca_ate": loja.licenca_ate} for loja in lojas(db, grupo.id)],
+                   "marca": loja.marca or "", "licenca_ate": loja.licenca_ate} for loja in lojas(db, grupo.id)],
     }
 
 

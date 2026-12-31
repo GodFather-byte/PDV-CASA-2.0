@@ -59,3 +59,6 @@ logs/
 loja_offline.db.lock
 loja_offline.db.pastas.json
 tests/.tempos.json
+
+# Marca exclusiva baixada da nuvem (dados da máquina, não do repositório)
+/marca/

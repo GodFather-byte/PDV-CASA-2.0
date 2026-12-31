@@ -1394,6 +1394,8 @@ def instalar(app: FastAPI, Loja, autenticar) -> APIRouter:
         resposta.update(bandeira2.para_resposta(db, acesso.loja, dados))   # o dono mexeu na bandeira 2 pelo painel
         from backend import recados
         resposta.update(recados.para_resposta(db, dados, acesso.loja))   # recado do fornecedor
+        from backend import marcas
+        resposta.update(marcas.para_resposta(db, dados, acesso.loja))    # a cara do sistema, quando mudou
         return resposta
 
     # ---- senha do painel (administrador ou o próprio PDV da loja)
@@ -1476,9 +1478,11 @@ def instalar(app: FastAPI, Loja, autenticar) -> APIRouter:
     def _grupo_no_painel(db: Session, grupo) -> dict:
         """A rede como o painel único usa: nome e as lojas para o seletor do topo (sem plano nem licença)."""
         from backend.grupos import lojas as lojas_do_grupo
-        return {"id": grupo.id, "chave": grupo.chave, "nome": grupo.nome,
+        from backend import marcas
+        das_lojas = lojas_do_grupo(db, grupo.id)
+        return {"id": grupo.id, "chave": grupo.chave, "nome": grupo.nome, "marca": marcas.da_rede(l.marca for l in das_lojas),
                 "lojas": [{"chave": l.chave_loja, "nome": l.nome or l.chave_loja, "ativa": bool(l.ativa)}
-                          for l in lojas_do_grupo(db, grupo.id)]}
+                          for l in das_lojas]}
 
     # ---- relatório diário por e-mail
     @router.get("/v1/painel/relatorio-diario")
@@ -1634,7 +1638,9 @@ def instalar(app: FastAPI, Loja, autenticar) -> APIRouter:
                 corpo["tem_rede"] = True
         else:
             loja = db.query(Loja).filter(Loja.chave_loja == sessao.chave_loja).first()
-            corpo["loja"] = {"chave": sessao.chave_loja, "nome": loja.nome if loja is not None else sessao.chave_loja}
+            from backend import marcas
+            corpo["loja"] = {"chave": sessao.chave_loja, "nome": loja.nome if loja is not None else sessao.chave_loja,
+                             "marca": marcas.valida(loja.marca) if loja is not None else ""}
             rede = request.cookies.get(COOKIE_REDE, "")
             if rede:
                 linha = db.query(PainelSessao).filter_by(token_hash=_hash(rede)).first()

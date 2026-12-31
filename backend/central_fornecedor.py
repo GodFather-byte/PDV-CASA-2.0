@@ -915,6 +915,26 @@ def instalar(app, Loja):
         db.commit()
         return {"chave": chave, "unidade": loja.unidade or ""}
 
+    @app.get("/v1/fornecedor/marcas")
+    def marcas_exclusivas(_=Depends(sessao)):
+        from backend import marcas
+        return {"marcas": marcas.opcoes()}
+
+    @app.post("/v1/fornecedor/lojas/{chave}/marca")
+    def marca_da_loja(chave: str, dados: dict = Body(...), _=Depends(sessao), db=Depends(get_db)):
+        """Troca a cara do sistema desta loja (nome, logo e cores). Vazio volta ao padrão."""
+        from backend import marcas
+        from backend.memoria_nuvem import memoria
+        loja = obter(db, chave)
+        pedida = str(dados.get("marca") or "").strip()
+        if pedida and not marcas.valida(pedida):
+            raise HTTPException(422, "Marca desconhecida.")
+        loja.marca = marcas.valida(pedida) or None
+        auditar(db, "marca_exclusiva", chave, marcas.MARCAS[loja.marca]["rotulo"] if loja.marca else "padrão")
+        db.commit()
+        memoria.pedir(chave)                             # caixa ligado troca de cara em segundos, sem reiniciar
+        return {"chave": chave, "marca": loja.marca or ""}
+
     @app.post("/v1/fornecedor/grupos/{chave}/remover")
     def rede_remover(chave: str, dados: dict = Body(...), _=Depends(sessao), db=Depends(get_db)):
         from backend import grupos
