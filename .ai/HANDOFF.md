@@ -38,6 +38,8 @@ próprio da E&A Superações, aplicativo Android do painel e da central, nuvem r
 - Comanda com tentativa de Pix ou pedido do totem volta a poder ser juntada a outra, e a limpeza de movimento volta a rodar em loja com
   Pix, totem, quartos, drinks das garotas ou NFC-e (a venda com nota fica guardada). Tabela nova presa à venda ou ao turno:
   `tests/test_venda_com_cobranca.py` cobra o tratamento.
+- Recolher pela central uma versão que subiu o banco não faz mais o caixa voltar para uma que não o abre. **A 1.15.0 ainda não tem esta
+  trava**: caixa que for da 1.14.63 ou antes direto para ela (banco 64 para 65) não pode ser mandado voltar.
 
 ## Regras que continuam valendo
 

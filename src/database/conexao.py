@@ -181,6 +181,9 @@ class BancoDados:
             self.conexao.execute(comando)
         if not novo and versao < esquema.VERSAO_ESQUEMA:
             self._migrar(versao)
+            # A versão anterior do programa recusa este banco (`_abrir`): a central não pode mais mandar este caixa voltar.
+            from src.versao import VERSAO
+            self.conexao.execute("INSERT OR REPLACE INTO config(chave, valor) VALUES ('atualizacao_sem_volta', ?)", (VERSAO,))
         for comando in esquema.INDICES_POS_MIGRACAO + esquema.AUDITORIA:
             self.conexao.execute(comando)
         self.conexao.execute(f"PRAGMA user_version = {esquema.VERSAO_ESQUEMA}")
