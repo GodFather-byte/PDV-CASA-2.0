@@ -16,6 +16,7 @@ import sys
 import urllib.request
 
 from src.atualizacao.manifesto import assinar, assinar_zip, conferir, conferir_zip, EDICOES
+from src.core import novidades
 from src.versao import VERSAO
 
 
@@ -38,7 +39,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--edicao", required=True, choices=EDICOES)
     parser.add_argument("--canal", default="estavel")
     parser.add_argument("--versao", default=VERSAO)
-    parser.add_argument("--notas", required=True)
+    parser.add_argument("--notas", default="",
+                        help="Texto para o dono. Sem ele, vale o que está em src/core/novidades.py para esta versão e edição")
     parser.add_argument("--url", default="")
     parser.add_argument("--obrigatoria", action="store_true")
     parser.add_argument("--liberar", action="store_true",
@@ -57,7 +59,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     pacote = {
         "edicao": args.edicao, "canal": args.canal, "versao": args.versao, "sha256": sha, "tamanho": tamanho,
-        "url": args.url, "notas": args.notas, "obrigatoria": 1 if args.obrigatoria else 0, "minima": args.minima,
+        "url": args.url, "notas": args.notas or novidades.notas(args.versao, args.edicao), "obrigatoria": 1 if args.obrigatoria else 0, "minima": args.minima,
     }
     try:
         pacote["assinatura"] = assinar(bytes.fromhex(semente), pacote)

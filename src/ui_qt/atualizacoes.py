@@ -14,13 +14,11 @@ import logging
 import webbrowser
 
 from PySide6.QtCore import QObject, QRunnable, QThreadPool, QTimer, Qt, Signal, Slot
-from PySide6.QtWidgets import (
-    QDialog, QHBoxLayout, QPlainTextEdit, QPushButton, QVBoxLayout,
-)
+from PySide6.QtWidgets import QDialog, QPlainTextEdit, QPushButton, QVBoxLayout
 
 from src.core.erros import ErroPermissao
 from src.sync import atualizacoes
-from src.ui_qt.tema import texto
+from src.ui_qt.tema import LinhaFluida, texto
 from src.versao import VERSAO, mais_nova
 
 log = logging.getLogger("pdv.atualizacao")
@@ -123,7 +121,7 @@ class JanelaAtualizacoes(QDialog):
         self.mensagem = texto("", "aviso")
         self.mensagem.setWordWrap(True)
         layout.addWidget(self.mensagem)
-        barra = QHBoxLayout()
+        barra = LinhaFluida(preencher=False)
         self.btn_consultar = QPushButton("Verificar atualizações")
         self.btn_consultar.clicked.connect(lambda: self.consultar())
         self.btn_baixar = QPushButton("Baixar a atualização")
@@ -134,9 +132,13 @@ class JanelaAtualizacoes(QDialog):
         self.btn_adiar.clicked.connect(self.adiar)
         self.btn_instalar = QPushButton("Instalar com o caixa livre")
         self.btn_instalar.clicked.connect(self.instalar_se_livre)
+        self.btn_novidades = QPushButton("O que mudou")
+        self.btn_novidades.setToolTip("O que cada versão deste programa trouxe")
+        self.btn_novidades.clicked.connect(self.abrir_novidades)
         fechar = QPushButton("Fechar")
         fechar.clicked.connect(self.reject)
-        for botao in (self.btn_consultar, self.btn_baixar, self.btn_dispensar, self.btn_adiar, self.btn_instalar, fechar):
+        for botao in (self.btn_consultar, self.btn_novidades, self.btn_baixar, self.btn_dispensar, self.btn_adiar,
+                      self.btn_instalar, fechar):
             barra.addWidget(botao)
         layout.addLayout(barra)
         self._sinais = _Sinais()
@@ -282,6 +284,18 @@ class JanelaAtualizacoes(QDialog):
     def _expirar(self):
         self.cancelar_consulta()
         self.mensagem.setText("A consulta demorou demais. Tente novamente.")
+
+    def abrir_novidades(self):
+        from src.ui_qt import novidades
+        try:
+            self.exigir_acesso()
+        except ErroPermissao as erro:
+            self.mensagem.setText(str(erro))
+            return None
+        janela = novidades.historico(self.ctx, self)
+        janela.exec()
+        janela.deleteLater()
+        return janela
 
     def baixar(self):
         try:

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 
-def mostrar(segundos: int = 8) -> int:
+def mostrar(segundos: int = 8, rapida: bool = False) -> int:
     from PySide6.QtCore import Qt, QTimer
     from PySide6.QtWidgets import QApplication, QDialog, QProgressBar, QVBoxLayout
     from src.ui_qt import tema
@@ -17,7 +17,8 @@ def mostrar(segundos: int = 8) -> int:
     caixa.setContentsMargins(24, 20, 24, 20)
     caixa.setSpacing(12)
     caixa.addWidget(tema.texto("Atualizando o programa", "titulo"))
-    caixa.addWidget(tema.texto("Ele abre sozinho em alguns minutos. As vendas estão salvas.", "suave"))
+    caixa.addWidget(tema.texto("Ele abre sozinho em menos de um minuto. As vendas estão salvas." if rapida
+                                 else "Ele abre sozinho em alguns minutos. As vendas estão salvas.", "suave"))
     atividade = QProgressBar()
     atividade.setRange(0, 0)
     atividade.setTextVisible(False)

@@ -132,7 +132,7 @@ CONFIG_PADRAO = {
     "api_url": "", "api_token": "", "sync_intervalo_seg": "60",
     "instab_url": "", "instab_token": "",     # Insta-BDelivery: vitrine de delivery ligada ao caixa (src/sync/insta_bdelivery.py)
     "sync_quase_tempo_real": "N",
-    "sync_lote_seg": "900", "sync_expediente_de": "", "sync_expediente_ate": "",
+    "atualizacao_parado_min": "10", "sync_lote_seg": "900", "sync_expediente_de": "", "sync_expediente_ate": "",
     "whatsapp_dono": "",
     "whatsapp_alerta_cancelamento_cent": "5000",
     "whatsapp_alerta_desconto_cent": "5000",

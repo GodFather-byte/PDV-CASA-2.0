@@ -985,7 +985,8 @@ body.valores-ocultos .grafico-svg { pointer-events: none; }
 .etiqueta-nota.baixada { background: var(--azul-fundo); color: var(--azul); }
 .etiqueta-nota.lancada { background: var(--verde-claro); color: var(--verde-medio); }
 .etiqueta-nota.recusada { background: var(--vermelho-fundo); color: var(--vermelho); }
-.lista-lojas .botao-link { color: var(--verde-medio); }
+.lista-lojas .botao-link,
+.cartao-login .botao-link { color: var(--verde-medio); }          /* sobre o branco do cartão, a cor da marca some */
 .botao-link.perigo { color: var(--vermelho); }
 #aviso-notas { margin-bottom: .6rem; }
 

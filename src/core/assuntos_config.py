@@ -133,6 +133,8 @@ ASSUNTOS = (
         Cartao("Ligação com a nuvem", ("chave_loja", "api_url", "api_token", "central_ponte_ativa", "central_caixa_id",
                                       "central_caixa_token"), avancado=True)),
             liga="painel_dono", palavras="licença sincronização internet token central"),
+    Assunto("programa", "Atualização do programa", "Quando o caixa troca de versão sozinho.", (
+        Cartao("Troca de versão", ("atualizacao_parado_min",)),), palavras="versão nova atualizar novidades"),
     Assunto("backup", "Backup", "Onde fica a cópia dos dados deste computador.", (
         Cartao("Cópias", ("pasta_backup", "pasta_backup_extra")),
         Cartao("Outros", ("programa_comunicacao",), avancado=True)), palavras="cópia segurança pendrive"),
@@ -311,6 +313,8 @@ TEXTOS = {
     "painel_dono": ("Painel do dono no celular", "Envia vendas, caixa e estoque para o dono acompanhar."),
     "retaguarda_nuvem": ("Deixar mexer na loja de longe", "O dono e o fornecedor alteram cadastros, estoque, contas e "
                          "configurações pela internet. Precisa do painel do dono ligado."),
+    "atualizacao_parado_min": ("Atualizar com o caixa parado há (minutos)", "Sem venda aberta e sem ninguém mexendo, o programa avisa, "
+                               "troca de versão em segundos e volta. 0 só atualiza na tela de entrada ou com o turno fechado."),
     "sync_quase_tempo_real": ("Enviar sozinho com o programa aberto", ""),
     "sync_lote_seg": ("Enviar a cada (segundos)", "De 60 a 3600. 900 são 15 minutos."),
     "sync_expediente_de": ("Contato só a partir de", "Exemplo: 18:00. Vazio vale o dia inteiro."),
