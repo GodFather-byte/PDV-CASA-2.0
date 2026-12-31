@@ -1,4 +1,12 @@
-# Handoff: versão 1.15.0
+# Handoff: 1.15.0 publicada (piloto) e 1.16.0 pronta na branch
+
+**1.15.0** está na nuvem e, nos caixas, só na CASA-VERDE (piloto). O dono decide quando liberar para as outras.
+
+**1.16.0, maquininha Mercado Pago Point** (branch `maquininha-point`, guia `docs/MAQUININHA.md`): o caixa manda o valor, a Point aprova e o
+pagamento entra; só lançar no sistema continua na mesma tela. Só juntar na main depois de a 1.15.0 rodar bem, para uma correção urgente
+não levar a maquininha junto. Falta a prova com cartão e maquininha de verdade na Casa Verde (Access Token colado pelo dono).
+
+## Versão 1.15.0
 
 Pedido do dono em 31/12 11:55, tudo num pacote só: caixas separados no balcão e juntos no painel, custo separado do lucro,
 cadastro de produto melhor, configurações organizadas, atualização automática com as novidades de cada versão, visual
@@ -26,9 +34,9 @@ próprio da E&A Superações, aplicativo Android do painel e da central, nuvem r
 - **Central**: caixas por versão, aviso no celular de atualização feita, atualização parada e licença vencendo.
 - `cryptography` 51 (os 12 alertas do GitHub). O do Pillow não tem correção publicada e a função afetada não é usada aqui.
 
-## Depois de publicar
+## Para liberar
 
-1. Piloto: CASA-VERDE. Conferir a versão na central e liberar para todas.
+1. Conferir a CASA-VERDE na 1.15.0 e liberar para todas. A marca da E&A entra nos caixas deles nessa hora.
 2. A primeira ida da 1.14.72 para a 1.15.0 ainda usa a regra antiga (tela de entrada por 2 min, turno fechado ou o botão da central);
    a troca com o caixa parado só vale da 1.15 para a frente.
 
@@ -41,9 +49,6 @@ próprio da E&A Superações, aplicativo Android do painel e da central, nuvem r
 - Leitura X e Redução Z sempre pedem supervisor ou ADM; parcial de longe só pelo login do dono ou da central.
 - Caixa 2 em rede não vende sem o principal: só deixa de congelar. O dono não quer mais ligar caixas novos em rede.
 - Quem gravar `PedidoOnline` por outro caminho precisa chamar `sem_pedidos.chegou`.
-
-**Próxima versão, já combinada: maquininha Mercado Pago Point em todas as lojas.** Regra do dono: sempre dois caminhos,
-mandar para a Point ou só lançar no sistema. Na boate a maquininha vai até o quarto e o pagamento é lançado depois.
 
 ## Continua pendente com o dono
 

@@ -391,6 +391,7 @@ class JanelaCaixa(QMainWindow):
         from src.ui_qt.estado_nuvem import EstadoNuvem
         self.estado_nuvem = EstadoNuvem(ctx.banco, self)
         self.statusBar().addWidget(self.estado_nuvem, 1)
+        self._mostrar_maquininha()
         self.recarregar_tudo()
 
     def _caixa_de_adega(self) -> bool:
@@ -840,6 +841,7 @@ class JanelaCaixa(QMainWindow):
                 ("leitura_x", "Leitura X (parcial do turno - gerencial)", self.leitura_x),
                 ("reducao_z", "Redução Z (fechamento do dia - gerencial)", self.reducao_z),
                 ("fila", "Fila de impressão (ver, reenviar, cancelar)", self.abrir_fila),
+                ("maquininha", "Maquininha (cobranças, devolver)", self.abrir_maquininha),
                 ("devolucoes", "Devoluções e trocas por cupom", self.abrir_devolucoes),
                 ("consultar_comanda", "Consultar comanda", self.consultar_comanda),
                 ("porteiro", "Porteiro no celular", self.abrir_porteiro),
@@ -873,6 +875,16 @@ class JanelaCaixa(QMainWindow):
             self.vigia_pedidos = VigiaPedidosOnline(self.ctx, self.btn_pedidos_online, self)
         self.btn_pedidos_online.clicked.connect(lambda: self._pode_operar() and atender(self, self.vigia_pedidos))
         linha_operacoes.addWidget(self.btn_pedidos_online)
+        # Cartão que ficou na maquininha (foi até o cliente) ou aprovou e não entrou em venda: só aparece quando há.
+        from src.ui_qt.cobranca_cartao import VigiaMaquininha
+        self.btn_maquininha = QPushButton("")
+        self.btn_maquininha.clicked.connect(self.abrir_maquininha)
+        self.btn_maquininha.hide()
+        linha_operacoes.addWidget(self.btn_maquininha)
+        self.vigia_maquininha = VigiaMaquininha(lambda: self.point, self)
+        self.vigia_maquininha.aprovada.connect(self._cartao_aprovado)
+        self.vigia_maquininha.terminou.connect(self._cartao_terminou)
+        self.vigia_maquininha.mudou.connect(self._mostrar_maquininha)
         c_cen.addLayout(linha_operacoes)
         colunas.addWidget(centro, 1)
 
@@ -2686,6 +2698,9 @@ class JanelaCaixa(QMainWindow):
         if self.pix.forma_e_pix(int(ultimo["tipo_pagamento_id"])) and self.ctx.banco.um(
                 "SELECT 1 FROM pix_cobrancas WHERE pagamento_id = ? AND situacao = 'aprovado'", (ultimo["id"],)):
             aviso = "\n\nAtenção: esse Pix já foi confirmado pelo banco (o dinheiro está na conta)."
+        elif self.point.do_pagamento(ultimo["id"]):
+            aviso = ("\n\nAtenção: esse cartão já foi aprovado na maquininha. Trocar aqui não devolve o dinheiro ao cliente: isso é em "
+                     "Operações > Maquininha.")
         if not self.dialogos.confirmar(
                 "Trocar forma de pagamento",
                 f"A conta já está paga: {ultimo['tipo']} {fmt.fmt_brl(ultimo['valor_cent'])}.\n"
@@ -3183,10 +3198,14 @@ class JanelaCaixa(QMainWindow):
                     f"Você recebeu {fmt.fmt_brl(total_devolver)} em DINHEIRO de volta na gaveta? "
                     "A operação registrará entradas para estornar todas as fichas desta comanda.", padrao_sim=False):
                 return
+        cartoes = [c for p in self.ctx.caixa.pagamentos(v["id"]) if (c := self.point.do_pagamento(p["id"]))]
         ok, _ = self._executar(self.ctx.caixa.cancelar_venda, v["id"], motivo, bool(fichas))
         if ok:
             self.venda_id = None
-            self.avisar("Venda cancelada.", AMBAR)
+            self.avisar("Venda cancelada." if not cartoes else
+                        f"Venda cancelada. O cartão de {fmt.fmt_brl(sum(c['valor_cent'] for c in cartoes))} continua aprovado: devolva em "
+                        "Operações > Maquininha.", AMBAR)
+            self._mostrar_maquininha()
         self.recarregar()
     # ========================================================= mesas e comandas
     def _descartar_se_vazia(self) -> None:
@@ -3539,6 +3558,87 @@ class JanelaCaixa(QMainWindow):
         from src.controllers.pix_controller import PixController
         return PixController(self.ctx.banco, self.ctx.operador_id)
 
+    @property
+    def point(self):
+        from src.controllers.point_controller import PointController
+        return PointController(self.ctx.banco, self.ctx.operador_id)
+
+    def _cobrar_cartao(self, venda_id: int, forma_id: int, cent: int, pode_levar: bool = True):
+        """Maquininha ligada ao caixa: pergunta o caminho e acompanha. Devolve a janela já fechada (`resultado` e `cobranca`)."""
+        from src.ui_qt.cobranca_cartao import JanelaCobrancaCartao
+        janela = JanelaCobrancaCartao(self.point, venda_id, forma_id, cent, self.cmb_forma.currentText() or "Cartão", self,
+                                      pode_levar)
+        self.vigia_maquininha.pausada = True               # a cobrança aberta na tela é da tela
+        try:
+            janela.exec()
+        finally:
+            self.vigia_maquininha.pausada = False
+        self.vigia_maquininha.olhar()
+        self._mostrar_maquininha()
+        return janela
+
+    def abrir_maquininha(self) -> None:
+        if not self._pode_operar():
+            return
+        from src.ui_qt.cobranca_cartao import JanelaCobrancas
+        turno = self._turno()
+        ok, janela = self._executar(
+            JanelaCobrancas, self.point, turno["id"] if turno else None,
+            lambda motivo: self.ctx.acesso.pode(self.ctx.operador, "caixa_cancelamento") or self._pedir_supervisor(
+                "caixa_cancelamento", motivo),
+            lambda titulo, pergunta: self.dialogos.confirmar(titulo, pergunta, padrao_sim=False), self)
+        if not ok:
+            return
+        janela.exec()
+        self._mostrar_maquininha()
+        self.recarregar()
+
+    def _mostrar_maquininha(self) -> None:
+        """O botão que lembra: cobrança esperando o cliente ou cartão aprovado que ainda não entrou em venda."""
+        try:
+            point = self.point
+            ligada, soltas = point.ligada(), point.sem_venda()
+            esperando = [c for c in point.no_caminho() if c["order_id"] and not c["desistiu"]] if ligada else []
+        except Exception:  # noqa: BLE001 - é só um lembrete
+            return
+        self.acoes["maquininha"].setVisible(ligada or bool(soltas))
+        if soltas:
+            self.btn_maquininha.setText(f"Maquininha: resolver ({len(soltas)})")
+        elif esperando:
+            self.btn_maquininha.setText(f"Maquininha: {fmt.fmt_brl(sum(c['valor_cent'] for c in esperando))} esperando")
+        self.btn_maquininha.setVisible(bool(soltas or esperando))
+
+    def _cartao_aprovado(self, cobranca_id: int) -> None:
+        """A maquininha que foi até o cliente aprovou: o pagamento entra na conta dele, seja qual for a que está na tela."""
+        if self._ocupado or self._fechando_venda or QApplication.activeModalWidget() is not None:
+            QTimer.singleShot(1500, lambda: _vivo(self) and self._cartao_aprovado(cobranca_id))
+            return
+        try:
+            point = self.point
+            c = point.obter(cobranca_id)
+            if c["pagamento_id"]:
+                return
+            point.lancar(cobranca_id)
+            recado, cor = f"Cartão aprovado: {fmt.fmt_brl(c['valor_cent'])} em {point.onde(c)}.", VERDE
+        except ErroNegocio as erro:
+            recado, cor = str(erro), AMBAR
+        self._mostrar_maquininha()
+        self.recarregar()
+        self.avisar(recado, cor)
+
+    def _cartao_terminou(self, cobranca_id: int, situacao: str) -> None:
+        try:
+            c = self.point.obter(cobranca_id)
+            onde = self.point.onde(c)
+        except ErroNegocio:
+            return
+        valor = fmt.fmt_brl(c["valor_cent"])
+        self.avisar({
+            "aprovado": f"A maquininha aprovou {valor} ({onde}) depois que você desistiu. Resolva em Operações > Maquininha.",
+            "conferir": f"A maquininha não disse se aprovou {valor} ({onde}). Olhe nela e resolva em Operações > Maquininha.",
+        }.get(situacao, f"O cartão de {valor} ({onde}) não passou. {c['mensagem']}".strip()), AMBAR)
+        self._mostrar_maquininha()
+
     def _cobrar_pix(self, venda_id: int, cent: int) -> int | None:
         """Pix integrado ligado: abre o QR Code e espera o banco. Devolve a cobrança aprovada ou None."""
         from src.ui_qt.pix import cobrar
@@ -3587,8 +3687,24 @@ class JanelaCaixa(QMainWindow):
                 self.recarregar()
                 self.cmb_forma.setFocus()
                 return
+        cobranca_cartao = None
+        if self.point.usar_no_recebimento(int(forma)):
+            ok, janela = self._executar(self._cobrar_cartao, v["id"], int(forma), cent)
+            if not ok or janela.resultado in ("voltar", "depois"):
+                self.recarregar()
+                if ok and janela.resultado == "depois":
+                    self.avisar(f"{fmt.fmt_brl(cent)} na maquininha. O pagamento entra sozinho quando ela aprovar.", VERDE)
+                    self.ent_codigo.setFocus()
+                else:
+                    self.cmb_forma.setFocus()
+                return
+            cobranca_cartao = janela.cobranca if janela.resultado == "aprovado" else None
         ok, r = self._executar(self._receber, v["id"], int(forma), cent)
         if not ok:
+            if cobranca_cartao is not None:
+                self.dialogos.erro("Cartão aprovado", f"A maquininha aprovou {fmt.fmt_brl(cent)}, mas o pagamento não entrou na venda. "
+                                                      "Resolva em Operações > Maquininha.")
+                self._mostrar_maquininha()
             if cobranca_pix is not None:
                 self.dialogos.erro("Pix pago", f"O Pix de {fmt.fmt_brl(cent)} foi confirmado pelo banco, mas não entrou na "
                                                "venda. Lance o pagamento em Pix com esse valor (o dinheiro já está na conta).")
@@ -3597,6 +3713,9 @@ class JanelaCaixa(QMainWindow):
         pid, liq = r
         if cobranca_pix is not None:
             self._executar(self.pix.vincular, cobranca_pix, pid)
+        if cobranca_cartao is not None:
+            self._executar(self.point.vincular, cobranca_cartao["id"], pid)
+            self._mostrar_maquininha()
         if liq.get("troco", 0) > LIMITE_TROCO_CENT and not self.dialogos.confirmar(
                 "Troco alto", f"O troco será de {fmt.fmt_brl(liq['troco'])} (recebido: {fmt.fmt_brl(cent)}).\n"
                               "O valor recebido está certo?", padrao_sim=False):
@@ -3629,12 +3748,19 @@ class JanelaCaixa(QMainWindow):
         if item is None:
             self.avisar("Não há pagamento lançado para remover.", AMBAR)
             return
+        cartao = self.point.do_pagamento(int(item.data(Qt.UserRole)))
+        if cartao is not None and not self.dialogos.confirmar(
+                "Remover pagamento", f"O cartão de {fmt.fmt_brl(cartao['valor_cent'])} foi aprovado na maquininha. Tirar daqui não devolve "
+                                     "o dinheiro ao cliente. Tirar mesmo assim?", padrao_sim=False):
+            return
         ok, _ = self._executar(self.ctx.caixa.remover_pagamento, int(item.data(Qt.UserRole)))
         if ok:
             self._divisao = None           # removeu no meio da divisão: recomeça do zero se precisar
         self.recarregar()
         if ok:
-            self.avisar("Pagamento removido.", AMBAR)
+            self.avisar("Pagamento removido." if cartao is None else
+                        "Pagamento removido. Ponha o cartão em outra conta ou devolva em Operações > Maquininha.", AMBAR)
+            self._mostrar_maquininha()
 
     def _venda_para_dividir(self, titulo: str) -> dict | None:
         v = self.venda()
@@ -3731,7 +3857,18 @@ class JanelaCaixa(QMainWindow):
         if not self.dialogos.confirmar("Pagar itens", f"{texto}\n\nReceber {fmt.fmt_brl(valor)} em "
                                                       f"{self.cmb_forma.currentText()}?"):
             return
-        ok, _ = self._executar(self.ctx.caixa.pagar_itens, v["id"], int(forma), selecao, valor_esperado_cent=valor)
+        cobranca_cartao = None
+        if self.point.usar_no_recebimento(int(forma)):
+            ok, janela = self._executar(self._cobrar_cartao, v["id"], int(forma), valor, False)
+            if not ok or janela.resultado == "voltar":
+                self.recarregar()
+                return
+            cobranca_cartao = janela.cobranca if janela.resultado == "aprovado" else None
+        ok, pid = self._executar(self.ctx.caixa.pagar_itens, v["id"], int(forma), selecao, valor_esperado_cent=valor)
+        if cobranca_cartao is not None:                # se não entrou, fica em Operações > Maquininha para resolver
+            if ok:
+                self._executar(self.point.vincular, cobranca_cartao["id"], pid)
+            self._mostrar_maquininha()
         self._divisao = None
         self.recarregar()
         if ok:
@@ -4477,6 +4614,10 @@ class JanelaCaixa(QMainWindow):
             nomes = ", ".join(p["nome"] for p in abertas[:6]) + (", ..." if len(abertas) > 6 else "")
             aviso = (f"\n\nATENÇÃO: {len(abertas)} mesa(s)/comanda(s) aberta(s), "
                      f"{fmt.fmt_brl(sum(p['total_cent'] for p in abertas))}:\n{nomes}.\nElas continuam abertas no próximo turno.")
+        soltas = self.point.sem_venda()
+        if soltas:
+            aviso += (f"\n\nMaquininha: {fmt.fmt_brl(sum(c['valor_cent'] for c in soltas))} aprovados que não estão em venda nenhuma "
+                      f"({len(soltas)}). Resolva em Operações > Maquininha.")
         a_pagar = self.ctx.comissoes.pendentes_por_garota() if self.ctx.comissoes.ligada() else []
         if a_pagar:
             aviso += (f"\n\nComissão das garotas a pagar: {fmt.fmt_brl(sum(p['total_cent'] for p in a_pagar))} "
@@ -4507,6 +4648,11 @@ class JanelaCaixa(QMainWindow):
             self.dialogos.erro("Fechamento", f"O turno foi fechado, mas o resumo não pôde ser preparado:\n{e}")
 
     # ========================================================= sair
+    def showEvent(self, evento) -> None:
+        super().showEvent(evento)
+        # Cobrança que ficou na maquininha quando o programa fechou (ou a luz caiu): volta a acompanhar.
+        QTimer.singleShot(1500, lambda: _vivo(self) and self.isVisible() and self.vigia_maquininha.olhar())
+
     def closeEvent(self, evento) -> None:
         """Sair nunca fecha o turno. Venda de balcão com itens fica aberta para continuar depois (pergunta antes);
         mesa ou comanda vazia é descartada. Durante uma gravação o fechamento é recusado."""
@@ -4532,4 +4678,5 @@ class JanelaCaixa(QMainWindow):
             self.janela_comissoes.close()
         self.janela_comissoes = None
         self._cancelamento_autorizado = None
+        self.vigia_maquininha.parar()
         evento.accept()

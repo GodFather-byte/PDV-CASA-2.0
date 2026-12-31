@@ -335,8 +335,9 @@ class TesteNaNuvem(BaseNuvem):
     def test_dono_ve_o_painel_e_so_o_que_o_caixa_ja_tem(self):
         dono = self.entrar()
         r = self.http.get("/v1/painel/novidades?edicao=willadega&ate=1.14.70", headers=dono).json()
-        self.assertEqual(r["painel"][0]["versao"], novidades.VERSOES[0].versao)
-        self.assertIn("Aplicativo para Android", [i["titulo"] for i in r["painel"][0]["itens"]])
+        do_painel = next(v.versao for v in novidades.VERSOES if any(i.onde == "painel" for i in v.itens))
+        self.assertEqual(r["painel"][0]["versao"], do_painel)
+        self.assertIn("Aplicativo para Android", [i["titulo"] for v in r["painel"] for i in v["itens"]])
         self.assertEqual(r["caixa"][0]["versao"], "1.14.70")                # a 1.15 ainda não chegou à loja: não aparece
         self.assertNotIn("Marca exclusiva", json.dumps(r, ensure_ascii=False))
         self.assertEqual(self.http.get("/v1/painel/novidades?ate=../../etc", headers=dono).json()["caixa"], [])
