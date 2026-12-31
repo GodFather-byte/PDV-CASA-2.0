@@ -111,6 +111,12 @@ def vitrine_escolhida(banco, escolha: str | None = None) -> str:
     return "produtos" if edicao.atual().perfil in ("adega", "variedades", "hamburgueria") else "promocoes"
 
 
+def _nome(item: dict) -> str:
+    """O nome com os sabores (pizza de duas metades); os adicionais já vêm no nome."""
+    sabores = item.get("partes_nomes") or []
+    return str(item["nome"]) + (f" ({' / '.join(sabores)})" if sabores else "")
+
+
 def _quantidade(item: dict) -> str:
     texto = fmt.fmt_qtd_curta(item["quantidade"])
     unidade = str(item.get("unidade") or "").strip().lower()
@@ -141,16 +147,18 @@ def quadro_da_venda(banco, venda: dict | None, itens: list[dict], pagamentos: li
     com_itens = escolha == "sempre" or (escolha == "balcao" and balcao)
     recebido = sum(p["valor_cent"] for p in pagamentos)
     total = int(venda["total_cent"])
-    ajustes = [("Desconto", -int(venda["desconto_cent"] or 0)), ("Serviço", int(venda["servico_cent"] or 0)),
-               ("Taxa", int(venda["taxa_cent"] or 0) + int(venda["acrescimo_cent"] or 0))]
+    desconto, servico = int(venda["desconto_cent"] or 0), int(venda["servico_cent"] or 0)
+    taxa = int(venda["taxa_cent"] or 0) + int(venda["acrescimo_cent"] or 0)
+    rodizio = total - sum(int(i["total_cent"]) for i in itens) + desconto - servico - taxa if venda.get("rodizio") else 0
+    ajustes = [("Desconto", -desconto), ("Rodízio", max(rodizio, 0)), ("Serviço", servico), ("Taxa", taxa)]
     return Quadro(
         fase="venda", com_itens=com_itens, total_cent=total,
         titulo="" if balcao or venda["modalidade"] != "mesa" else nome_posicao(venda["comanda"], venda["posicao"]),
-        linhas=tuple(Linha(str(i["nome"]), _quantidade(i), int(i["preco_unit_cent"]), int(i["total_cent"]))
+        linhas=tuple(Linha(_nome(i), _quantidade(i), int(i["preco_unit_cent"]), int(i["total_cent"]))
                      for i in itens) if com_itens else (),
         nova=next((n for n, i in enumerate(itens) if i["id"] == ultimo_item), -1) if com_itens else -1,
         ajustes=tuple((nome, valor) for nome, valor in ajustes if valor),
-        economia_cent=sum(economia_da_linha(i) for i in itens) + int(venda["desconto_cent"] or 0),
+        economia_cent=sum(economia_da_linha(i) for i in itens) + desconto,
         pagos=tuple((str(p["tipo"]), int(p["valor_cent"])) for p in pagamentos),
         falta_cent=max(total - recebido, 0) if pagamentos else 0,
         troco_cent=max(recebido - total, 0))

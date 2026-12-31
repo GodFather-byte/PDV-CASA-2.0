@@ -20,7 +20,7 @@ from src.ui_qt.painel_mesas import CORES, FONTE
 
 log = logging.getLogger("pdv.tela_cliente")
 
-BASE_L, BASE_A = 1600, 900          # a folha em que tudo é medido; a tela de verdade só muda a escala
+DEITADA, EM_PE = (1600, 900), (1000, 1500)      # a folha em que tudo é medido; a tela de verdade só muda a escala
 ESQUERDA, DIREITA, CENTRO = Qt.AlignmentFlag.AlignLeft, Qt.AlignmentFlag.AlignRight, Qt.AlignmentFlag.AlignHCenter
 MEIO = Qt.AlignmentFlag.AlignVCenter
 NORMAL, MEDIO, FORTE = QFont.Weight.Normal, QFont.Weight.DemiBold, QFont.Weight.Bold
@@ -76,7 +76,9 @@ class Desenho:
     def pintar(self, pintor: QPainter, largura: int, altura: int, quadro: Quadro, vitrine: Vitrine, pagina: int = 0) -> None:
         if largura < 40 or altura < 40:
             return
-        self.p, self.u = pintor, min(largura / BASE_L, altura / BASE_A)
+        em_pe = altura > largura * 1.05
+        base = EM_PE if em_pe else DEITADA
+        self.p, self.u = pintor, min(largura / base[0], altura / base[1])
         self.px = self.u * pintor.device().devicePixelRatioF()              # pontos da tela por unidade da folha
         self.L, self.A = largura / self.u, altura / self.u
         self.vitrine_atual = vitrine
@@ -84,7 +86,6 @@ class Desenho:
                               | QPainter.RenderHint.SmoothPixmapTransform)
         pintor.save()
         pintor.scale(self.u, self.u)
-        em_pe = self.A > self.L * 1.05
         if quadro.fase == "vitrine":
             self._vitrine(vitrine, pagina, em_pe)
         else:
@@ -396,7 +397,7 @@ class Desenho:
         texto = (QRectF(m, quadro.top(), quadro.left() - 2 * m, lado) if not em_pe
                  else QRectF(m, quadro.bottom() + 70, self.L - 2 * m, self.A - quadro.bottom() - 70 - m))
         if not em_pe:
-            texto.translate(0, max(0, (lado - 610) / 2))
+            texto.translate(0, max(0, (lado - 610) / 2))            # o texto no meio da altura do QR
         self._letra(QRectF(texto.left(), texto.top(), texto.width(), 80), "Pague com Pix", 62, c["texto"], MEDIO)
         self._valor(QRectF(texto.left(), texto.top() + 92, texto.width(), 170), q.total_cent, 150, c["resumo_troco"],
                     suave=c["suave"])
@@ -450,8 +451,8 @@ class Desenho:
         if not tem:
             capa, conteudo = tela, QRectF()
         elif em_pe:
-            capa = QRectF(0, 0, self.L, self.A * 0.42)
-            conteudo = QRectF(60, capa.bottom() + 20, self.L - 120, self.A - capa.bottom() - 80)
+            capa = QRectF(0, 0, self.L, self.A * (0.48 if v.link[0] else 0.4))
+            conteudo = QRectF(50, capa.bottom() + 10, self.L - 100, self.A - capa.bottom() - 100)
         else:
             capa = QRectF(0, 0, self.L * 0.44, self.A)
             conteudo = QRectF(capa.right() + 10, 60, self.L - capa.right() - 70, self.A - 120)
@@ -463,7 +464,8 @@ class Desenho:
                 self._bolinhas(QRectF(conteudo.left(), conteudo.bottom() + 14, conteudo.width(), 16), len(v.paginas),
                                pagina % len(v.paginas))
         if v.rodape:
-            self._letra(QRectF(40, self.A - 46, capa.width() - 80, 32), v.rodape, 21, self.cores["mudo"], lado=CENTRO)
+            self._letra(QRectF(40, self.A - 46, capa.width() - 80, 32), v.rodape, 21, self.cores["mudo"],
+                        lado=ESQUERDA if em_pe and tem else CENTRO)
 
     def _pintar_capa(self, chave: tuple, pintar) -> None:
         """A luz e a logo são o que mais custa desenhar e só mudam com a logo ou o texto: ficam prontas numa imagem."""

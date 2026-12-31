@@ -106,6 +106,17 @@ class TesteOQueAparece(BaseCaixa):
         self.assertEqual(quadro_da_venda(self.banco, None, [], []), Quadro())
         self.assertEqual(quadro_da_venda(self.banco, venda, [], []), Quadro())
 
+    def test_sabores_no_nome_e_rodizio_como_ajuste(self):
+        vid, _ = self.caixa.abrir_mesa(5)
+        self.caixa.adicionar_item(vid, self.agua, 2)
+        venda, itens = self.caixa.obter(vid), self.caixa.itens(vid)
+        itens[0]["partes_nomes"] = ["CALABRESA", "MUSSARELA"]
+        self.banco.cfg_set(dados.ITENS, "sempre")
+        q = quadro_da_venda(self.banco, {**venda, "rodizio": 1, "total_cent": venda["total_cent"] + 9000}, itens, [], recebendo=True)
+        self.assertEqual(q.linhas[0].nome, "AGUA (CALABRESA / MUSSARELA)")
+        self.assertIn(("Rodízio", 9000), q.ajustes)
+        self.assertEqual(sum(l.total_cent for l in q.linhas) + sum(valor for _, valor in q.ajustes), q.total_cent)
+
     def test_quantidade_com_unidade_e_fracao(self):
         kg = self.banco.valor("SELECT id FROM unidades WHERE abreviatura = 'KG'")
         carne = self.novo_produto("PICANHA", 9000, unidade_id=kg, aceita_decimal="S")
@@ -483,6 +494,19 @@ class TesteNoCaixa(BaseTeste):
             janela.grab()
             janela.grab()
         self.assertEqual(len(registro.records), 1)
+
+    def test_venda_de_treino_nao_aparece_para_o_cliente(self):
+        from src.ui_qt.treino import abrir_caixa_treino
+        self.ligar()
+        treino = abrir_caixa_treino(self.programa.principal)
+        vid = treino.ctx.caixa.abrir_balcao()
+        treino.ctx.caixa.adicionar_item(vid, treino.ctx.banco.valor("SELECT MIN(id) FROM produtos WHERE ativo = 1"), 1)
+        treino.venda_id = vid
+        treino.recarregar()
+        self.assertGreater(treino.venda()["total_cent"], 0)
+        self.assertEqual(self.fase(), "vitrine")
+        treino.venda_id = None
+        treino.close()
 
     def test_fechar_o_caixa_volta_a_vitrine_e_trocar_a_logo_repinta(self):
         janela = self.ligar()

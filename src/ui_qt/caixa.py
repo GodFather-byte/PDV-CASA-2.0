@@ -1316,10 +1316,10 @@ class JanelaCaixa(QMainWindow):
 
     # ---------------------------------------------------------------- tela do cliente
     def _segunda_tela(self):
-        """A tela virada para o cliente, se estiver aberta."""
+        """A tela virada para o cliente, se estiver aberta. O caixa de treino usa outro banco: venda de mentira não aparece."""
         principal = self._principal()
         tela = getattr(principal.app, "segunda_tela", None) if principal is not None else None
-        return tela if tela is not None and tela.aberta else None
+        return tela if tela is not None and tela.aberta and tela.banco is self.ctx.banco else None
 
     def _mostrar_ao_cliente(self, v: dict | None, itens: list[dict], pags: list[dict]) -> None:
         tela = self._segunda_tela()
