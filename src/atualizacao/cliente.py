@@ -32,6 +32,7 @@ CHAVE_ADIADA_ATE = "atualizacao_adiada_ate"
 CHAVE_TENTATIVA = "atualizacao_tentativa"
 CHAVE_FALHA_CONSULTA = "atualizacao_consulta_falhou_em"
 CHAVE_VOLTAR = "atualizacao_voltar"             # "S": a central recolheu a versão instalada; volta para a anterior
+CHAVE_SEM_VOLTA = "atualizacao_sem_volta"       # versão do programa que subiu o banco: a anterior a ela não abre mais (conexao.py)
 CHAVE_RESULTADO = "atualizacao_resultado"        # JSON {versao, situacao, detalhe, em}: o que houve na última tentativa
 CHAVE_PARADO = "atualizacao_parado_min"          # com alguém logado, troca depois de tantos minutos sem ninguém mexer (0 = nunca)
 CHAVE_USADA, CHAVE_DE_ANTES, CHAVE_DESDE = "programa_versao", "programa_anterior", "programa_desde"
@@ -520,6 +521,12 @@ def voltar_se_pedido(banco, voltar=None, programa: Path | None = None, exe: str 
     anterior = rapida.versao_anterior(programa)
     if not rapida.tem_anterior(programa, exe) or not anterior or not mais_nova(VERSAO, anterior):
         return {"acao": "sem_anterior"}
+    if banco.cfg(CHAVE_SEM_VOLTA) == VERSAO:         # voltar deixaria a loja sem caixa: fica nesta e espera a correção
+        log.warning("A central recolheu a %s, mas o banco subiu com ela e a %s não o abre. O caixa fica nesta versão.", VERSAO, anterior)
+        with banco.transacao():
+            banco.cfg_set("atualizacao_voltou", VERSAO)
+            registrar_resultado(banco, anterior, "sem_volta", f"o banco subiu com a {VERSAO}; precisa de uma versão nova")
+        return {"acao": "sem_volta", "versao": anterior}
     motivo = motivo_automatico(banco)
     if motivo:
         return {"acao": "esperar", "motivo": motivo}

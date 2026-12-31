@@ -5,6 +5,8 @@ datas em texto ISO local. Booleanos sao INTEGER 0/1.
 """
 
 
+# Subir este número impede o caixa de voltar para a versão anterior do programa, que recusa banco mais novo. Coluna nova precisa subir;
+# tabela só nova não: TABELAS cria o que falta a cada abertura, e a versão anterior nem repara nela.
 VERSAO_ESQUEMA = 65
 
 PAGAMENTOS_ITENS_DDL = [

@@ -63,7 +63,8 @@ mesma chave). O caixa novo:
    em Arquivos de Programas). O caixa continua vendendo;
 2. na hora certa (regra acima), pede para **trocar**: a tarefa fecha o programa, copia `.proxima` por cima com
    `robocopy` (segundos), confere se a nova abre e, se não, devolve `.anterior`. O programa reabre sozinho;
-3. se a central **recolher** a versão, o caixa pede para **voltar** e a tarefa devolve `.anterior`.
+3. se a central **recolher** a versão, o caixa pede para **voltar** e a tarefa devolve `.anterior`. Se a versão recolhida subiu o banco
+   (`VERSAO_ESQUEMA`), a anterior não o abre: o caixa fica onde está e a correção é uma versão nova.
 
 Sem o .zip, ou se o preparo falhar, vale o instalador, como antes. Código em `src/atualizacao/rapida.py`; testes em
 `tests/test_atualizacao_rapida.py`. A primeira versão com a troca rápida chega pelo instalador; a seguinte já troca rápido.

@@ -54,7 +54,8 @@ O CI (`.github/workflows/testes.yml`) roda em Windows e Linux, Python 3.10 e 3.1
 - **Venda é identificada por `uuid`** (v4), gerado no PDV.
 - Cupom (`cupom`) só existe depois que a venda é fechada ou cancelada.
 - O único fluxo de venda é o `CaixaController`.
-- Coluna ou tabela nova: migração em `src/database/esquema.py` (`VERSAO_ESQUEMA`, `MIGRACOES`).
+- Coluna nova: migração em `src/database/esquema.py` (`VERSAO_ESQUEMA`, `MIGRACOES`). Tabela só nova entra em `TABELAS` **sem subir a
+  versão**: subir impede o caixa de voltar para a versão anterior do programa se der problema na loja.
 - Toda regra nova entra com teste em `tests/`.
 - Código, comentários e mensagens em português.
 

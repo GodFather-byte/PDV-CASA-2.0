@@ -1,10 +1,11 @@
-# Handoff: 1.15.0 publicada (piloto) e 1.16.0 pronta na branch
+# Handoff: 1.15.0 publicada (piloto) e 1.16.0 pronta e parada
 
 **1.15.0** está na nuvem e, nos caixas, só na CASA-VERDE (piloto). O dono decide quando liberar para as outras.
 
 **1.16.0, maquininha Mercado Pago Point** (PR 304, branch `maquininha-dois-caminhos`, guia `docs/MAQUININHA.md`): o caixa manda o valor, a
 Point aprova e o pagamento entra; só lançar no sistema continua na mesma tela. Substitui o PR 291, de outra conversa, e traz as travas e a
-prova virtual dele. Só juntar na main depois de a 1.15.0 rodar bem, para uma correção urgente não levar a maquininha junto. Falta a prova
+prova virtual dele. **Parada por decisão do dono (31/12 16:32): falta criar as contas do Mercado Pago dos clientes. Não juntar nem publicar
+até ele pedir.** Ao retomar: trazer a main e tirar das novidades da 1.16.0 o que já tiver saído na 1.15.x. Falta a prova
 com cartão e maquininha de verdade na Casa Verde (Access Token colado pelo dono). A busca de cobrança por referência só é garantida pela
 documentação para vendas de internet: o workflow **Maquininha virtual** diz se ela acha a da Point; se não achar, quem responde é o operador.
 A tabela `point_cobrancas` entrou sem subir `VERSAO_ESQUEMA`: a 1.15.0 abre o banco usado pela 1.16.0 (provado), então dá para voltar.
@@ -49,6 +50,8 @@ próprio da E&A Superações, aplicativo Android do painel e da central, nuvem r
 - Comanda com tentativa de Pix ou pedido do totem volta a poder ser juntada a outra, e a limpeza de movimento volta a rodar em loja com
   Pix, totem, quartos, drinks das garotas ou NFC-e (a venda com nota fica guardada). Tabela nova presa à venda ou ao turno:
   `tests/test_venda_com_cobranca.py` cobra o tratamento.
+- Recolher pela central uma versão que subiu o banco não faz mais o caixa voltar para uma que não o abre. **A 1.15.0 ainda não tem esta
+  trava**: caixa que for da 1.14.63 ou antes direto para ela (banco 64 para 65) não pode ser mandado voltar.
 
 ## Regras que continuam valendo
 
