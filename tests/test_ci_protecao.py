@@ -1,5 +1,9 @@
 """Regras do CI que protegem o código e o PC do dono: o runner próprio só roda com o repositório privado e os
 instaladores podem ir para um repositório público separado sem quebrar o link das lojas."""
+import os
+import subprocess
+import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 
@@ -75,6 +79,55 @@ class TestCiProtecao(unittest.TestCase):
         codigo = "\n".join(linha for linha in publicar.splitlines() if not linha.strip().startswith("#"))
         self.assertNotIn("| head", codigo)
         self.assertEqual(codigo.count("} | sed -n 1p)"), 2)              # a publicação da tag e a da main
+
+    @unittest.skipUnless(os.name == "posix", "o passo roda no Linux do GitHub")
+    def test_publicacao_insiste_quando_o_github_responde_erro(self):
+        """31/12/2026: um 500 do GitHub parou a publicação na quinta edição. Aqui cada comando falha na primeira vez, e a publicação
+        chega ao fim; com o GitHub fora do ar de vez, ela para com erro em vez de dizer que publicou."""
+        bloco = (RAIZ / "build-windows.yml").read_text(encoding="utf-8").split("Buscar rascunhos, atualizar Releases fixas", 1)[1]
+        bloco = bloco.split("        run: |\n", 1)[1].split("\n      - name:", 1)[0]
+        roteiro = textwrap.dedent(bloco)
+        gh = """#!/bin/bash
+chave=$(echo "$1 $2 $3 $4 $5" | md5sum | cut -c1-12); vezes=$(cat "$CONTAS/$chave" 2>/dev/null || echo 0); echo $((vezes + 1)) > "$CONTAS/$chave"
+if [ "$vezes" -lt "$FALHAS" ]; then echo "HTTP 500" >&2; exit 1; fi
+echo "gh $1 $2 $3" >> "$CONTAS/feito.txt"
+case "$*" in
+  *releases/77/assets*) printf '1 WillHotel-Setup-9.9.9.exe\\n2 WillHotel-Portatil.zip\\n';;
+  *releases/assets/*) echo arquivo;;
+  *releases?per_page*) echo 77;;
+  "release view"*--json*) echo "";;
+esac
+"""
+        python = """#!/bin/bash
+if [ "$1" = "-c" ]; then echo 9.9.9; exit 0; fi
+if [ "$1" = "-" ]; then cat > /dev/null; exit 0; fi
+echo "publicou $3 $5" >> "$CONTAS/feito.txt"
+while [ $# -gt 0 ]; do [ "$1" = "--saida" ] && echo '{}' > "$2"; shift; done
+"""
+        def rodar(falhas):
+            with tempfile.TemporaryDirectory() as pasta:
+                base = Path(pasta)
+                (base / "bin").mkdir()
+                (base / "contas").mkdir()
+                for nome, texto in (("gh", gh), ("python", python), ("sleep", "#!/bin/bash\n")):
+                    (base / "bin" / nome).write_text(texto, encoding="utf-8")
+                    (base / "bin" / nome).chmod(0o755)
+                fim = subprocess.run(["bash", "-c", roteiro], cwd=base, capture_output=True, text=True, timeout=120, env={
+                    "PATH": f"{base / 'bin'}:{os.environ['PATH']}", "CONTAS": str(base / "contas"), "FALHAS": str(falhas),
+                    "GITHUB_SHA": "a" * 40, "GITHUB_REF": "refs/heads/main", "DESTINO": "dono/downloads", "GH_REPO": "dono/downloads",
+                    "CODIGO_REPO": "dono/codigo", "ESCOLHA": "willhotel", "LIBERAR": ""})
+                feito = base / "contas" / "feito.txt"
+                return fim, feito.read_text(encoding="utf-8").splitlines() if feito.exists() else []
+
+        fim, feito = rodar(1)
+        self.assertEqual(fim.returncode, 0, fim.stdout[-600:] + fim.stderr[-600:])
+        self.assertIn("::warning::Tentativa 1 de 4 não passou", fim.stdout)
+        self.assertIn("gh release create ultima-versao-hotel", feito)
+        self.assertEqual(feito[-1], "gh release upload atualizacao-willhotel-" + "a" * 40)       # o manifesto assinado fecha a edição
+        self.assertTrue(any(linha.startswith("publicou") and "willhotel" in linha for linha in feito), feito)
+        fim, feito = rodar(99)
+        self.assertNotEqual(fim.returncode, 0)
+        self.assertFalse(any(linha.startswith("publicou") for linha in feito))
 
     def test_link_padrao_do_instalador_nao_depende_do_repositorio_do_codigo(self):
         from backend.central_fornecedor import INSTALADORES
