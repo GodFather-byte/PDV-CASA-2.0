@@ -53,7 +53,9 @@ class TesteSonda(BaseRede):
                 self.banco.valor("SELECT COUNT(*) FROM vendas")
             except rede.ErroLigacao as erro:
                 saiu.update(erro=str(erro), tempo=time.monotonic() - inicio)
-        with mock.patch.object(rede._Canal, "receber", mudo):
+        # No Windows o shutdown não acorda quem espera: o teste vale para os dois sistemas.
+        with mock.patch.object(rede._Canal, "receber", mudo), \
+                mock.patch.object(socket.socket, "shutdown", lambda *_: None):
             self.banco.valor("SELECT 1")                    # esta ainda passa: o servidor já esperava a mensagem
             self.sonda.perguntar()
             linha = threading.Thread(target=operar)
