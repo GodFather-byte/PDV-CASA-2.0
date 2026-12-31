@@ -1,9 +1,12 @@
 """Vários caixas na mesma loja: o caixa adicional usa o banco do principal pela rede (src/database/rede.py)."""
 import os
+import socket
 import sqlite3
 import tempfile
 import threading
+import time
 import unittest
+from unittest import mock
 
 from src.core.erros import ErroNegocio
 from src.database import rede
@@ -46,6 +49,19 @@ class TesteBancoRemoto(BaseRede):
         self.assertEqual(banco.valor("SELECT norm(?)", ("Café",)), "CAFE")
         self.assertIsNone(banco.um("SELECT 1 WHERE 0"))
         self.assertEqual([r[0] for r in banco.executar("SELECT 1 UNION SELECT 2")], [1, 2])
+
+    def test_servidor_para_sem_esperar_o_caixa_ligado_desligar(self):
+        """No Windows o `shutdown` não acorda quem espera: a linha da ligação seguia viva, com o banco aberto, e fechar o programa
+        demorava 5 s por caixa ligado."""
+        banco = self.adicional()
+        self.assertEqual(banco.valor("SELECT 1"), 1)
+        linhas = [ligacao["thread"] for ligacao in self.servidor._ligacoes.values()]
+        self.assertTrue(linhas)
+        inicio = time.monotonic()
+        with mock.patch.object(socket.socket, "shutdown", lambda *_: None):
+            self.servidor.parar()
+        self.assertLess(time.monotonic() - inicio, 3)
+        self.assertFalse([linha for linha in linhas if linha.is_alive()])
 
     def test_terminal_e_do_computador_e_nao_da_loja(self):
         banco = self.adicional(terminal=3)

@@ -234,7 +234,7 @@ class _Canal:
     def __init__(self, sock: socket.socket, chave_envio: bytes, chave_chegada: bytes):
         from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
         self.sock = sock
-        self.cortada: threading.Event | None = None      # só no caixa adicional: a sonda liga para soltar quem espera
+        self.cortada: threading.Event | None = None      # solta quem espera: a sonda (adicional) ou a parada do servidor
         self._envio = ChaCha20Poly1305(chave_envio)
         self._chegada = ChaCha20Poly1305(chave_chegada)
         self._n_envio = 0
@@ -1129,6 +1129,7 @@ class ServidorBanco:
         banco = None
         try:
             canal = self._apresentar(sock)
+            canal.cortada = self._parar            # ao parar, solta quem espera pedido: no Windows o `shutdown` não acorda
             ola = canal.receber(limite=4096)       # antes de provar que tem o código, só cabe a apresentação
             banco = BancoDados(self.caminho, semear=False)
             banco.conexao.set_authorizer(_nega_anexos)
