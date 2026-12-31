@@ -26,7 +26,7 @@ CHAVES_CASA_NOTURNA = frozenset({
     "posicao_padrao", "num_mesas", "num_comandas", "cobra_servico_mesa", "cobra_servico_comanda", "servico_pct",
     "controle_garcom", "comissao_garcom_pct", "tempo_inatividade_min", "pergunta_pessoas", "painel_mesas_fixo",
     "painel_mostra_garotas", "consumacao_minima", "limite_comanda", "consumacao_minima_de", "consumacao_minima_ate",
-    "exigir_senha_comissao", "codigo_comissao", "comissao_em_pontos", "comissao_valor_ponto", "comissao_paga_do_caixa",
+    "exigir_senha_comissao", "exigir_senha_pagar_comissao", "codigo_comissao", "comissao_em_pontos", "comissao_valor_ponto", "comissao_paga_do_caixa",
     "imprimir_saida_ao_pagar", "codigo_saida", "comissao_na_linha", "imprimir_via_comissao", "comissao_pede_shows",
     "show_valores", "valor_rodizio_pessoa", "porteiro_ativo", "porteiro_porta",
     "quartos_qtd", "quartos_minutos_bloco", "quartos_valor_bloco", "quartos_alerta_min", "quartos_campainhas",
@@ -117,7 +117,7 @@ EDICOES = {
         fixas={"usar_garotas": "N", "usar_portaria": "N", "usar_quartos": "N", "porteiro_ativo": "N",
                "painel_mostra_garotas": "N"},
         ocultas=frozenset(c for c in CHAVES_CASA_NOTURNA if c.startswith(("quartos_", "comissao_", "porteiro_"))
-                         or c in {"exigir_senha_comissao", "codigo_comissao", "imprimir_via_comissao",
+                         or c in {"exigir_senha_comissao", "exigir_senha_pagar_comissao", "codigo_comissao", "imprimir_via_comissao",
                                   "show_valores", "codigo_saida", "imprimir_saida_ao_pagar", "codigo_consumo_garota",
                                   "consumacao_minima", "consumacao_minima_de", "consumacao_minima_ate"})
         | CHAVES_HOTEL,
@@ -134,7 +134,7 @@ EDICOES = {
                "usar_prepago": "N", "porteiro_ativo": "N", "painel_mostra_garotas": "N"},
         ocultas=frozenset(c for c in CHAVES_CASA_NOTURNA if c.startswith(("quartos_", "comissao_", "porteiro_",
                                                                              "consumacao_minima"))
-                          or c in {"exigir_senha_comissao", "codigo_comissao", "imprimir_via_comissao", "show_valores",
+                          or c in {"exigir_senha_comissao", "exigir_senha_pagar_comissao", "codigo_comissao", "imprimir_via_comissao", "show_valores",
                                    "codigo_saida", "imprimir_saida_ao_pagar", "limite_comanda", "tempo_inatividade_min",
                                    "posicao_padrao", "codigo_consumo_garota"}),
         # O hotel vê só o que é de hotel: a recepção abre sozinha e o caixa fica para receber a conta (cupom, NFC-e, turno).

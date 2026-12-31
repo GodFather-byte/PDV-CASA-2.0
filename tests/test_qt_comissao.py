@@ -72,6 +72,34 @@ class TestComissaoQt(BaseCaixaQt):
         self.assertEqual(self.ctx.operador_id, operador)
         self.assertEqual(j.dialogos.textos, [])
 
+    def test_pagar_a_garota_segue_a_chave_dela_e_nao_a_da_sangria(self):
+        """31/12, Casa Verde: comissão desligada e o acerto continuava pedindo senha por causa da chave da sangria."""
+        from src.ui_qt import comissao
+        self.operador_bar()
+        j = self.janela()
+        self.banco.cfg_set("exigir_senha_sangria", "S")
+        self.banco.cfg_set("exigir_senha_pagar_comissao", "N")
+        with patch.object(j, "_pedir_supervisor") as senha, patch.object(j, "_dialogo_acerto", return_value=None) as acerto:
+            comissao.pagar_garota(j, 180)
+        senha.assert_not_called()
+        acerto.assert_called_once()
+        self.banco.cfg_set("exigir_senha_sangria", "N")
+        self.banco.cfg_set("exigir_senha_pagar_comissao", "S")
+        with patch.object(j, "_pedir_supervisor", return_value=False) as senha:
+            self.assertIsNone(comissao.pagar_garota(j, 180))
+        self.assertIn("pagar a garota", senha.call_args.args[1])        # o aviso diz qual opção pede a senha
+
+    def test_loja_que_ja_existia_comeca_com_o_valor_que_a_sangria_tinha(self):
+        from src.database.sementes import aplicar as semear
+        for valor in ("N", "S"):
+            self.banco.cfg_set("exigir_senha_sangria", valor)
+            self.banco.executar("DELETE FROM config WHERE chave = 'exigir_senha_pagar_comissao'")
+            semear(self.banco)
+            self.assertEqual(self.banco.cfg("exigir_senha_pagar_comissao"), valor)
+        self.banco.cfg_set("exigir_senha_pagar_comissao", "N")
+        semear(self.banco)
+        self.assertEqual(self.banco.cfg("exigir_senha_pagar_comissao"), "N")      # escolhido: não volta sozinho
+
     def test_sem_turno_nao_lanca(self):
         self.ctx.turnos.fechar(self.turno, self.ctx.operador_id, 10000)
         j = self.janela()

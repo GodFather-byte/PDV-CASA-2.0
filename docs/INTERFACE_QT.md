@@ -167,7 +167,7 @@ sincronização contínua pelo painel Qt.
   código 50 na linha de entrada com `comissao_na_linha` ligada (Garota nº +
   valor/pontos, Enter avança, Esc descarta) ou pela janela com ela desligada.
   Mesmas senhas (`caixa_comissao`/`exigir_senha_comissao`, pagamento
-  `caixa_pagar_comissao`/`exigir_senha_sangria`, cancelamento
+  `caixa_pagar_comissao`/`exigir_senha_pagar_comissao`, cancelamento
   `caixa_cancelamento`/`exigir_senha_cancelamento`), mesmas perguntas (não
   cadastrada, inativa, valor alto) e a via da garota (`imprimir_via_comissao`).
   As comissões marcadas aparecem na comanda da garota; F12 ou "Pagar a garota"
