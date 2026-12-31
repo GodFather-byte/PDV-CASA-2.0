@@ -273,6 +273,13 @@ th .ordenar:hover, th .ordenar:focus-visible { text-decoration: underline; }
 .config-assunto > .suave { margin: -.5rem 0 0; }
 .config-assunto > .botao { justify-self: start; }
 .config-cartao { display: grid; gap: .95rem; }
+.logo-loja { display: flex; gap: .9rem; align-items: center; flex-wrap: wrap; }
+.logo-quadro { width: 132px; height: 92px; display: grid; place-items: center; border-radius: .6rem; background: #141417; border: 1px solid var(--borda); }
+.logo-quadro img { max-width: 116px; max-height: 76px; object-fit: contain; }
+.logo-quadro .suave { color: #a8a8b0; font-size: .85rem; }
+.logo-lado { flex: 1 1 220px; min-width: 0; display: grid; gap: .3rem; }
+.logo-lado small { color: var(--texto-suave, #55655f); }
+.logo-botoes { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .25rem; }
 .config-cartao h3 { margin: 0; text-transform: none; letter-spacing: 0; font-size: 1rem; color: var(--texto); }
 .opcao { display: grid; gap: .35rem; min-width: 0; }
 .opcao-textos { display: grid; gap: .1rem; min-width: 0; }

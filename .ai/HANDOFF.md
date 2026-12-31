@@ -1,45 +1,29 @@
-# Handoff: versão 1.15.0
+# Handoff: versão 1.15.1
 
-Pedido do dono em 31/12 11:55, tudo num pacote só: caixas separados no balcão e juntos no painel, custo separado do lucro,
-cadastro de produto melhor, configurações organizadas, atualização automática com as novidades de cada versão, visual
-próprio da E&A Superações, aplicativo Android do painel e da central, nuvem reforçada e coisas novas nas duas páginas.
+Dono, 31/12 18:21, depois de ver o caixa da E&A: "ficou top demais, depois pegar a ideia desse pra por nos outros mas só que sem
+exclusividade". É a **cara da loja** em todas as edições, junto com as correções que estavam na fila.
 
-## O que entrou
+## O que entrou na 1.15.1
 
-- **Nuvem reforçada** (#298): até 7 conexões, nenhuma presa enquanto a IA ou o e-mail respondem, índices nas vendas, 503 com
-  recado em vez de travar e o vigia do GitHub (`vigia-nuvem.yml`) a cada 30 min.
-- **Custo x lucro** (`backend/separacao.py`; no caixa, relatório Separação do dinheiro): mercadoria, taxa, comissão, despesa e lucro.
-  Fecha em centavos. Venda sem custo vai para "a conferir" e nunca vira lucro.
-- **Caixas da mesma rede** (`backend/rede_produtos.py`): cada caixa é uma loja; o painel soma e iguala. Casa por código de barras e
-  depois por nome igual; **nunca** pelo código curto. `lojas.unidade` junta os caixas do mesmo endereço.
-- **Marca exclusiva** (`backend/marcas.py`, `src/core/marca.py`): `lojas.marca` já ligada nas três da E&A (`ea` e `ea2`). O painel já
-  está com a cara deles; o caixa recebe o pacote pela nuvem quando roda a 1.15.
-- **Aplicativos Android** (`apps/android/LEIA.md`): publicados em `willpdv.com.br/baixar/android/painel|central|ea`. Abrem no
-  emulador do GitHub; falta a prova num celular de verdade.
-- **Cadastro de produtos** (`controllers/cadastro_agil.py`): em série pelo leitor, lista do que falta e a base de códigos das lojas
-  (`backend/base_produtos.py`), que nunca devolve preço, custo nem de quem veio.
-- **Consultar preço** no F1 do caixa (`ui_qt/consulta_preco.py`).
-- **Configurações por assunto** (`core/assuntos_config.py`): opção nova precisa entrar num assunto, senão o teste falha.
-- **Atualização**: com alguém logado, troca depois de 10 min parado, sem venda aberta (`ui_qt/hora_de_atualizar.py`, opção
-  `atualizacao_parado_min`); versão pronta entra ao abrir o programa, mesmo com turno aberto. Os textos do que mudou ficam em
-  `src/core/novidades.py` e aparecem no caixa, no painel, na central e nas notas do pacote. **Versão nova: escreva lá.**
-- **Central**: caixas por versão, aviso no celular de atualização feita, atualização parada e licença vencendo.
-- `cryptography` 51 (os 12 alertas do GitHub). O do Pillow não tem correção publicada e a função afetada não é usada aqui.
+- **Cara da loja** (`core/visual_da_casa.py`, `core/cores_da_casa.py`, `core/identidade_visual.py`): a logo de Dados da loja na entrada,
+  no menu, no alto e no fundo do caixa; botões, total e foco na cor dela. Configurações > Aparência > Cor do caixa, com amostra
+  antes de salvar. Sem logo, verde; "Como era antes" volta às cores antigas. Nome, ícone, atalho e aplicativo próprios continuam
+  só para quem tem marca exclusiva (`core/marca.py`), que vale mais que tudo isto.
+- **Logo pelo celular**: comando `loja.logotipo` da retaguarda (só para caixa 1.15.1; a nuvem recusa antes). A imagem sai do banco da
+  nuvem assim que o caixa aplica. Tabela local nova `loja_imagens`, sem subir a versão do banco.
+- Sumiu o "Piloto Qt • Interface em validação" da entrada do WillPDV.
+- Servidor do caixa principal para na hora no Windows (#303).
+- Comanda com tentativa de Pix ou pedido do totem volta a poder ser juntada, e a limpeza de movimento volta a rodar em loja com Pix,
+  totem, quartos, drinks ou NFC-e (#305). Tabela nova presa à venda ou ao turno: `tests/test_venda_com_cobranca.py` cobra o tratamento.
+- Recolher pela central uma versão que subiu o banco não faz mais o caixa voltar para uma que não o abre (#306). **A 1.15.0 não tem esta
+  trava**: caixa na 1.14.63 ou antes (banco 64) deve ir direto para a 1.15.1.
 
-## Depois de publicar
+## Publicação
 
-1. Piloto: CASA-VERDE. Conferir a versão na central e liberar para todas.
-2. A primeira ida da 1.14.72 para a 1.15.0 ainda usa a regra antiga (tela de entrada por 2 min, turno fechado ou o botão da central);
-   a troca com o caixa parado só vale da 1.15 para a frente.
-
-## Já na main, vai na próxima versão dos caixas
-
-- O servidor do caixa principal para na hora no Windows (#303).
-- Comanda com tentativa de Pix ou pedido do totem volta a poder ser juntada a outra, e a limpeza de movimento volta a rodar em loja com
-  Pix, totem, quartos, drinks das garotas ou NFC-e (a venda com nota fica guardada). Tabela nova presa à venda ou ao turno:
-  `tests/test_venda_com_cobranca.py` cobra o tratamento.
-- Recolher pela central uma versão que subiu o banco não faz mais o caixa voltar para uma que não o abre. **A 1.15.0 ainda não tem esta
-  trava**: caixa que for da 1.14.63 ou antes direto para ela (banco 64 para 65) não pode ser mandado voltar.
+- **1.15.0**: piloto na CASA-VERDE (preparada, entra quando abrirem o programa) e na E&A (o caixa 2 já está nela desde 31/12 17:45, sem
+  erro). As outras lojas ainda estão na 1.14.x.
+- **1.15.1**: publicar como piloto depois da virada, não durante a noite de 31/12. As outras lojas pulam direto para ela, com o OK do dono.
+- Faltam as logos de Casa Verde, DeliciOz, Resenha 011 e Belo Grill: nenhuma está cadastrada. A do Império está, em tamanho pequeno.
 
 ## Regras que continuam valendo
 

@@ -53,7 +53,7 @@ CAMPOS_LOTE = ("codigo", "nome", "preco", "custo", "comissao", "comissao_pct", "
                "preco_atacado", "ncm", "ativo")
 TIPOS_COMANDO = ("cadastro.salvar", "cadastro.excluir", "estoque.movimento", "config.salvar", "produtos.importar",
                  "produtos.desfazer", "conta.incluir", "conta.alterar", "conta.quitar", "conta.desfazer", "conta.excluir",
-                 "caixa.parcial")
+                 "caixa.parcial", "loja.logotipo")
 TIPO_PARCIAL = "caixa.parcial"               # não altera nada: a folha vai junto com o resultado (sync/retaguarda.py)
 LIMITE_PARCIAL = 60_000
 
@@ -155,9 +155,22 @@ class RetaguardaController:
         return {"versao": VERSAO_ESPELHO, "edicao": getattr(ed, "chave", ""), "programa": ed.nome,
                 "loja": ConfigController(self.banco).nome_loja(), "entidades": entidades, "lookups": lookups,
                 "config": {"campos": config, "valores": {c["chave"]: self.banco.cfg(c["chave"]) for c in config}},
+                "logo": self._logo_publica(),
                 "estoque_tipos": list(TIPOS_ESTOQUE),
                 "contas": self.banco.cfg_bool("usar_contas", False),
                 "caderneta": self.banco.cfg_bool("usar_caderneta", False)}
+
+    def _logo_publica(self) -> dict:
+        """A logo em miniatura, para a página mostrar qual está valendo. A chave existir já diz que este caixa sabe trocar."""
+        import base64
+        from src.core import identidade_visual as identidade
+        try:
+            logo = identidade.logo_da_loja(self.banco)
+            miniatura = identidade.miniatura(logo.png) if logo is not None else b""
+        except Exception:  # noqa: BLE001 - a miniatura não segura o espelho da loja
+            log.exception("Retaguarda: a miniatura da logo não pôde ser feita.")
+            miniatura = b""
+        return {"miniatura": "data:image/png;base64," + base64.b64encode(miniatura).decode("ascii") if miniatura else ""}
 
     def linhas(self, chave: str) -> dict:
         """Todas as linhas de um cadastro, só com os campos da tela (senha não sobe)."""
@@ -301,6 +314,8 @@ class RetaguardaController:
             return self._desfazer_produtos(dados)
         if tipo == "produto.foto":
             return self._foto_produto(dados)
+        if tipo == "loja.logotipo":
+            return self._logotipo(dados)
         if tipo == "produto.combo":
             return self._criar_combo(dados)
         if tipo == "produto.ficha":
@@ -527,6 +542,24 @@ class RetaguardaController:
         if achado is None:
             raise ErroNegocio(f"Produto {codigo} não encontrado no caixa.")
         return int(achado)
+
+    def _logotipo(self, dados: dict) -> None:
+        """A logo da loja enviada do celular ou da central, ou retirada. Vale para as telas, o cupom e o cardápio."""
+        import base64
+        import binascii
+        controle = ConfigController(self.banco)
+        if dados.get("origem") == "remover":
+            controle.trocar_logotipo(None)
+            self.ultimo_detalhe = "Logo retirada."
+            return
+        if dados.get("origem") != "arquivo":
+            raise ErroNegocio("Pedido de logo inválido.")
+        try:
+            imagem = base64.b64decode(str(dados.get("imagem_b64") or ""), validate=True)
+        except (binascii.Error, ValueError):
+            raise ErroNegocio("A imagem da logo chegou estragada. Envie de novo.") from None
+        controle.trocar_logotipo(imagem)
+        self.ultimo_detalhe = "Logo trocada nas telas do caixa."
 
     def _foto_produto(self, dados: dict):
         """Foto do produto pedida pela retaguarda: buscada pelo código de barras na base pública (o caixa baixa), enviada

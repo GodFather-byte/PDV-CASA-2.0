@@ -33,6 +33,7 @@ PASTA_WEB = Path(__file__).resolve().parent / "retaguarda_web"
 LIMITE_SECAO_BYTES = 6 * 1024 * 1024        # JSON de uma seção do espelho
 LIMITE_SECOES = 60
 LIMITE_COMANDO_BYTES = 64 * 1024
+LIMITE_LOGO_BYTES = 420 * 1024              # a logo precisa ficar nítida na entrada do caixa; sai do banco assim que ele aplica
 LIMITE_PENDENTES = 300                      # comandos esperando o caixa, por loja
 LOTE_ENTREGA = 20
 PAGINA = 100
@@ -41,7 +42,7 @@ SECAO_VALIDA = re.compile(r"^(esquema|financeiro|combos|fichas|impressora|cadast
 TIPOS_COMANDO = ("cadastro.salvar", "cadastro.excluir", "estoque.movimento", "config.salvar", "produtos.importar",
                  "produtos.desfazer", "produto.foto", "produto.combo", "impressora.ajustar", "conta.incluir",
                  "conta.alterar", "conta.quitar", "conta.desfazer", "conta.excluir", "vendas.caderno",
-                 "produto.ficha", "produto.dose", "produto.copiar_ficha", "caixa.parcial")
+                 "produto.ficha", "produto.dose", "produto.copiar_ficha", "caixa.parcial", "loja.logotipo")
 TIPOS_DA_FICHA = ("produto.ficha", "produto.dose", "produto.copiar_ficha")     # só caixa que manda a seção `fichas`
 SITUACOES_FINAIS = ("aplicado", "recusado")
 SO_FORNECEDOR = ("produtos.importar",)      # pela rota genérica, o lote continua serviço do fornecedor
@@ -176,10 +177,13 @@ def secao(db: Session, chave_loja: str, nome: str):
 
 
 def _sem_senha(dados: dict) -> dict:
-    """Cópia do comando sem a senha digitada (a lista da página e o histórico nunca mostram senha)."""
+    """Cópia do comando sem a senha digitada (a lista da página e o histórico nunca mostram senha) e sem a imagem, que só
+    interessa ao caixa e pesaria no banco por meses."""
     valores = dados.get("valores")
     if isinstance(valores, dict) and "senha" in valores:
         dados = {**dados, "valores": {**valores, "senha": "***"}}
+    if dados.get("imagem_b64"):
+        dados = {**dados, "imagem_b64": ""}
     return dados
 
 
@@ -487,11 +491,17 @@ def criar(db: Session, chave_loja: str, corpo: dict, autor: str, *, liberar_impo
         if tipo == "produto.copiar_ficha" and (not isinstance(destinos, list) or not 0 < len(destinos) <= 200):
             raise HTTPException(status_code=422, detail="Escolha de 1 a 200 produtos para receber a cópia.")
     texto = json.dumps(dados, ensure_ascii=False, separators=(",", ":"))
-    if len(texto.encode("utf-8")) > LIMITE_COMANDO_BYTES:
+    if len(texto.encode("utf-8")) > (LIMITE_LOGO_BYTES if tipo == "loja.logotipo" else LIMITE_COMANDO_BYTES):
         raise HTTPException(status_code=413, detail="Alteração grande demais.")
     esquema, _ = secao(db, chave_loja, "esquema")
     if esquema is None:
         raise HTTPException(status_code=409, detail="A loja ainda não ligou a retaguarda no caixa (Configurações > Nuvem).")
+    if tipo == "loja.logotipo":
+        if not isinstance(esquema.get("logo"), dict):
+            raise HTTPException(status_code=409, detail="O caixa desta loja ainda não recebe a logo pela retaguarda. "
+                                                        "Atualize o programa da loja e abra o caixa uma vez.")
+        if dados.get("origem") not in ("arquivo", "remover") or (dados["origem"] == "arquivo") != bool(dados.get("imagem_b64")):
+            raise HTTPException(status_code=422, detail="Escolha a imagem da logo.")
     if tipo == "config.salvar" and isinstance(dados.get("valores"), dict):
         # Só o que o esquema da loja mostra: página aberta antes de uma atualização não liga, numa adega, opção de boate.
         conhecidas = {c.get("chave") for c in (esquema.get("config") or {}).get("campos") or [] if isinstance(c, dict)}

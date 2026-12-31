@@ -120,7 +120,7 @@ PostgreSQL fica na nuvem, sem dependência de internet para vender no caixa.
 | Notas de compra enviadas pelo dono (painel -> nuvem -> caixa) | nuvem `backend/notas_dono.py`; caixa `src/sync/notas_dono.py`, `notas_dono_controller.py`, `ui_qt/notas_dono.py`; página `backend/painel_web` (aba Produtos) |
 | Senha de gerente esquecida (pedido do caixa, liberação assinada pelo fornecedor) | `src/core/recuperacao_senha.py`; nuvem `backend/recuperacao_senha.py` e rota em `central_fornecedor.py`; tela `ui_qt/esqueci_senha.py`; `tools/gerar_licenca.py recuperar-senha` |
 | Papel econômico (cupom e fechamento compactos, linhas mais juntas na térmica) | `src/core/fita.py`, `impressao_controller.enviar`, `hardware/impressora_termica.py` (`espacamento`) |
-| Logotipo como papel de parede do caixa e selo no topo | `ui_qt/marca_dagua.py`; `ui_qt/caixa.py` (`_atualizar_marca_dagua`) |
+| Cara da loja no caixa: cor tirada da logo ou escolhida, logo na entrada, no menu, no topo e no fundo da venda | `src/core/visual_da_casa.py` (o que as telas perguntam), `src/core/cores_da_casa.py` (a paleta inteira de uma cor), `src/core/identidade_visual.py` (tabela `loja_imagens`); `ui_qt/tema.py` (`CapaBalcao`, `por_logo`), `ui_qt/marca_dagua.py`, `ui_qt/amostra_visual.py`; quem repinta é `App.conferir_marca`; retaguarda: comando `loja.logotipo` e `blocoLogo` em `retaguarda_web/app.js` |
 | Tutoriais guiados (menu Tutoriais, um botão por tutorial, ✓ no que o operador concluiu; Primeiros passos > Me mostre como) | roteiros em linguagem simples e conclusão por operador em `controllers/tutoriais.py` (`ROTEIROS`: produto, grupo, subgrupo, operador, cliente, forma de pagamento, fornecedor, venda de treino); caixa de treino em `controllers/treino.py` (banco na memória) e `ui_qt/treino.py`; motor e balão em `ui_qt/tutorial.py` (`iniciar(principal, chave)`); alvos em `ui_qt/cadastros.py`; teste de contrato `tests/test_tutorial_guiado.py` |
 | Primeiros passos da instalação (lista do que falta, escolha do tipo de negócio) | `primeiros_passos.py`; UI `ui_qt/primeiros_passos.py`; abre no primeiro uso (`ui_qt/app.py`, `abrir_primeiros_passos`) |
 | Janela inteira dentro da tela (limite, rolagem e centro em qualquer resolução) | `ui_qt/tema.py` (`ajustar_janela`, `instalar_ajuste_de_janelas`) |
@@ -188,8 +188,8 @@ implantação da adega), `WILL_HOTEL.md` (edição hotel), `IMPORTAR_PRODUTOS.md
 
 Banco padrão `loja_offline.db` na raiz (no executável: `%LOCALAPPDATA%\WILL-PDV`); outro
 arquivo pela variável `PDV_DB`. Bancos, `.env`, `config.ini` e `*.key` nunca vão para o git.
-Logotipos importados ficam em `identidade/` junto ao banco; validação e preview compartilhados
-em `src/core/identidade_visual.py`. Configuração e limites em `docs/ADEGA.md`.
+A logo tem duas cópias, feitas em `src/core/identidade_visual.py`: a do cupom (BMP em `identidade/`, junto ao banco) e a das
+telas (tabela `loja_imagens`, que entra no backup e refaz a do cupom em computador novo). Uso em `docs/ADEGA.md`.
 
 | XMLs da NFC-e na nuvem (ZIP do mês para o contador) | caixa `src/sync/nfce_xmls.py` (chamado pelo sincronizador); nuvem `backend/nfce_xmls.py`; painel aba Produtos; central loja > XMLs |
 | Apagar vendas de teste (senha de segurança do dono) | regra `src/controllers/vendas_teste_controller.py`; telas `src/ui_qt/vendas_teste.py` (Utilitários); envio em `src/sync/painel_envio.py`; nuvem `backend/vendas_teste.py`; painel aba Produtos |

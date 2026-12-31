@@ -5,6 +5,7 @@ import unittest
 from datetime import datetime
 
 from src.core import formatacao as fmt
+from src.core import visual_da_casa
 from src.database.conexao import BancoDados
 
 
@@ -17,6 +18,7 @@ class BaseTeste(unittest.TestCase):
         self.banco = BancoDados(":memory:")
         self.addCleanup(self.banco.fechar)
         self.addCleanup(fmt.definir_relogio, None)
+        self.addCleanup(visual_da_casa.despir)              # a cor e a logo de um teste não passam para o seguinte
 
     def avancar(self, **kw):
         from datetime import timedelta

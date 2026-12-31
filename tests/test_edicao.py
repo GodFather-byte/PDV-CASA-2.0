@@ -299,16 +299,16 @@ if BaseQt is not None:
                 login = self.janela(JanelaLogin(self.ctx))
             textos = [r.text() for r in login.findChildren(QLabel)]
             self.assertIn("WILLPDV", textos)
-            self.assertIn("Piloto Qt • Interface em validação", textos)
+            self.assertFalse(any("Piloto" in t for t in textos))               # o Qt é o programa: não há mais o que validar
 
         def test_willpdv_continua_igual(self):
             with sem_variavel():
                 janela = self.principal()
                 login = self.janela(JanelaLogin(self.ctx))
-            self.assertTrue(janela.windowTitle().startswith("WillPDV • "))
-            self.assertTrue(janela.windowTitle().endswith(" • Qt piloto"))
+            self.assertTrue(janela.windowTitle().startswith("WillPDV"))
+            self.assertNotIn("piloto", janela.windowTitle().lower())
             self.assertTrue(janela.logo_edicao.pixmap().isNull())
-            self.assertEqual(login.windowTitle(), "WillPDV • Entrada Qt")
+            self.assertEqual(login.windowTitle(), "WillPDV • Entrada")
             janela.show()
             janela.filtrar_modulos("")
             self.assertTrue(janela.botoes["cozinha"].isVisible())

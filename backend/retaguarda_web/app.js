@@ -3096,6 +3096,98 @@
     return raiz;
   }
 
+  // ---------------------------------------------------------------- a logo da loja
+  const LIMITE_LOGO_B64 = 400000;           // LIMITE_LOGO_BYTES em backend/retaguarda.py, com folga
+
+  /** Reduz a logo sem perder a transparência: recortada vai em PNG; com fundo, em JPEG (foto em PNG não caberia). */
+  function reduzirLogo(arquivo) {
+    return new Promise((resolve, reject) => {
+      if (!arquivo || !/^image\//.test(arquivo.type || "")) { reject(new Error("Escolha uma imagem (PNG ou JPG).")); return; }
+      const leitor = new FileReader();
+      const img = new Image();
+      leitor.onerror = img.onerror = () => reject(new Error("Esta imagem não abriu. Tente outra."));
+      leitor.onload = () => { img.src = leitor.result; };
+      img.onload = () => {
+        for (const lado of [900, 700, 520, 400, 300]) {
+          // Desenho vetorial (SVG) pode vir sem tamanho; e imagem pequena não é esticada.
+          const largura = img.naturalWidth || 600;
+          const altura = img.naturalHeight || 600;
+          const escala = Math.min(1, lado / Math.max(largura, altura));
+          const tela = document.createElement("canvas");
+          tela.width = Math.max(1, Math.round(largura * escala));
+          tela.height = Math.max(1, Math.round(altura * escala));
+          const ctx = tela.getContext("2d");
+          ctx.drawImage(img, 0, 0, tela.width, tela.height);
+          const pontos = ctx.getImageData(0, 0, tela.width, tela.height).data;
+          let recortada = false;
+          for (let i = 3; i < pontos.length; i += 4) if (pontos[i] < 250) { recortada = true; break; }
+          const dataUrl = recortada ? tela.toDataURL("image/png") : tela.toDataURL("image/jpeg", 0.92);
+          const b64 = dataUrl.slice(dataUrl.indexOf(",") + 1);
+          if (b64.length <= LIMITE_LOGO_B64) { resolve({ dataUrl: dataUrl, b64: b64 }); return; }
+        }
+        reject(new Error("A imagem ficou grande demais mesmo reduzida. Tente outra."));
+      };
+      leitor.readAsDataURL(arquivo);
+    });
+  }
+
+  /** A logo que está valendo no caixa e os botões de trocar e tirar. Vai na hora, sem esperar o Enviar alterações. */
+  function blocoLogo() {
+    const caixa = el("div", null, "logo-loja");
+    const quadro = el("div", null, "logo-quadro");
+    const previa = el("img");
+    previa.alt = "Logo da loja";
+    const vazio = el("span", "Sem logo", "suave");
+    const mostrar = (src) => { previa.hidden = !src; vazio.hidden = !!src; if (src) previa.src = src; };
+    quadro.append(previa, vazio);
+    const lado = el("div", null, "logo-lado");
+    lado.append(el("strong", "Logo da loja"));
+    // Sem a opção da cor, a loja tem marca exclusiva: nas telas vale a logo da marca.
+    const exclusiva = !estado.esquema.config.campos.some((c) => c.chave === "cor_da_casa");
+    const situacao = el("small", exclusiva ? "Sai no cupom e no cardápio. Nas telas do caixa vale a marca exclusiva da loja."
+      : "Aparece na entrada, no menu e no fundo da venda, e dá a cor do caixa. PNG com fundo transparente fica melhor.");
+    const arquivo = el("input");
+    arquivo.type = "file";
+    arquivo.accept = "image/*";
+    arquivo.hidden = true;
+    arquivo.dataset.seletor = "logo-arquivo";
+    const trocar = el("button", "Escolher imagem", "botao secundario pequeno");
+    trocar.type = "button";
+    trocar.addEventListener("click", () => arquivo.click());
+    const tirar = el("button", "Tirar a logo", "botao secundario pequeno");
+    tirar.type = "button";
+    const enviar = async (dados, resumo, src, texto) => {
+      trocar.disabled = tirar.disabled = true;
+      try {
+        await pedir("loja.logotipo", dados, resumo);
+        estado.esquema.logo = { miniatura: src };
+        mostrar(src);
+        tirar.hidden = !src;
+        situacao.textContent = texto;
+        await atualizarContador();
+      } catch (erro) { recado(erro.message); }
+      trocar.disabled = tirar.disabled = false;
+    };
+    arquivo.addEventListener("change", async () => {
+      try {
+        const logo = await reduzirLogo(arquivo.files && arquivo.files[0]);
+        await enviar({ origem: "arquivo", imagem_b64: logo.b64 }, "Logo da loja (nova imagem)", logo.dataUrl,
+          "Enviada. O caixa troca em instantes, sem reiniciar.");
+      } catch (erro) { recado(erro.message); }
+      arquivo.value = "";
+    });
+    tirar.addEventListener("click", () => enviar({ origem: "remover" }, "Logo da loja (retirada)", "",
+      "Retirada. O caixa volta a mostrar só o nome da loja."));
+    const botoes = el("div", null, "logo-botoes");
+    botoes.append(trocar, tirar, arquivo);
+    lado.append(situacao, botoes);
+    caixa.append(quadro, lado);
+    const atual = estado.esquema.logo.miniatura || "";
+    mostrar(atual);
+    tirar.hidden = !atual;
+    return caixa;
+  }
+
   // ---------------------------------------------------------------- configurações
   /** Configurações por assunto, na mesma ordem da tela do caixa (backend/retaguarda.py: com_assuntos). */
   function telaConfig() {
@@ -3175,6 +3267,8 @@
         const doCartao = campos.filter((c) => (c.cartao || c.secao || "") === nome);
         const cartao = { avancado: !!doCartao[0].avancado, linhas: doCartao.map(opcao), no: el("div", null, "cartao config-cartao") };
         if (nome) cartao.no.append(el("h3", nome));
+        // Caixa antigo não manda `logo` no esquema: ele não saberia trocar.
+        if (a.chave === "aparencia" && estado.esquema.logo && doCartao.some((c) => c.chave === "tema_visual")) cartao.no.append(blocoLogo());
         cartao.linhas.forEach((l) => cartao.no.append(l.no));
         if (cartao.avancado && !pagina.mais) {
           pagina.mais = el("button", null, "botao secundario pequeno");

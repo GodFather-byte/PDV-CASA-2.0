@@ -1,5 +1,6 @@
 """Venda sem saldo, quartos para caixas e painéis que cabem sem rolagem geral."""
 import json
+from string import Template
 from unittest.mock import patch
 
 from PySide6.QtCore import QPoint, Qt
@@ -141,7 +142,7 @@ class TestPaineisResponsivos(BaseQt):
         from src.ui_qt.contas import JanelaContas
         for familia in ("DejaVu Sans", "Liberation Sans", "sans-serif"):
             with self.subTest(fonte=familia), patch.object(
-                tema, 'ESTILO', tema.ESTILO.replace("'Segoe UI'", f"'{familia}'")
+                tema, '_FOLHA', Template(tema._FOLHA.template.replace("'Segoe UI'", f"'{familia}'"))
             ):
                 tema.aplicar(self.aplicacao)
                 j = self.janela(JanelaContas(self.ctx))

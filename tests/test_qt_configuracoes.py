@@ -7,6 +7,7 @@ from unittest.mock import patch
 from PySide6.QtCore import QCoreApplication, QEvent
 from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QLineEdit
 
+from src.core import cores_da_casa
 from src.core.erros import ErroNegocio, ErroPermissao
 from src.controllers.contexto import Contexto
 from src.ui_qt.configuracoes import SECOES, CHAVES_LOJA, JanelaConfiguracoes
@@ -479,12 +480,19 @@ class TestConfiguracoesQt(BaseTeste):
 
     def test_tema_claro_e_escuro_aplicados_sem_trocar_regras(self):
         from src.ui_qt import tema
+        self.addCleanup(tema.aplicar, self.aplicacao)
         janela = self.janela()
+        self.definir(janela, "config", "cor_da_casa", "classica")
         self.definir(janela, "config", "tema_visual", "claro")
         self.assertTrue(janela.salvar())
         self.assertEqual(self.aplicacao.styleSheet(), tema.ESTILO_CLARO)
+        self.assertIn("já mudou", janela.mensagem.text())             # nada para reabrir: o visual vale na hora
         tema.aplicar(self.aplicacao, "escuro")
         self.assertEqual(self.aplicacao.styleSheet(), tema.ESTILO)
+        self.definir(janela, "config", "cor_da_casa", "azul")
+        self.assertTrue(janela.salvar())
+        self.assertIn(cores_da_casa.paleta(cores_da_casa.PRONTAS["azul"][1])["tema"]["claro"]["acao"],
+                      self.aplicacao.styleSheet())
 
     def test_primeiro_cadastro_exige_nome_sem_bloquear_adiamento(self):
         from src.ui_qt.configuracoes import JanelaCadastroLoja

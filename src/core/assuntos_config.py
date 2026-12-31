@@ -58,9 +58,10 @@ ASSUNTOS = (
     Assunto("impressao", "Cupom e impressão", "Quando o cupom sai e como ele fica no papel.", (
         Cartao("Cupom da venda", ("imprimir_cupom", "mensagem_rodape")),
         Cartao("Economia de papel", ("papel_economico", "papel_linhas_juntas"))), palavras="impressora papel recibo rodapé"),
-    Assunto("aparencia", "Aparência", "Cores e tamanho das telas.", (
-        Cartao("Telas", ("tema_visual", "caixa_tela_cheia", "caixa_papel_de_parede")),),
-            palavras="modo escuro claro tema cor logo fundo"),
+    Assunto("aparencia", "Aparência", "A cor da loja, o fundo e o tamanho das telas.", (
+        Cartao("A cara da loja", ("cor_da_casa", "tema_visual", "caixa_papel_de_parede")),
+        Cartao("Tela de venda", ("caixa_tela_cheia",))),
+            palavras="modo escuro claro tema cor logo fundo visual verde azul roxo rosa vermelho laranja dourado"),
     Assunto("estoque", "Estoque e custo", "Avisos sobre o custo e a margem dos produtos.", (
         Cartao("Margem", ("margem_minima_pct",)),), palavras="lucro preço"),
     Assunto("mesas", "Mesas e comandas", "Para quem consome no local e paga na saída.", (
@@ -186,7 +187,8 @@ TEXTOS = {
     "papel_economico": ("Cupom compacto", "Tira molduras e linhas em branco. O conteúdo é o mesmo."),
     "papel_linhas_juntas": ("Linhas mais juntas", "Economiza cerca de 13% do papel na impressora térmica."),
     # aparência
-    "tema_visual": ("Cores do programa", ""),
+    "cor_da_casa": ("Cor do caixa", "Pinta os botões, o total e a entrada. A logo é a de Dados da loja."),
+    "tema_visual": ("Fundo das telas", ""),
     "caixa_tela_cheia": ("Abrir o caixa em tela cheia", "Ctrl+F entra e sai."),
     "caixa_papel_de_parede": ("Logotipo no fundo do caixa", "Bem claro, atrás da venda."),
     # estoque

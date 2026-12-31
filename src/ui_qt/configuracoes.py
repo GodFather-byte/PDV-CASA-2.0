@@ -14,12 +14,13 @@ from PySide6.QtWidgets import (
 from src.controllers.config_controller import CAMPOS_CONFIG, CAMPOS_LOJA
 from src.controllers.integracoes_controller import IntegracoesController
 from src.core import assuntos_config as assuntos
-from src.core import edicao
+from src.core import edicao, visual_da_casa
 from src.core.erros import ErroNegocio, ErroPermissao
-from src.core.identidade_visual import preview_logotipo
+from src.core.identidade_visual import analisar, preparar_para_tela, preview_logotipo
 from src.database.conexao import normalizar
 from src.sync import painel_envio, ponte
 from src.ui_qt import tema
+from src.ui_qt.amostra_visual import AmostraVisual, bolinha, cores_da_escolha
 from src.ui_qt.tema import texto
 
 
@@ -31,6 +32,7 @@ AVISO_NOVO_ID = ("Gerar um NOVO ID para este caixa?\n\nUse só se o token do cai
 # Segredos nunca voltam para a tela: campo de senha, vazio mantém o gravado.
 SEGREDOS = ("api_token", ponte.CHAVE_TOKEN)
 MODULOS = {"loja": "cfg_loja", "config": "cfg_configuracoes"}
+CHAVES_VISUAIS = {visual_da_casa.CHAVE, "tema_visual", "logotipo", "caixa_papel_de_parede"}      # valem na hora, sem reabrir nada
 CAMPOS = {"loja": tuple(CAMPOS_LOJA), "config": tuple(c for c in CAMPOS_CONFIG if c[3] != "Telegram")}
 
 
@@ -140,6 +142,8 @@ class JanelaConfiguracoes(QDialog):
         self._permitidas = dict.fromkeys(SECOES, False)
         self._carregando = False
         self.assunto = None
+        self.amostra = None                         # o caixa em miniatura (Aparência)
+        self._logo_escolhida = (None, None)         # (arquivo, logo analisada) de uma imagem ainda não salva
         self.setWindowTitle("Configurações da loja")
         self.resize(1000, 720)
         layout = QVBoxLayout(self)
@@ -344,6 +348,13 @@ class JanelaConfiguracoes(QDialog):
             self.preview_logo = QLabel()
             corpo.addWidget(self.preview_logo)
             editor.textChanged.connect(self._preview_logotipo)
+        elif visual_da_casa.CHAVE in chaves and visual_da_casa.CHAVE in self.campos["config"]:
+            self.amostra = AmostraVisual()
+            corpo.insertWidget(1, self.amostra)
+            for chave in (visual_da_casa.CHAVE, "tema_visual"):
+                self.campos["config"][chave].currentIndexChanged.connect(self._mostrar_amostra)
+            self.campos["loja"]["logotipo"].textChanged.connect(self._mostrar_amostra)
+            corpo.addWidget(self._botao("Trocar a logo da loja…", self._ir_para_a_logo), 0, Qt.AlignmentFlag.AlignLeft)
         elif "nfce_emissao" in chaves:
             self.btn_integracoes = self._botao("O que falta para emitir…", self.mostrar_integracoes)
             corpo.addWidget(self.btn_integracoes, 0, Qt.AlignmentFlag.AlignLeft)
@@ -587,6 +598,7 @@ class JanelaConfiguracoes(QDialog):
                 return
             if preview_logotipo(caminho) is None:
                 raise ErroNegocio("Escolha uma imagem PNG, JPG/JPEG ou BMP válida, de até 5 MiB e 16 milhões de pixels.")
+            self._logo_escolhida = (caminho, analisar(preparar_para_tela(caminho)))       # a amostra usa antes de salvar
             self.campos["loja"]["logotipo"].setText(caminho)
             self.mensagem.setText("Imagem escolhida. Salve para aplicar.")
         except ErroNegocio as erro:
@@ -600,6 +612,24 @@ class JanelaConfiguracoes(QDialog):
             self.preview_logo.setPixmap(imagem)
         else:
             self.preview_logo.setText("Sem imagem: fica a identidade padrão")
+
+    def _ir_para_a_logo(self):
+        if self.abrir_assunto("loja"):
+            self.btn_logo.setFocus()
+            self.rolagem.ensureWidgetVisible(self.preview_logo)
+
+    def _mostrar_amostra(self, *_):
+        """O caixa em miniatura com o que está escolhido na tela, ainda sem salvar."""
+        if self.amostra is None:
+            return
+        caminho = self.campos["loja"]["logotipo"].text().strip()
+        nova, desenho = self._logo_escolhida
+        logo = (desenho if caminho == nova else visual_da_casa.logo()) if caminho else None
+        editor = self.campos["config"][visual_da_casa.CHAVE]
+        modo = "claro" if self.campos["config"]["tema_visual"].currentData() == "claro" else "escuro"
+        for i in range(editor.count()):
+            editor.setItemIcon(i, bolinha(cores_da_escolha(editor.itemData(i), logo, modo)["acao"]))
+        self.amostra.mostrar(editor.currentData() or visual_da_casa.AUTO, logo, modo)
 
     def _carregar(self, secao):
         carregar = self.ctx.config.loja if secao == "loja" else self.ctx.config.todas
@@ -617,6 +647,7 @@ class JanelaConfiguracoes(QDialog):
         self._originais[secao] = self._valores(secao)
         self._contar()
         self._marcar_desligados()
+        self._mostrar_amostra()
 
     def recarregar(self):
         try:
@@ -676,7 +707,9 @@ class JanelaConfiguracoes(QDialog):
         if not releu:
             self.mensagem.setText("Configurações salvas, mas não foi possível reler os valores. Recarregue a tela.")
             return True
-        self.mensagem.setText("Configurações salvas. Reabra o caixa para ele usar as mudanças.")
+        so_visual = all(set(m) <= CHAVES_VISUAIS for m in alterados.values())
+        self.mensagem.setText("Configurações salvas. O visual já mudou nas telas." if so_visual else
+                              "Configurações salvas. Reabra o caixa para ele usar as mudanças.")
         if alterados.get("config", {}).get("usar_mesas") == "S" and self._mesas_escondidas:
             self.mensagem.setText("Mesas ligadas. Feche e abra as Configurações para ajustar o número de mesas e "
                                   "comandas, o serviço e o limite da comanda.")
@@ -684,8 +717,8 @@ class JanelaConfiguracoes(QDialog):
 
     def _depois_de_salvar(self, secao, mudancas):
         """Tira os segredos da tela e relê o que o controlador normalizou. False quando não deu para reler."""
-        if "tema_visual" in mudancas:
-            tema.aplicar(QApplication.instance(), self.ctx.banco.cfg("tema_visual"))
+        if CHAVES_VISUAIS & set(mudancas):
+            self._vestir()
         if secao == "config":
             self._carregando = True
             for chave in SEGREDOS:
@@ -700,6 +733,15 @@ class JanelaConfiguracoes(QDialog):
         except ErroNegocio:
             return False
         return True
+
+    def _vestir(self):
+        """As telas abertas trocam de cara na hora: quem repinta tudo é o programa; sem ele (tela avulsa), só as cores."""
+        visual_da_casa.vestir(self.ctx.banco)
+        programa = getattr(self.parent(), "app", None)
+        if programa is not None:
+            programa.vestir()
+        else:
+            tema.aplicar(QApplication.instance(), self.ctx.banco.cfg("tema_visual") or "escuro")
 
     def mostrar_integracoes(self):
         try:

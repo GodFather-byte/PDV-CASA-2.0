@@ -317,7 +317,6 @@ class TesteJanelasComMarca(PastaDaMarca, BaseTeste):
         programa.iniciar(servicos=False)
         entrada = programa.login
         padrao = self.aplicacao.styleSheet()
-        self.assertEqual(padrao, tema.ESTILO)
         self.assertFalse(programa.conferir_marca())                              # loja comum: nada a fazer
         self.banco.cfg_set("tema_visual", "claro")
         marca.anotar_resposta({"marca": marcas.para_o_caixa("ea2")})
