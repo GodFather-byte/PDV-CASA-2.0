@@ -141,8 +141,8 @@ class Desenho:
         self.p.setPen(QColor(cor))
         self.p.drawText(area, jeito, texto)
 
-    def _valor(self, area: QRectF, cent: int, tamanho: float, cor: str, lado=ESQUERDA, suave: str = "", riscado: bool = False) -> None:
-        """Um valor em reais com o "R$" pequeno, na mesma linha de base do número."""
+    def _valor(self, area: QRectF, cent: int, tamanho: float, cor: str, lado=ESQUERDA, suave: str = "", riscado: bool = False) -> float:
+        """Um valor em reais com o "R$" pequeno, na mesma linha de base do número. Devolve a largura."""
         numero = fmt.fmt_num(cent)
         while True:
             grande, pequena = self._fonte(tamanho, FORTE), self._fonte(tamanho * 0.42, MEDIO)
@@ -164,6 +164,7 @@ class Desenho:
             self.p.setPen(QPen(QColor(cor), max(2, tamanho * 0.06)))
             y = base - medida.capHeight() / 2
             self.p.drawLine(QPointF(x - 4, y), QPointF(x + inteiro + 4, y))
+        return inteiro
 
     def _selo(self, x: float, y: float, texto: str, altura: float = 58, lado=ESQUERDA) -> None:
         """Etiqueta cheia na cor da casa."""
@@ -571,13 +572,13 @@ class Desenho:
                 self.p.drawPixmap(quadro, foto, QRectF((foto.width() - corte) / 2, (foto.height() - corte) / 2, corte, corte))
                 self.p.restore()
                 x += lado + 24
-            nome = QRectF(x, linha.top(), linha.right() - x - 230, altura)
+            preco = self._valor(QRectF(linha.right() - 260, linha.top(), 260, altura), oferta.preco_cent, 50, c["resumo_troco"], DIREITA,
+                                c["suave"])
+            nome = QRectF(x, linha.top(), linha.right() - x - preco - 26, altura)
             if oferta.detalhe:
                 self._letra(QRectF(x, linha.top() + altura * 0.56, nome.width(), 34), oferta.detalhe, 25, c["suave"])
                 nome.setHeight(altura * 0.66)
             self._letra(nome, oferta.nome, 36, c["texto"])
-            self._valor(QRectF(linha.right() - 220, linha.top(), 220, altura), oferta.preco_cent, 50, c["resumo_troco"], DIREITA,
-                        c["suave"])
 
     def _bolinhas(self, area: QRectF, quantas: int, atual: int) -> None:
         quantas_cabem = min(quantas, 14)
