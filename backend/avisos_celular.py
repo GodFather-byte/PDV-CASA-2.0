@@ -34,7 +34,8 @@ MAX_APARELHOS = 10
 JANELA_H = 3                      # acontecimento mais velho que isso não é novidade (caixa ficou sem internet)
 DIAS_GUARDAR = 30
 TTL_DESTINOS_SEG = 5 * 60
-PADRAO = {"fechamento": "diferenca", "diferenca_cent": 1000, "sangria_cent": 50000, "cancelamento_cent": 10000}
+PADRAO = {"fechamento": "diferenca", "diferenca_cent": 1000, "sangria_cent": 50000, "cancelamento_cent": 10000,
+          "resumo": True}
 FECHAMENTOS = ("diferenca", "todos", "nao")
 LIMITE_CENT = 100_000_000
 # Só os serviços de entrega dos navegadores: o endereço vem do aparelho e o servidor vai chamá-lo.
@@ -227,6 +228,7 @@ def salvar_config(db: Session, destino: str, corpo: dict) -> dict:
         if type(valor) is not int or not 0 <= valor <= LIMITE_CENT:
             raise HTTPException(status_code=422, detail="Informe os valores em reais (0 desliga aquele aviso).")
         novo[campo] = valor
+    novo["resumo"] = bool(corpo.get("resumo", config(db, destino)["resumo"]))
     db.merge(ConfigAvisos(destino=destino, dados=json.dumps(novo)))
     db.commit()
     return config(db, destino)
@@ -290,6 +292,9 @@ def do_envio(chave_loja: str, retrato, vendas) -> None:
             itens = acontecimentos(chave_loja, retrato, vendas, config(db, f"loja:{chave_loja}"))
             nome = loja.nome or chave_loja
             for chave, titulo, texto in itens:
+                if chave.startswith("fechamento|"):
+                    _, _, turno, fechado_em = chave.split("|", 3)
+                    texto += _separado(db, chave_loja, retrato, vendas, int(turno), fechado_em)
                 mandar(db, alvos, titulo, f"{nome}. {texto}", "/painel/", chave)
             if itens:
                 corte = (datetime.now() - timedelta(days=DIAS_GUARDAR)).strftime("%Y-%m-%d %H:%M:%S")
@@ -297,6 +302,104 @@ def do_envio(chave_loja: str, retrato, vendas) -> None:
                 db.commit()
     except Exception:  # noqa: BLE001
         log.exception("Avisos no celular da loja %s falharam.", chave_loja)
+
+
+def _da_para_dizer(s: dict) -> bool:
+    """Com muita venda sem custo cadastrado, o lucro ainda é chute: o aviso não fala dele."""
+    return s["mercadoria_cent"] > 0 and s["cobertura_pct"] >= 70 and not (s["lucro_cent"] < 0 and s["conferir_cent"] > 0)
+
+
+def _separado(db: Session, chave_loja: str, retrato: dict, vendas, turno: int, fechado_em: str) -> str:
+    """"Mercadoria R$ X, lucro R$ Y" do turno que fechou. Vazio se ainda falta venda dele chegar ou se a loja quase não tem
+    custo cadastrado: número pela metade engana mais do que ajuda."""
+    from backend import separacao
+    from backend.fechamentos import PainelFechamento, _vendas_do_turno
+    from backend.painel import _int
+    if _int(retrato.get("vendas_pendentes_envio")) > (len(vendas) if isinstance(vendas, list) else 0):
+        return ""
+    linha = db.query(PainelFechamento).filter_by(chave_loja=chave_loja, turno_numero=turno, fechado_em=fechado_em).first()
+    if linha is None:
+        return ""
+    try:
+        dados = json.loads(linha.dados)
+    except ValueError:
+        dados = {}
+    cfg = separacao.config(db, chave_loja)
+    s = separacao.calcular(_vendas_do_turno(db, linha, dados if isinstance(dados, dict) else {}), cfg,
+                           conhecidos=separacao.custos_conhecidos(db, chave_loja, cfg))
+    if not _da_para_dizer(s):
+        return ""
+    return f" Vendeu {_reais(s['vendas_cent'])}: mercadoria {_reais(s['mercadoria_cent'])}, lucro {_reais(s['lucro_cent'])}."
+
+
+# ---------------------------------------------------------------- resumo de ontem, de manhã
+def resumo_de_ontem(db: Session, dia: str) -> int:
+    """Um aviso por destino com aparelho (a loja, ou a rede inteira num aviso só). Repetir não manda de novo."""
+    from datetime import date
+    from backend import separacao
+    from backend.grupos import Grupo, consolidado
+    from backend.main import Loja
+    from backend.painel import _linhas_do_periodo
+    enviados, quando = 0, date.fromisoformat(dia)
+    for destino in sorted(destinos_com_aparelho(db)):
+        tipo, _, quem = destino.partition(":")
+        if tipo not in ("loja", "rede") or db.get(Enviado, f"resumo|{destino}|{dia}") is not None:
+            continue
+        if tipo == "loja":
+            loja = db.query(Loja).filter_by(chave_loja=quem, ativa=True).first()
+            if loja is None or not config(db, destino)["resumo"]:
+                continue
+            nome, vendas = loja.nome or quem, []
+            for _dia, status, total, dados in _linhas_do_periodo(db, quem, dia, dia):
+                try:
+                    v = json.loads(dados) if isinstance(dados, str) else {}
+                except ValueError:
+                    v = {}
+                vendas.append({**(v if isinstance(v, dict) else {}), "status": status, "total_cent": total, "dia": _dia})
+            cfg = separacao.config(db, quem)
+            s = separacao.calcular(vendas, cfg, quando, quando, separacao.devolvido(db, quem, quando, quando),
+                                   conhecidos=separacao.custos_conhecidos(db, quem, cfg))
+        else:
+            grupo = db.get(Grupo, int(quem)) if quem.isdigit() else None
+            if grupo is None:
+                continue
+            nome, s = grupo.nome, consolidado(db, grupo, quando, quando)["separacao"]
+        if s["vendas_cent"] <= 0:
+            continue
+        texto = f"{nome}, {quando.strftime('%d/%m')}."
+        if _da_para_dizer(s):
+            texto += f" Mercadoria para repor {_reais(s['mercadoria_cent'])}, lucro {_reais(s['lucro_cent'])}."
+        enviados += bool(mandar(db, [destino], f"Ontem vendeu {_reais(s['vendas_cent'])}", texto, "/painel/",
+                                f"resumo|{destino}|{dia}"))
+    return enviados
+
+
+_trava_resumo = threading.Lock()
+_resumo_feito: str | None = None
+
+
+def disparar_resumo(agora: datetime | None = None) -> bool:
+    """Chamado em toda requisição: só memória. Depois das 08:00, uma vez por dia neste processo."""
+    global _resumo_feito
+    from backend.relatorio_diario import dia_do_relatorio
+    dia = dia_do_relatorio(agora)
+    if dia is None or _resumo_feito == dia or not _trava_resumo.acquire(blocking=False):
+        return False
+
+    def rodar():
+        global _resumo_feito
+        try:
+            from backend.database import SessionLocal
+            with SessionLocal() as db:
+                resumo_de_ontem(db, dia)
+        except Exception:  # noqa: BLE001
+            log.exception("Resumo do dia no celular falhou.")
+        finally:
+            _resumo_feito = dia                      # com erro, só amanhã: aviso repetido incomoda mais do que falta
+            _trava_resumo.release()
+
+    threading.Thread(target=rodar, name="resumo-celular", daemon=True).start()
+    return True
 
 
 def ha_central(db: Session) -> bool:

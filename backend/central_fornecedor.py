@@ -5,6 +5,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import threading
 import time
@@ -904,6 +905,15 @@ def instalar(app, Loja):
         except ErroGrupo as erro:
             raise HTTPException(422, str(erro)) from None
         return grupos.resumo(db, grupo)
+
+    @app.post("/v1/fornecedor/lojas/{chave}/unidade")
+    def loja_fisica(chave: str, dados: dict = Body(...), _=Depends(sessao), db=Depends(get_db)):
+        """Os caixas com o mesmo nome aqui ("Loja 2") aparecem juntos no painel do dono da rede."""
+        loja = obter(db, chave)
+        loja.unidade = re.sub(r"\s+", " ", str(dados.get("unidade") or "")).strip()[:40] or None
+        auditar(db, "loja_fisica", chave, loja.unidade or "sem nome")
+        db.commit()
+        return {"chave": chave, "unidade": loja.unidade or ""}
 
     @app.post("/v1/fornecedor/grupos/{chave}/remover")
     def rede_remover(chave: str, dados: dict = Body(...), _=Depends(sessao), db=Depends(get_db)):

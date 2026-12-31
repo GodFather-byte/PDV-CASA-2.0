@@ -121,10 +121,9 @@
       </div>
       <p id="erro-rede" class="erro" role="alert" hidden></p>
       <div class="grade-cartoes">
-        <article class="cartao destaque"><span class="rotulo">Faturamento da rede</span><strong id="rede-faturamento" class="valor-grande">R$ 0,00</strong></article>
-        <article class="cartao"><span class="rotulo">Custo</span><strong id="rede-custo" class="valor-grande">—</strong></article>
-        <article class="cartao"><span class="rotulo">Lucro</span><strong id="rede-lucro" class="valor-grande">—</strong><span id="rede-margem" class="detalhe"></span></article>
+        <article class="cartao destaque"><span class="rotulo">Vendas da rede</span><strong id="rede-faturamento" class="valor-grande">R$ 0,00</strong></article>
       </div>
+      <section class="bloco" id="separacao-rede"></section>
       <section class="bloco">
         <div class="cabeca-bloco">
           <h2>Lojas</h2>
@@ -134,6 +133,8 @@
         <button type="button" id="exportar-rede-csv" data-seletor="exportar-rede-csv" class="botao-secundario">Baixar comparativo (CSV)</button>
         <ul id="lista-rede-lojas" class="lista-rede" data-seletor="rede-lojas"></ul>
       </section>
+      <section class="bloco" id="bloco-caixas-iguais" hidden></section>
+      <section class="bloco" id="bloco-estoque-rede" hidden></section>
       <section class="bloco" id="bloco-importar-rede">
         <h2>Importar produtos</h2>
         <p class="legenda">Escolha a loja. A planilha entra no cadastro dela e o caixa aplica na próxima sincronização.</p>
@@ -316,6 +317,8 @@
           <span>Itens: <strong id="v-itens">0</strong></span>
           <span>Descontos: <strong id="v-desconto">R$ 0,00</strong></span>
         </p>
+
+        <section class="bloco" id="separacao-hoje" hidden></section>
 
         <section class="bloco" id="bloco-top-dia" data-seletor="top-dia">
           <h2>Mais vendidos do dia</h2>
@@ -846,25 +849,7 @@
           <button type="button" id="botao-lucro" class="botao-secundario">Ver</button>
         </div>
         <p id="nota-lucro" class="legenda" hidden></p>
-        <div class="grade-cartoes">
-          <article class="cartao destaque">
-            <span class="rotulo">Faturamento</span>
-            <strong id="lucro-faturamento" class="valor-grande">R$ 0,00</strong>
-          </article>
-          <article class="cartao">
-            <span class="rotulo">Descontos</span>
-            <strong id="lucro-desconto" class="valor-grande">R$ 0,00</strong>
-          </article>
-          <article class="cartao">
-            <span class="rotulo">Custo</span>
-            <strong id="lucro-custo" class="valor-grande">R$ 0,00</strong>
-          </article>
-          <article class="cartao">
-            <span class="rotulo">Lucro</span>
-            <strong id="lucro-valor" class="valor-grande">R$ 0,00</strong>
-            <span id="lucro-margem" class="detalhe"></span>
-          </article>
-        </div>
+        <section class="bloco" id="separacao-relatorio"></section>
         <section class="bloco">
           <h2>Produtos por lucro</h2>
           <ol id="lista-lucro-produtos" class="lista"></ol>
@@ -1042,6 +1027,8 @@
             <input id="avisos-sangria" type="text" inputmode="decimal" maxlength="12">
             <label for="avisos-cancelamento">Venda cancelada a partir de (R$; 0 não avisa)</label>
             <input id="avisos-cancelamento" type="text" inputmode="decimal" maxlength="12">
+            <label class="linha-check"><input id="avisos-resumo" type="checkbox"> <span>De manhã, o resumo de ontem: quanto
+              vendeu, quanto é mercadoria e quanto é lucro</span></label>
             <div class="acoes-relatorio">
               <button type="submit" class="botao-principal" id="avisos-salvar">Salvar limites</button>
             </div>
@@ -1117,6 +1104,8 @@
   <script src="/copiloto/copiloto.js?v=2"></script>
   <script src="pdf.js"></script>
   <script src="avisos.js"></script>
+  <script src="separacao.js"></script>
+  <script src="rede.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

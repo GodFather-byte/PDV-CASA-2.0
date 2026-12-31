@@ -391,8 +391,15 @@ def _vendas_do_turno(db: Session, linha: PainelFechamento, f: dict) -> list[dict
         return []
     saida, do_terminal = [], []
     terminal = _int(f.get("terminal"), 0)
+    # O dia (com um de folga, pela virada da madrugada) não muda o resultado: é ele que usa o índice.
+    try:
+        de = (datetime.fromisoformat(linha.aberto_em[:19]) - timedelta(days=1)).strftime("%Y-%m-%d")
+        ate = (datetime.fromisoformat(linha.fechado_em[:19]) + timedelta(days=1)).strftime("%Y-%m-%d")
+    except ValueError:
+        return []
     consulta = db.query(PainelVenda.dados, PainelVenda.status, PainelVenda.fechada_em).filter(
-        PainelVenda.chave_loja == linha.chave_loja, PainelVenda.fechada_em >= linha.aberto_em,
+        PainelVenda.chave_loja == linha.chave_loja, PainelVenda.dia >= de, PainelVenda.dia <= ate,
+        PainelVenda.fechada_em >= linha.aberto_em,
         PainelVenda.fechada_em <= linha.fechado_em).order_by(PainelVenda.fechada_em)
     for dados, status, fechada_em in consulta:
         try:
@@ -617,6 +624,12 @@ def montar(db: Session, linha: PainelFechamento, com_pdf: bool = True) -> dict:
               f"Resultado: {resultado}. Esperado na gaveta {_dinheiro(f.get('esperado_cent'))}, contado "
               f"{_dinheiro(f.get('valor_final_cent'))}."]
     detalhes = detalhar(linha, f, vendas)
+    from backend import separacao
+    cfg = separacao.config(db, linha.chave_loja)
+    if cfg["email"]:                     # só quando o dono pediu: o e-mail do fechamento pode ir para o gerente
+        separada = separacao.linhas_de_texto(separacao.calcular(
+            vendas, cfg, conhecidos=separacao.custos_conhecidos(db, linha.chave_loja, cfg)))
+        detalhes = (separada + [""] if separada else []) + detalhes
     rodape = ["", "Este fechamento fica guardado no painel do dono (aba Relatórios), com a folha para ver ou mandar de novo.",
               "Aviso automático do WillPDV · WB Sistemas. Para parar de receber, desligue no painel, aba Relatórios."]
     texto = "\n".join(cabeca + ["", origem, ""] + folha + ["", ""] + detalhes + rodape)

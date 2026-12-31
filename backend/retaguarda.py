@@ -622,12 +622,15 @@ def consultar_gtin(gtin: str, baixar=None) -> dict:
     return resposta
 
 
-def _rotas_de_leitura_e_escrita(router: APIRouter, prefixo: str, loja_da_sessao, autor: str, ao_criar=None) -> None:
-    """As mesmas rotas para o dono (`/v1/painel/retaguarda`) e o fornecedor (`/v1/fornecedor/lojas/{chave}/retaguarda`)."""
+def _rotas_de_leitura_e_escrita(router: APIRouter, prefixo: str, loja_da_sessao, autor: str, ao_criar=None,
+                                irmas=None) -> None:
+    """As mesmas rotas para o dono (`/v1/painel/retaguarda`) e o fornecedor (`/v1/fornecedor/lojas/{chave}/retaguarda`).
+    `irmas`: dependência com os outros caixas da rede em que esta pessoa pode mexer (rede_produtos.py)."""
+    irmas = irmas or (lambda: [])
 
     @router.get(prefixo)
-    def abrir(chave_loja: str = Depends(loja_da_sessao), db: Session = Depends(get_db)):
-        return visao(db, chave_loja)
+    def abrir(chave_loja: str = Depends(loja_da_sessao), outras: list = Depends(irmas), db: Session = Depends(get_db)):
+        return {**visao(db, chave_loja), "outros_caixas": len(outras)}
 
     @router.get(prefixo + "/duplicados")
     def duplicados(chave_loja: str = Depends(loja_da_sessao), db: Session = Depends(get_db)):
@@ -725,11 +728,18 @@ def _rotas_de_leitura_e_escrita(router: APIRouter, prefixo: str, loja_da_sessao,
         return historico(db, chave_loja)
 
     @router.post(prefixo + "/comandos")
-    def pedir(corpo: dict = Body(...), chave_loja: str = Depends(loja_da_sessao), db: Session = Depends(get_db)):
+    def pedir(corpo: dict = Body(...), chave_loja: str = Depends(loja_da_sessao), outras: list = Depends(irmas),
+              db: Session = Depends(get_db)):
+        """`todas`: o produto salvo aqui vale também nos outros caixas da rede."""
         comando = criar(db, chave_loja, corpo, autor)
         if ao_criar is not None:
             ao_criar(db, chave_loja, comando)
-        return {"comando": publico(comando)}
+        resposta = {"comando": publico(comando)}
+        if corpo.get("todas") and outras and corpo.get("tipo") == "cadastro.salvar":
+            from backend import rede_produtos
+            resposta["outros_caixas"] = rede_produtos.espalhar(db, chave_loja, outras, corpo["dados"], autor,
+                                                               comando.resumo, ao_criar)
+        return resposta
 
     @router.get(prefixo + "/contagem/produtos")
     def produtos_da_contagem(chave_loja: str = Depends(loja_da_sessao), db: Session = Depends(get_db)):
@@ -783,7 +793,7 @@ def _rotas_de_leitura_e_escrita(router: APIRouter, prefixo: str, loja_da_sessao,
 
 def instalar(app: FastAPI, Loja, autenticar) -> APIRouter:
     """Rotas do dono e do caixa. As do fornecedor entram por `instalar_fornecedor`, chamada pela central."""
-    from backend.painel import PainelSessao, sessao_do_dono
+    from backend.painel import PainelSessao, lojas_do_dono, sessao_do_dono
     Base.metadata.create_all(bind=engine)
     garantir_colunas()
     router = APIRouter()
@@ -799,7 +809,10 @@ def instalar(app: FastAPI, Loja, autenticar) -> APIRouter:
             raise HTTPException(status_code=403, detail="Use o token da loja para a retaguarda.")
         return acesso.loja
 
-    _rotas_de_leitura_e_escrita(router, "/v1/painel/retaguarda", loja_do_dono, "dono")
+    def outras_do_dono(request: Request, sessao: PainelSessao = Depends(sessao_do_dono), db: Session = Depends(get_db)) -> list:
+        return [c for c in lojas_do_dono(request, sessao, db) if c != sessao.chave_loja]
+
+    _rotas_de_leitura_e_escrita(router, "/v1/painel/retaguarda", loja_do_dono, "dono", irmas=outras_do_dono)
 
     # ---- caixa da loja (token da loja)
     @router.post("/v1/retaguarda/espelho")
@@ -1111,6 +1124,10 @@ def instalar_fornecedor(app: FastAPI, sessao, obter, auditar) -> APIRouter:
             db.commit()
         return {"servico": _servico_publico(servico)}
 
-    _rotas_de_leitura_e_escrita(router, prefixo, loja_escolhida, "fornecedor", registrar)
+    def outras_da_rede(chave_loja: str = Depends(loja_escolhida), db: Session = Depends(get_db)) -> list:
+        from backend.rede_produtos import irmas_da_loja
+        return irmas_da_loja(db, chave_loja)
+
+    _rotas_de_leitura_e_escrita(router, prefixo, loja_escolhida, "fornecedor", registrar, irmas=outras_da_rede)
     app.include_router(router)
     return router

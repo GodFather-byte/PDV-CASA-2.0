@@ -1206,3 +1206,65 @@ input, select, textarea { font-size: 16px; }
   .grade-cartoes { grid-template-columns: 1fr 1fr; }
   .lista > li, .venda > summary { min-width: 0; }
 }
+
+/* Separação do dinheiro: mercadoria (âmbar), taxa, comissão, despesa, a conferir (listrado) e lucro (verde). */
+:root { --sep-mercadoria: #d99a2b; --sep-taxas: #7d8f8a; --sep-comissoes: #a06bb3; --sep-despesas: #4a7fb5;
+        --sep-conferir: #c9cfc9; --sep-lucro: #17825f; }
+@media (prefers-color-scheme: dark) { :root { --sep-mercadoria: #e6ad47; --sep-conferir: #55676a; --sep-lucro: #3fc795; } }
+.separacao h2 { margin-bottom: .6rem; }
+.sep-destaques { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
+.sep-quadro { border-radius: 12px; padding: .7rem .8rem; border: 1px solid var(--borda); display: grid; gap: .1rem; min-width: 0; }
+.sep-quadro span { font-size: .82rem; font-weight: 600; }
+.sep-quadro strong { font-size: clamp(1.15rem, 5.4vw, 1.7rem); font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.sep-quadro small { color: var(--texto-suave); font-size: .75rem; }
+.sep-q-mercadoria { border-left: 5px solid var(--sep-mercadoria); }
+.sep-q-lucro { border-left: 5px solid var(--sep-lucro); }
+.sep-q-lucro strong { color: var(--verde-medio); }
+.sep-q-prejuizo { border-left: 5px solid var(--vermelho); }
+.sep-q-prejuizo strong { color: var(--vermelho); }
+.sep-barra { display: flex; height: 16px; border-radius: 8px; overflow: hidden; margin: .7rem 0 .4rem; background: var(--borda); gap: 2px; }
+.sep-barra span { min-width: 2px; }
+.sep-mercadoria { background: var(--sep-mercadoria); } .sep-taxas { background: var(--sep-taxas); }
+.sep-comissoes { background: var(--sep-comissoes); } .sep-despesas { background: var(--sep-despesas); }
+.sep-lucro { background: var(--sep-lucro); }
+.sep-conferir { background: repeating-linear-gradient(135deg, var(--sep-conferir) 0 5px, transparent 5px 9px); }
+.sep-partes { list-style: none; margin: .4rem 0 0; padding: 0; }
+.sep-partes li { display: grid; grid-template-columns: 14px 1fr auto auto; gap: .55rem; align-items: center; padding: .32rem 0; }
+.sep-partes i { width: 12px; height: 12px; border-radius: 3px; }
+.sep-partes .sep-pct { color: var(--texto-suave); font-size: .82rem; }
+.sep-partes strong { font-variant-numeric: tabular-nums; min-width: 6.2em; text-align: right; }
+.separacao + .legenda { margin-top: .5rem; }
+#separacao-relatorio h3 { font-size: .95rem; margin: 1.1rem 0 .3rem; }
+.sep-dias { display: flex; align-items: flex-end; gap: 3px; height: 130px; }
+.sep-col { flex: 1 1 0; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; text-align: center; }
+.sep-col small { font-size: .62rem; color: var(--texto-suave); overflow: hidden; }
+.sep-dia { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; }
+.sep-dia span:first-child { border-radius: 3px 3px 0 0; } .sep-resto { background: var(--borda); }
+.sep-custos { list-style: none; margin: 0; padding: 0; }
+.sep-custos li { display: flex; flex-wrap: wrap; gap: .4rem .8rem; align-items: center; justify-content: space-between;
+                 padding: .55rem 0; border-top: 1px solid var(--borda); }
+.sep-custos li > div:first-child { display: grid; min-width: 0; flex: 1 1 9rem; }
+.sep-custos small { color: var(--texto-suave); }
+.sep-custos li.sep-feito { opacity: .45; }
+.sep-acao { display: flex; gap: .4rem; align-items: center; }
+.sep-acao input { width: 5.6rem; }
+#separacao-relatorio input[type="text"] { font: inherit; padding: .5rem .6rem; border-radius: 9px; border: 1px solid var(--borda);
+                                          background: var(--superficie); color: var(--texto); min-width: 0; }
+.sep-link { background: none; border: 0; color: var(--texto-suave); text-decoration: underline; padding: .5rem .2rem; }
+.sep-ajustes { margin-top: 1rem; border-top: 1px solid var(--borda); padding-top: .8rem; }
+.sep-ajustes > summary { font-weight: 600; cursor: pointer; padding: .3rem 0; }
+.sep-linha { display: flex; gap: .5rem; align-items: center; margin: .35rem 0; }
+.sep-linha > span:first-child { flex: 1; }
+label.sep-linha input { width: 5.5rem; text-align: right; }
+.sep-lista-despesas .sep-linha input:first-child { flex: 1; } .sep-lista-despesas .sep-linha input:nth-child(2) { width: 7rem; }
+.sep-ajustes .botao-principal { margin-top: .8rem; }
+.sep-status:empty { display: none; } .sep-status.erro { color: var(--vermelho); }
+
+/* Rede: comparar caixas, estoque somado e caixas agrupados por loja. */
+.rede-par { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; margin: .5rem 0; }
+.rede-par label { display: grid; gap: .2rem; font-size: .85rem; font-weight: 600; min-width: 0; }
+.rede-par select, .rede-par input { width: 100%; min-width: 0; padding: .55rem .6rem; border-radius: 9px;
+                                    border: 1px solid var(--borda); background: var(--superficie); color: var(--texto); }
+.rede-dif { border-top: 1px solid var(--borda); padding: .5rem 0; }
+.rede-dif > summary { cursor: pointer; font-weight: 600; font-size: .92rem; }
+.lista-rede .rede-grupo { display: flex; justify-content: space-between; gap: .6rem; padding: .9rem .1rem .35rem; font-weight: 700; }

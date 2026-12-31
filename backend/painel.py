@@ -313,6 +313,26 @@ def sessao_do_dono(request: Request, authorization: Optional[str] = Header(None)
     return sessao
 
 
+def lojas_do_dono(request: Request, sessao: PainelSessao, db: Session) -> list[str]:
+    """As lojas em que quem está na tela pode mexer de uma vez: as ativas da rede dele (sessão da rede, ou loja aberta a
+    partir dela, com o cookie da rede ainda valendo), a da tela primeiro. Sem rede, só a loja da sessão."""
+    from backend.main import Loja
+    grupo_id = sessao.grupo_id
+    if not grupo_id:
+        rede = request.cookies.get(COOKIE_REDE, "")
+        linha = db.query(PainelSessao).filter_by(token_hash=_hash(rede)).first() if rede else None
+        grupo_id = linha.grupo_id if linha is not None and linha.expira_em > _agora() else None
+    if not grupo_id:
+        return [sessao.chave_loja]
+    chaves = [c for (c,) in db.query(Loja.chave_loja).filter(Loja.grupo_id == grupo_id, Loja.ativa.is_(True))
+              .order_by(Loja.chave_loja)]
+    if not sessao.grupo_id:
+        if sessao.chave_loja not in chaves:                  # o cookie é de outra rede: vale só a loja da tela
+            return [sessao.chave_loja]
+        chaves.sort(key=lambda c: c != sessao.chave_loja)
+    return chaves
+
+
 # ---------------------------------------------------------------- cálculos
 def _int(valor, padrao: int = 0) -> int:
     try:
@@ -1739,6 +1759,13 @@ def instalar(app: FastAPI, Loja, autenticar) -> APIRouter:
         bar["servico_mes_cent"], bar["servico_mes_sincronizado"] = _servico_entre(
             db, loja.chave_loja, inicio_mes, str(dia)[:10])
         r["bar"] = bar
+        from backend import separacao
+        quando = _data_segura(dia, None) if DIA_RE.fullmatch(str(dia)[:10]) else None
+        cfg = separacao.config(db, loja.chave_loja)
+        r["separacao"] = separacao.enxuta(separacao.calcular(
+            do_dia, cfg, quando, quando,
+            {"valor_cent": reembolsos["valor_cent"], "custo_cent": reembolsos["custo_recuperado_cent"]},
+            conhecidos=separacao.custos_conhecidos(db, loja.chave_loja, cfg)))
         r["mes"] = faturamento_do_mes(db, loja.chave_loja, dia_op)
         from src.whatsapp.alertas import montar as montar_alertas
         r["alertas"] = montar_alertas(r, retrato, retrato.get("whatsapp") or {},
@@ -1843,10 +1870,16 @@ def instalar(app: FastAPI, Loja, autenticar) -> APIRouter:
             if not isinstance(v, dict):
                 v = {}
             v["status"] = status
-            v["total_cent"] = total
+            v["total_cent"], v["dia"] = total, _dia
             vendas.append(v)
         retratos = [dados for _, dados in _ler_caixas(db, sessao.chave_loja)]
         corpo = montar_lucro(vendas, retratos)
+        from backend import separacao
+        cfg = separacao.config(db, sessao.chave_loja)
+        corpo["separacao"] = separacao.calcular(vendas, cfg, inicio, fim,
+                                                separacao.devolvido(db, sessao.chave_loja, inicio, fim), _hoje(),
+                                                separacao.custos_conhecidos(db, sessao.chave_loja, cfg))
+        corpo["separacao"]["config"] = cfg
         corpo.update({"de": inicio.isoformat(), "ate": fim.isoformat(),
                       "parcial": inicio.isoformat() < _corte_das_vendas()})
         return corpo
