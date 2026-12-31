@@ -51,6 +51,56 @@ class RelatoriosCusto:
         if linha is None or not acesso.pode(acesso.operador(linha["id"]), "rel_custo"):
             raise ErroPermissao("Custo e lucro só aparecem para o gerente.")
 
+    def separacao_dinheiro(self, f: dict) -> Relatorio:
+        """O dinheiro das vendas repartido: o que é da mercadoria (para repor), taxa, comissão e lucro. É a conta do painel do
+        dono (backend/separacao.py), sem as despesas fixas, que o dono informa lá. Fecha sempre em centavos, e o que saiu
+        sem custo cadastrado fica à parte: contar como lucro enganaria."""
+        self._exigir()
+        onde, p = _periodo({c: (f or {}).get(c) for c in ("de", "ate")})
+        de_onde = (f"FROM vendas v JOIN itens_venda i ON i.venda_id = v.id LEFT JOIN itens_venda_custos c ON c.item_id = i.id "
+                   f"WHERE {' AND '.join(onde)}")
+        vendeu = mercadoria = comissoes = conferir = 0
+        for v in self.banco.todos(
+                f"""SELECT v.total_cent AS total, v.desconto_cent AS desconto, SUM(i.total_cent) AS itens,
+                           SUM(COALESCE(c.custo_cent, 0)) AS custo, SUM(i.comissao_cent) AS comissao,
+                           SUM(CASE WHEN COALESCE(c.custo_cent, 0) <= 0 THEN i.total_cent ELSE 0 END) AS sem
+                    {de_onde} GROUP BY v.id""", p):
+            total, itens, sem = int(v["total"] or 0), int(v["itens"] or 0), int(v["sem"] or 0)
+            if sem and itens > 0:             # o desconto da venda diminui também a parte sem custo
+                sem = min(custo_lucro.fatia(sem, max(itens - int(v["desconto"] or 0), 0), itens), max(total, 0))
+            vendeu, conferir = vendeu + total, conferir + sem
+            mercadoria, comissoes = mercadoria + int(v["custo"] or 0), comissoes + int(v["comissao"] or 0)
+        formas = self.banco.todos(
+            f"""SELECT COALESCE(t.taxa_pct, 0) AS pct, SUM(p.valor_cent - p.troco_cent) AS valor
+                FROM pagamentos_venda p JOIN tipos_pagamento t ON t.id = p.tipo_pagamento_id
+                WHERE p.venda_id IN (SELECT v.id {de_onde}) GROUP BY t.id""", p)
+        taxas = sum(custo_lucro.fatia(max(int(r["valor"] or 0), 0), round(float(r["pct"]) * 100), 10000) for r in formas)
+        lucro = vendeu - mercadoria - taxas - comissoes - conferir
+
+        def parte(valor):
+            return f"{valor * 100 / vendeu:.1f}%".replace(".", ",") if vendeu else ""
+
+        rel = Relatorio("Separação do dinheiro", [Coluna("Parte", 40), Coluna("Valor", 14, "d"), Coluna("%", 8, "d")])
+        rel.add("Vendas", M(vendeu), "100%" if vendeu else "", estilo="total")
+        rel.add("Mercadoria (separe para repor)", M(mercadoria), parte(mercadoria))
+        rel.add("Taxa das maquininhas e do Pix", M(taxas), parte(taxas))
+        rel.add("Comissões", M(comissoes), parte(comissoes))
+        rel.add("Falta informar o custo", M(conferir), parte(conferir))
+        rel.add("Lucro antes das despesas da casa", M(lucro), parte(lucro), estilo="total")
+        faltam = self.banco.todos(
+            f"""SELECT pr.nome, SUM(i.total_cent) AS valor
+                FROM vendas v JOIN itens_venda i ON i.venda_id = v.id JOIN produtos_historico pr ON pr.id = i.produto_id
+                LEFT JOIN itens_venda_custos c ON c.item_id = i.id
+                WHERE {' AND '.join(onde)} AND COALESCE(c.custo_cent, 0) <= 0 AND i.total_cent > 0
+                GROUP BY pr.id ORDER BY valor DESC LIMIT 15""", p)
+        if faltam:
+            rel.add("Sem custo no cadastro, os que mais venderam", "", "", estilo="total")
+            for r in faltam:
+                rel.add("  " + r["nome"], M(r["valor"]), parte(int(r["valor"])))
+        rel.criterios = ["Mercadoria = custo guardado em cada venda. A taxa é a do cadastro de cada forma de pagamento. "
+                         "Aluguel, salário e outras despesas fixas entram no painel do dono."]
+        return rel
+
     def lucro_periodo(self, f: dict) -> Relatorio:
         self._exigir()
         onde, p = _periodo(f or {})

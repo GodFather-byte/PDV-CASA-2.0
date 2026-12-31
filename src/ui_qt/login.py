@@ -156,7 +156,7 @@ class JanelaLogin(QDialog):
             else "Ligar a outro caixa da loja")
         self.btn_rede.setToolTip("Dois ou mais computadores vendendo no mesmo estoque (código em Caixas da loja)")
         self.btn_rede.clicked.connect(self.ligar_a_outro_caixa)
-        self.btn_rede.setVisible(ctx.banco.caminho != ":memory:")
+        self.btn_rede.setVisible(ctx.banco.remoto)       # só para desligar: cada caixa novo é separado (rede.em_uso)
         formulario.addWidget(self.btn_rede)
         formulario.addStretch()
         layout.addWidget(painel, 1)

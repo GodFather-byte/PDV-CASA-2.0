@@ -83,6 +83,29 @@ class TesteNotaERelatorio(BaseCaixa):
         self.assertEqual(giro.rodape[0][0], "Estoque a custo")
         self.assertEqual(giro.rodape[1][0], "Estoque a preço de venda")
 
+    def test_separacao_do_dinheiro_fecha_em_centavos_e_mostra_o_que_falta(self):
+        self.banco.executar("UPDATE tipos_pagamento SET taxa_pct = 3.49, acrescimo_cent = 0 WHERE tipo LIKE '%Crédito%'")
+        credito = self.banco.valor("SELECT tipo FROM tipos_pagamento WHERE tipo LIKE '%Crédito%'")
+        gelo = self.novo_produto("GELO", preco=999, codigo="990")                  # sem custo
+        self.banco.executar("UPDATE produtos SET custo_medio_cent = 0, ult_preco_cent = 0 WHERE id = ?", (gelo,))
+        venda = self.vender((self.skol, 3), (gelo, 1))
+        total = self.caixa.obter(venda)["total_cent"]
+        self.pagar(venda, credito, total)
+        self.caixa.fechar(venda)
+        rel = RelatorioController(self.banco).separacao_dinheiro({})
+        valor = {l[0]: l[1] for l in rel.linhas}
+        cent = {n: int(v.replace(".", "").replace(",", "")) for n, v in valor.items() if v}
+        self.assertEqual((cent["Vendas"], cent["Mercadoria (separe para repor)"], cent["Falta informar o custo"]),
+                         (total, 1500, 999))
+        self.assertEqual(cent["Taxa das maquininhas e do Pix"], custo_lucro.fatia(total, 349, 10000))
+        self.assertEqual(cent["Vendas"], cent["Mercadoria (separe para repor)"] + cent["Taxa das maquininhas e do Pix"]
+                         + cent["Comissões"] + cent["Falta informar o custo"] + cent["Lucro antes das despesas da casa"])
+        self.assertIn("  GELO", valor)
+        caixa = self.banco.inserir("operadores", {"nome": "CAIXA2", "senha": "x", "nivel": 1, "cargo_id": 1, "ativo": 1})
+        self.banco.definir_operador_auditoria(caixa)
+        with self.assertRaises(ErroPermissao):
+            RelatorioController(self.banco).separacao_dinheiro({})
+
     def _fornecedor(self) -> int:
         return self.banco.inserir("fornecedores", {"nome": "Bebidas SA", "ativo": 1})
 

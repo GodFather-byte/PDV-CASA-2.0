@@ -805,6 +805,8 @@ class JanelaPrincipal(QMainWindow):
                 visivel = False
             if chave == "totem" and self.edicao.chave != "willrestaurante":
                 visivel = False
+            if chave == "caixas_loja" and not rede.em_uso(self.ctx.banco):
+                visivel = False                     # caixas separados, juntos no painel do dono: não se liga mais um no outro
             if self.edicao.menu_se_ligado.get(chave) in desligados:
                 visivel = False                     # nesta edição o botão só existe com o módulo ligado
             if chave.startswith("tutorial_") and ROTEIROS[chave[len("tutorial_"):]].modulo in desligados:
@@ -833,7 +835,8 @@ class JanelaPrincipal(QMainWindow):
             "WhatsApp do dono, alertas, retornáveis, promoções, cozinha/bar, utilitários, importação, ficha técnica, "
             "impressão, backup e restauração. Use a busca lateral para localizar os módulos. "
             "Valide em cópia dos dados. Serviços externos e periféricos indisponíveis não são simulados. "
-            "Não abra duas instâncias sobre o mesmo banco: para dois computadores vendendo, use Caixas da loja.")
+            "Não abra duas instâncias sobre o mesmo banco: cada computador vendendo é um caixa separado, e o painel do dono "
+            "junta as vendas e o estoque.")
 
     def _unica(self, chave, criar):
         janela = self.janelas.get(chave)

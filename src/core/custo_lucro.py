@@ -36,6 +36,11 @@ def margem_texto(venda_cent: int, custo_cent: int) -> str:
     return f"{sinal}{absoluto // 100},{absoluto % 100:02d}%"
 
 
+def fatia(valor_cent: int, parte: int, inteiro: int) -> int:
+    """`valor` x parte / inteiro, arredondado para o centavo (taxa em centésimos de por cento: inteiro = 10000)."""
+    return fmt.arredondar(fmt._dec(int(valor_cent)) * int(parte) / int(inteiro)) if int(inteiro) else 0
+
+
 def preco_pela_margem(custo_cent: int, margem_pct: int) -> int:
     """Preço de venda para a margem desejada (0 a 99, inteira). 40 em um custo de R$ 6 vira R$ 10."""
     if type(custo_cent) is not int or custo_cent < 0:

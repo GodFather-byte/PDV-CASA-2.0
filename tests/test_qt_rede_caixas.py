@@ -169,13 +169,29 @@ class TesteLigarEsteComputador(BaseQtRede):
 
     def test_tela_de_entrada_mostra_o_botao_certo(self):
         entrada = self.janela(JanelaLogin(self.ctx))
-        self.assertEqual(entrada.btn_rede.text(), "Ligar a outro caixa da loja")
+        self.assertTrue(entrada.btn_rede.isHidden())             # caixa novo é separado: a ligação não é mais oferecida
         remoto = self.adicional(terminal=7)
         entrada_adicional = self.janela(JanelaLogin(Contexto(remoto)))
         self.assertIn("Caixa 7", entrada_adicional.btn_rede.text())
+        self.assertFalse(entrada_adicional.btn_rede.isHidden())  # quem já está ligado precisa poder desligar
         with patch("src.ui_qt.rede_caixas.ligar_este_computador", return_value=False) as ligar:
             entrada.btn_rede.click()
         ligar.assert_called_once()
+
+
+class TesteCaixasSeparados(BaseQtRede):
+    def test_loja_que_nao_liga_caixas_nao_ve_a_opcao(self):
+        from src.ui_qt.app import App, JanelaPrincipal
+        app = App(self.banco, QApplication.instance())
+        self.addCleanup(app.finalizar)
+        app.ctx.operador = app.ctx.acesso.autenticar("ADM", "ADM")
+        app.principal = JanelaPrincipal(app)
+        self.assertTrue(app.principal.botoes["caixas_loja"].isHidden())
+        app.principal.filtrar_modulos("caixas da loja")
+        self.assertTrue(app.principal.botoes["caixas_loja"].isHidden())
+        self.banco.cfg_set("rede_caixas", "S")                   # loja antiga, ainda ligada: continua como estava
+        app.principal.filtrar_modulos("")
+        self.assertFalse(app.principal.botoes["caixas_loja"].isHidden())
 
 
 class TesteAberturaDoCaixaAdicional(BaseQtRede):
@@ -198,6 +214,8 @@ class TesteAberturaDoCaixaAdicional(BaseQtRede):
             for chave in SO_NO_PRINCIPAL:
                 self.assertFalse(app.principal.botoes[chave].isEnabled(), chave)
             self.assertTrue(app.principal.botoes["caixas_loja"].isEnabled())
+            app.principal.filtrar_modulos("")
+            self.assertFalse(app.principal.botoes["caixas_loja"].isHidden())
             tela = app.principal.abrir_caixas_loja()
             self.assertIn("caixa 2", tela.explicacao.text())
             self.assertFalse(tela.atender.isEnabled())
