@@ -3581,6 +3581,7 @@ class JanelaCaixa(QMainWindow):
             janela.exec()
         finally:
             self.vigia_maquininha.pausada = False
+            janela.deleteLater()                           # uma por cartão: não junta janela fechada até o fim do turno
         self.vigia_maquininha.olhar()
         self._mostrar_maquininha()
         return janela
@@ -3651,6 +3652,7 @@ class JanelaCaixa(QMainWindow):
         if not ok:
             return
         janela.exec()
+        janela.deleteLater()
         self._mostrar_maquininha()
         self.recarregar()
 

@@ -547,6 +547,11 @@ class BaseTela(BaseCaixaQt):
     def cobranca(self):
         return dict(self.banco.um("SELECT * FROM point_cobrancas ORDER BY id DESC LIMIT 1"))
 
+    def descartar(self, janela):
+        """Fecha e destrói no fim do teste. Janela sem pai só fechada morre depois do QApplication e derruba o processo ao sair."""
+        self.addCleanup(janela.deleteLater)
+        self.addCleanup(janela.close)
+
     def tirar_pagamento(self, devolve=False):
         self.j.dialogos.confirmacoes = [True, devolve]             # tirar mesmo assim? devolver agora?
         self.j.remover_pagamento()
@@ -1149,10 +1154,10 @@ class TesteFechamentoEConfiguracoes(BaseTela):
         lancamentos = turnos.maquininha_lancamentos(turno)
         self.assertEqual({(l["valor"], l["confirmado"]) for l in lancamentos}, {(1000, True), (600, False)})
         janela = DialogoMaquininha(turnos.maquininha(turno), lancamentos)
-        self.addCleanup(janela.close)
+        self.descartar(janela)
         self.assertEqual({janela.tabela.item(i, 4).text() for i in range(2)}, {"Mercado Pago", "À mão"})
         antiga = DialogoMaquininha(turnos.maquininha(turno), [{**l, "confirmado": False} for l in lancamentos])
-        self.addCleanup(antiga.close)
+        self.descartar(antiga)
         self.assertEqual(antiga.tabela.columnCount(), 4)                  # loja sem maquininha ligada: a tela de sempre
         folha = self.ctx.impressao.fechamento(turnos.resumo(turno))
         self.assertRegex(folha, r"Mercado Pago confirmou \(1\) +10,00")
@@ -1183,7 +1188,7 @@ class TesteFechamentoEConfiguracoes(BaseTela):
         from src.ui_qt.configuracoes import JanelaConfiguracoes
         janela = JanelaConfiguracoes(self.ctx)
         janela.show()
-        self.addCleanup(janela.close)
+        self.descartar(janela)
         janela.abrir_assunto("maquininha")
         return janela
 

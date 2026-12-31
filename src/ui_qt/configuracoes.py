@@ -822,6 +822,7 @@ class JanelaConfiguracoes(QDialog):
         campos = self.campos["config"]
         janela = EscolherMaquininha(PointController(self.ctx.banco), campos["point_terminal_id"].text().strip(), self)
         janela.exec()
+        janela.deleteLater()
         if janela.escolhida is None:
             return False
         campos["point_terminal_id"].setText(janela.escolhida.id)
