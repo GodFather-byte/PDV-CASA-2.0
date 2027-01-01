@@ -267,9 +267,10 @@ class Desenho:
             cabem = max(1, int((dentro.height() - 46) // altura))
             inicio = min(max(0, len(q.linhas) - cabem), nova)
         y = dentro.top()
-        if inicio:
+        fora = len(q.linhas) - cabem
+        if fora > 0:
             self._letra(QRectF(dentro.left() + 22, y, dentro.width() - 44, 40),
-                        f"mais {inicio} {'item' if inicio == 1 else 'itens'} acima", 26, c["mudo"])
+                        f"e mais {fora} {'item' if fora == 1 else 'itens'} nesta compra", 26, c["mudo"])
             y += 46
         for i, linha in enumerate(q.linhas[inicio:inicio + cabem], start=inicio):
             self._linha(linha, QRectF(dentro.left(), y, dentro.width(), altura), i == nova, i > inicio and i - 1 != nova)
@@ -303,8 +304,8 @@ class Desenho:
         dentro = total.adjusted(36, 24, -36, -24)
         self._letra(QRectF(dentro.left(), dentro.top(), dentro.width(), 48), "Total", 36, c["resumo_texto"])
         quantos = len(q.linhas)
-        self._letra(QRectF(dentro.left(), dentro.top(), dentro.width(), 48), f"{quantos} {'item' if quantos == 1 else 'itens'}", 28,
-                    c["resumo_texto"], lado=DIREITA)
+        self._letra(QRectF(dentro.left() + 110, dentro.top(), dentro.width() - 110, 48),
+                    q.titulo or f"{quantos} {'item' if quantos == 1 else 'itens'}", 28, c["resumo_texto"], lado=DIREITA)
         self._valor(QRectF(dentro.left(), dentro.top() + 54, dentro.width(), dentro.height() - 54), q.total_cent, 146,
                     c["resumo_total"], suave=c["resumo_texto"])
         y = total.bottom() + 22
@@ -312,7 +313,7 @@ class Desenho:
             if nome == "Desconto":
                 continue                                    # já está em "você economizou"
             faixa = QRectF(area.left() + 14, y, area.width() - 28, 38)
-            self._letra(faixa, f"{nome} incluído", 27, c["suave"])
+            self._letra(faixa, f"Já com {nome.lower()}", 27, c["suave"])
             self._letra(faixa, fmt.fmt_brl(valor), 27, c["suave"], lado=DIREITA)
             y += 40
         if q.economia_cent:
