@@ -18,6 +18,7 @@ from src.core import formatacao as fmt
 from src.core.erros import ErroNegocio
 from src.loja import cofre
 from src.loja.estoque import barras, norma
+from src.movel.cozinha import Cozinha
 
 log = logging.getLogger("pdv.loja")
 CAMPOS = ("preco_cent", "preco_gelada_cent", "cbarra")          # o que viaja de um caixa para o outro quando muda
@@ -63,6 +64,9 @@ class Conversa:
         self.desde, self.epoca, self.completo = 0, "", True
         self._visto = None                                       # marca do banco: sem venda nem cadastro novo, nem olha os produtos
         self._retrato: dict[int, dict] = {}
+        self._cozinha: list[dict] = []
+        self._cozinha_contada: list[dict] | None = None
+        self._papeis: dict[tuple, str] = {}
 
     # ---------------------------------------------------------------- o que tenho
     def _relogio(self) -> float:
@@ -108,9 +112,25 @@ class Conversa:
                 retrato[p["id"]] = linha
             if primeira:
                 self.banco.cfg_set("loja_comecou", fmt.agora())
+            self._cozinha = self._fila_da_cozinha()
         self._retrato = retrato
         self._visto = (self.banco.conexao.execute("PRAGMA data_version").fetchone()[0], self.banco.conexao.total_changes)
         return retrato
+
+    def _fila_da_cozinha(self) -> list[dict]:
+        """Os lanches deste caixa que a cozinha ainda não entregou, com a comanda pronta para imprimir em outro computador."""
+        fila, papeis, relogio = [], {}, float(self.banco.cfg("loja_relogio") or 0)
+        cozinha = Cozinha(self.banco, None)
+        for p in cozinha.daqui():
+            marca = (p["venda_id"], p["cupom"], json.dumps(p["itens"], sort_keys=True))
+            try:
+                papeis[marca] = self._papeis.get(marca) or cozinha.texto(p["venda_id"])      # a hora do papel é a do pedido
+            except ErroNegocio:
+                continue
+            quando = time.mktime(time.strptime(p.pop("criado_em")[:19], "%Y-%m-%d %H:%M:%S")) + relogio
+            fila.append({**{c: v for c, v in p.items() if c != "minutos"}, "quando": round(quando), "texto": papeis[marca]})
+        self._papeis = papeis
+        return fila
 
     # ---------------------------------------------------------------- a volta
     def volta(self) -> bool:
@@ -121,21 +141,24 @@ class Conversa:
         sumiu = bool(self.contado.keys() - retrato.keys())
         completo = self.completo or sumiu
         self.contador += 1
+        fila = self._cozinha
         resposta = self.falar({
             "caixa": quem_sou(self.banco), "nome": nome_do_caixa(self.banco), "ligacao": self.ligacao, "contador": self.contador, "epoca": self.epoca,
             "desde": self.desde, "completo": completo, "produtos": list(retrato.values()) if completo else novos,
-            "feitos": aplicados,
+            "feitos": aplicados, "cozinha": fila if completo or fila != self._cozinha_contada else None,
+            "recados": [{"id": r["id"], "para": r["caixa"], "venda_id": r["venda_id"], "que": r["que"]} for r in
+                        self.banco.todos("SELECT * FROM loja_recados WHERE feito = 0 ORDER BY rowid")],
             "ajustes": [{"id": a["id"], "para": a["caixa"], "produto_id": a["produto_id"], "delta": a["delta"]} for a in
                         self.banco.todos("SELECT * FROM loja_acertos WHERE feito = 0")]})
         outra_epoca = resposta["epoca"] != self.epoca and not completo
         mudou = self._guardar(resposta)
-        self.contado = {} if outra_epoca else dict(retrato)
+        self.contado, self._cozinha_contada = ({}, None) if outra_epoca else (dict(retrato), fila)
         # O servidor foi trocado ou o arquivo dele apagado: ele ainda não sabe de nada daqui, conta tudo na próxima.
         self.completo, self.epoca, self.desde = outra_epoca, resposta["epoca"], resposta["v"]
         return mudou or bool(novos)
 
     def _guardar(self, r: dict) -> bool:
-        mudou = bool(r["produtos"] or r["ajustes"] or r["feitos"])
+        mudou = bool(r["produtos"] or r["ajustes"] or r["feitos"] or r["cozinha"] or r["recados"])
         aqui = {c["id"]: c for c in self.banco.todos("SELECT * FROM loja_caixas")}
         desvio = round(r["agora"] - time.time(), 1)
         if abs(desvio - float(self.banco.cfg("loja_relogio") or 0)) > 2:
@@ -144,7 +167,8 @@ class Conversa:
             la = {c["id"] for c in r["caixas"]}
             for ident in aqui.keys() - la:                       # esquecido no servidor: o saldo dele deixa de contar
                 mudou = True
-                for sql in ("DELETE FROM loja_outros WHERE caixa = ?", "DELETE FROM loja_acertos WHERE caixa = ?",
+                for sql in ("DELETE FROM loja_cozinha WHERE caixa = ?", "DELETE FROM loja_recados WHERE caixa = ?",
+                            "DELETE FROM loja_outros WHERE caixa = ?", "DELETE FROM loja_acertos WHERE caixa = ?",
                             "DELETE FROM loja_caixas WHERE id = ?"):
                     self.banco.executar(sql, (ident,))
             for c in r["caixas"]:
@@ -158,10 +182,17 @@ class Conversa:
                 self.banco.executar("UPDATE loja_outros SET saldo = NULL, aberto = 0")
             for a in r["feitos"]:
                 self.banco.executar("UPDATE loja_acertos SET feito = 1 WHERE id = ?", (a,))
+                self.banco.executar("UPDATE loja_recados SET feito = 1 WHERE id = ?", (a,))
+            for caixa, fila in r["cozinha"].items():
+                self.banco.executar("INSERT INTO loja_cozinha VALUES (?, ?) ON CONFLICT(caixa) DO UPDATE SET dados = excluded.dados",
+                                    (caixa, json.dumps(fila, ensure_ascii=False)))
             if r["produtos"]:
                 self._dos_outros(r["produtos"])
             for a in r["ajustes"]:
                 self._acertar(a)
+            for recado in r["recados"]:
+                if self.banco.executar("INSERT OR IGNORE INTO loja_aplicados VALUES (?, ?)", (recado["id"], fmt.agora())).rowcount:
+                    Cozinha(self.banco, None).de_longe(recado["venda_id"], recado["que"])
         return mudou
 
     def _dos_outros(self, linhas: list[dict]) -> None:

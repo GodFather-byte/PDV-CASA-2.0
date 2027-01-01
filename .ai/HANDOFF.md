@@ -14,8 +14,8 @@ no aparelho. Etapa 1 (Wi-Fi) pronta na branch: `src/movel/`, guia em `docs/CELUL
 - **Não juntar antes de a 1.16.0 (PR 309) sair.** Sai como 1.17.0: falta subir `src/versao.py` e escrever `core/novidades.py`.
 - Falta a prova na loja: celular de verdade no Wi-Fi, firewall do Windows e um Pix real (a E&A ainda não tem o Access Token).
 - Também prontos (pedido de 14:07): leitor pela câmera, supervisor mexendo em estoque e produto, cozinha de cima com comanda. Falta provar em impressora
-  térmica de verdade. O PC de cima fica no mesmo roteador, pelo Wi-Fi (dono, 01/01 15:08): a comanda sobe sem internet. A tela da
-  cozinha só mostra os lanches vendidos no caixa em que a página está aberta; lanche vendido no outro caixa ainda não chega nela.
+  térmica de verdade. O PC de cima fica no mesmo roteador, pelo Wi-Fi (dono, 01/01 15:08): a comanda sobe sem internet. Os lanches
+  do outro caixa chegam pelo servidor da loja.
 - Etapa 2: aplicativo Android (venda guardada com o computador desligado). Etapa 3: comprovante, fiado, ranking.
 
 # Estoque inteligente (branch `estoque-inteligente`) e versão 1.15.1

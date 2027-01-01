@@ -30,6 +30,8 @@ privada (TCP e UDP 8770).
 - Dois computadores com a mesma licença: o último que abriu vale, e o outro avisa na tela.
 - Computador que saiu da loja: no servidor, **Tirar um caixa da conta**.
 - Celulares vendem pelo caixa central, então entram na conta dele.
+- **Cozinha**: a tela da cozinha (`docs/CELULAR.md`), aberta em qualquer caixa, mostra e imprime os lanches de todos, com o nome do caixa no
+  papel. Cada caixa precisa ter os subgrupos de lanche marcados para a cozinha e *só depois de pago* ligado.
 
 ## Por dentro
 

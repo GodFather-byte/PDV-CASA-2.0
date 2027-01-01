@@ -23,6 +23,10 @@ TABELAS = (
     "CREATE INDEX IF NOT EXISTS ix_produtos_v ON produtos(v)",
     """CREATE TABLE IF NOT EXISTS ajustes (id TEXT PRIMARY KEY, de TEXT NOT NULL, para TEXT NOT NULL, produto_id INTEGER NOT NULL,
         delta REAL NOT NULL, feito INTEGER NOT NULL DEFAULT 0, v INTEGER NOT NULL)""",
+    "CREATE TABLE IF NOT EXISTS cozinha (caixa TEXT PRIMARY KEY, dados TEXT NOT NULL, v INTEGER NOT NULL)",
+    """CREATE TABLE IF NOT EXISTS recados (id TEXT PRIMARY KEY, de TEXT NOT NULL, para TEXT NOT NULL, venda_id INTEGER NOT NULL,
+        que TEXT NOT NULL, feito INTEGER NOT NULL DEFAULT 0, v INTEGER NOT NULL)""",
+    "CREATE INDEX IF NOT EXISTS ix_recados_para ON recados(para, feito)",
     "CREATE INDEX IF NOT EXISTS ix_ajustes_para ON ajustes(para, feito)",
 )
 
@@ -92,8 +96,16 @@ class Repasse:
                 for a in pedido.get("ajustes") or []:
                     con.execute("INSERT OR IGNORE INTO ajustes VALUES (?, ?, ?, ?, ?, 0, ?)",
                                 (str(a["id"]), eu, str(a["para"]), int(a["produto_id"]), float(a["delta"]), v))
+                if pedido.get("cozinha") is not None:
+                    con.execute("INSERT INTO cozinha VALUES (?, ?, ?) ON CONFLICT(caixa) DO UPDATE SET dados = excluded.dados, "
+                                "v = excluded.v WHERE dados <> excluded.dados",
+                                (eu, json.dumps(pedido["cozinha"], ensure_ascii=False, sort_keys=True), v))
+                for r in pedido.get("recados") or []:
+                    con.execute("INSERT OR IGNORE INTO recados VALUES (?, ?, ?, ?, ?, 0, ?)",
+                                (str(r["id"]), eu, str(r["para"]), int(r["venda_id"]), str(r["que"])[:20], v))
                 for ident in pedido.get("feitos") or []:             # chega junto com o saldo já acertado: quem contou vê os dois de uma vez
-                    con.execute("UPDATE ajustes SET feito = 1, v = ? WHERE id = ? AND para = ? AND feito = 0", (v, str(ident), eu))
+                    for tabela in ("ajustes", "recados"):
+                        con.execute(f"UPDATE {tabela} SET feito = 1, v = ? WHERE id = ? AND para = ? AND feito = 0", (v, str(ident), eu))
                 if pedido.get("epoca") != self.epoca:
                     desde = 0
                 if con.total_changes != antes:
@@ -108,8 +120,13 @@ class Repasse:
                         "SELECT caixa, dados, vivo FROM produtos WHERE caixa <> ? AND v > ? ORDER BY v", (eu, desde))],
                     "ajustes": [{"id": i, "de": de, "produto_id": p, "delta": d} for i, de, p, d in con.execute(
                         "SELECT id, de, produto_id, delta FROM ajustes WHERE para = ? AND feito = 0 ORDER BY v", (eu,))],
+                    "cozinha": {c: json.loads(d) for c, d in con.execute(
+                        "SELECT caixa, dados FROM cozinha WHERE caixa <> ? AND v > ?", (eu, desde))},
+                    "recados": [{"id": i, "venda_id": n, "que": q} for i, n, q in con.execute(
+                        "SELECT id, venda_id, que FROM recados WHERE para = ? AND feito = 0 ORDER BY v, rowid", (eu,))],
                     "feitos": [i for (i,) in con.execute(
-                        "SELECT id FROM ajustes WHERE de = ? AND feito = 1 AND v > ?", (eu, desde))],
+                        "SELECT id FROM ajustes WHERE de = ? AND feito = 1 AND v > ? UNION ALL "
+                        "SELECT id FROM recados WHERE de = ? AND feito = 1 AND v > ?", (eu, desde, eu, desde))],
                 }
                 con.execute("COMMIT")
                 return resposta
@@ -120,7 +137,8 @@ class Repasse:
     def esquecer(self, caixa: str) -> None:
         """Computador que saiu da loja: o saldo dele deixa de contar. Se ele voltar a falar, volta a contar."""
         with self.trava:
-            for sql in ("DELETE FROM produtos WHERE caixa = ?", "DELETE FROM ajustes WHERE para = ?", "DELETE FROM caixas WHERE id = ?"):
+            for sql in ("DELETE FROM produtos WHERE caixa = ?", "DELETE FROM ajustes WHERE para = ?", "DELETE FROM cozinha WHERE caixa = ?",
+                        "DELETE FROM recados WHERE para = ?", "DELETE FROM caixas WHERE id = ?"):
                 self.con.execute(sql, (caixa,))
             self._visto.pop(caixa, None)
 

@@ -20,6 +20,7 @@ from src.loja.conversa import Conversa, ErroConversa, enviar
 from src.loja.estoque import EstoqueDaLoja, contagem_repartida
 from src.loja.servico import ServicoDaLoja, configurar
 from src.loja.servidor import Repasse, ServidorDaLoja, procurar
+from src.movel.cozinha import Cozinha
 
 SENHA = "ABCD-EFGH-JKMN"
 
@@ -333,6 +334,80 @@ class TesteCadastro(BaseLoja):
         self.mudar(self.um, "TÔNICA", preco_cent="7,00")
         self.conversar(vezes=4)
         self.assertEqual(self.dois.banco.valor("SELECT COUNT(*) FROM produtos WHERE nome = 'TÔNICA'"), 1)
+
+
+class TesteCozinhaDeVariosCaixas(BaseLoja):
+    """A página da cozinha fica aberta no caixa 2; o lanche vendido no caixa 1 aparece nela."""
+
+    def setUp(self):
+        super().setUp()
+        for c in (self.um, self.dois):
+            c.banco.cfg_set("cozinha_ao_pagar", "S")
+            sub = c.banco.inserir("subgrupos", {"nome": "LANCHES", "impressora_remota": 1, "grupo_id": c.banco.valor("SELECT MIN(id) FROM grupos")})
+            c.banco.executar("UPDATE produtos SET subgrupo_id = ? WHERE id = ?", (sub, c.produto("X-SALADA", 2800)))
+        self.conversar()
+        self.cozinha = Cozinha(self.dois.banco, self.dois.adm)
+
+    def tela(self):
+        return self.cozinha.pedidos()["pedidos"]
+
+    def test_lanche_do_outro_caixa_aparece_imprime_uma_vez_e_fica_pronto_la(self):
+        aberta = self.um.abrir_venda("X-SALADA", 2)
+        self.conversar()
+        self.assertEqual(self.tela(), [])                                   # ainda não pagou
+        self.um.fechar(aberta)
+        self.dois.vender("X-SALADA")
+        self.conversar()
+        self.assertEqual(sorted((p["caixa"], p["caixa_nome"]) for p in self.tela()), [("", "Caixa 2"), ("UM", "Caixa 1")])
+        p = next(p for p in self.tela() if p["caixa"])
+        papel = self.cozinha.comanda(p["venda_id"], caixa="UM")["texto"]
+        self.assertTrue(papel.startswith("CAIXA 1\n"))
+        self.assertIn("2 x X-SALADA", papel)
+        self.assertEqual(self.cozinha.comanda(p["venda_id"], caixa="UM")["texto"], "")
+        self.conversar()
+        self.assertEqual(self.um.banco.valor("SELECT COUNT(*) FROM cozinha_comandas"), 1)
+        self.assertEqual(self.cozinha.comanda(p["venda_id"], caixa="UM")["texto"], "")
+        self.assertIn("2a VIA", self.cozinha.comanda(p["venda_id"], True, "UM")["texto"])
+        self.assertEqual(next(p for p in self.cozinha.marcar(p["venda_id"], "em_preparo", "UM")["pedidos"] if p["caixa"])["situacao"], "em_preparo")
+        self.conversar()
+        self.assertEqual(next(p for p in self.tela() if p["caixa"])["situacao"], "em_preparo")
+        self.cozinha.marcar(p["venda_id"], "entregue", "UM")
+        self.assertEqual([p["caixa"] for p in self.tela()], [""])           # some na hora, antes de o caixa 1 saber
+        self.conversar()
+        self.assertEqual([p["caixa"] for p in self.tela()], [""])
+        self.assertEqual(self.um.banco.valor("SELECT status_preparo FROM itens_venda WHERE venda_id = ?", (p["venda_id"],)), "entregue")
+
+    def test_caixa_sem_rede_manda_o_lanche_quando_volta(self):
+        self.um.rede = False
+        self.um.vender("X-SALADA")
+        self.conversar()
+        self.assertEqual(self.tela(), [])
+        self.um.rede = True
+        self.conversar()
+        self.assertEqual(len(self.tela()), 1)
+        self.cozinha.marcar(self.tela()[0]["venda_id"], "entregue", "UM")
+        self.um.rede = False
+        self.conversar(vezes=5)
+        self.assertEqual(self.tela(), [])
+        self.um.rede = True
+        self.conversar(vezes=5)
+        self.assertEqual(self.tela(), [])
+
+    def test_ligar_a_impressora_vale_para_os_dois_caixas(self):
+        self.um.vender("X-SALADA")
+        self.dois.vender("X-SALADA")
+        self.conversar()
+        self.cozinha.ligar_impressao()
+        self.assertEqual([p["impressa"] for p in self.tela()], [True, True])
+
+    def test_cozinha_parada_nao_fica_reenviando(self):
+        self.um.vender("X-SALADA")
+        self.conversar()
+        mandados = []
+        falar = self.um._falar
+        self.um.conversa.falar = lambda pedido: (mandados.append(pedido["cozinha"]), falar(pedido))[1]
+        self.conversar(vezes=4)
+        self.assertEqual(mandados, [None] * 4)
 
 
 class TesteTudoJunto(BaseLoja):

@@ -414,6 +414,25 @@ TABELAS = [
         id TEXT PRIMARY KEY,
         aplicado_em TEXT NOT NULL
     )""",
+    # Cozinha: a fila de lanches dos outros caixas, o que já saiu no papel aqui e o recado de volta ("começou", "pronto", "impressa").
+    """CREATE TABLE IF NOT EXISTS loja_cozinha (
+        caixa TEXT PRIMARY KEY,
+        dados TEXT NOT NULL
+    )""",
+    """CREATE TABLE IF NOT EXISTS loja_comandas (
+        caixa TEXT NOT NULL,
+        venda_id INTEGER NOT NULL,
+        impressa_em TEXT NOT NULL,
+        PRIMARY KEY (caixa, venda_id)
+    )""",
+    """CREATE TABLE IF NOT EXISTS loja_recados (
+        id TEXT PRIMARY KEY,
+        caixa TEXT NOT NULL,
+        venda_id INTEGER NOT NULL,
+        que TEXT NOT NULL,
+        feito INTEGER NOT NULL DEFAULT 0,
+        criado_em TEXT NOT NULL
+    )""",
     # Preço e código de barras como estavam na última conversa: a diferença diz o que mudou aqui, e quando.
     """CREATE TABLE IF NOT EXISTS loja_cadastro (
         produto_id INTEGER PRIMARY KEY,
