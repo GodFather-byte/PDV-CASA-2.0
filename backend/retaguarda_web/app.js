@@ -227,6 +227,7 @@
         botao("combos", "Combos");
         botao("fichas", "Composição e escolhas");
         botao("contagem", "Contagem pelo celular");
+        botao("codigos", "Códigos e catálogo");
         botao("ia", "Cadastro com IA");
       }
     });
@@ -265,6 +266,7 @@
       else if (secao === "contagem") no = await telaContagem();
       else if (secao === "estoque") no = await doEstoque().telaEstoque();
       else if (secao === "compra") no = await doEstoque().telaCompra();
+      else if (secao === "codigos") no = await window.CodigosWill({ api, el, limpar, dinheiro, recado, estado, atualizarContador });
       else if (secao === "impressora") no = await telaImpressora();
       else if (secao === "config") no = telaConfig();
       else if (secao === "planilha") no = telaPlanilha();
@@ -3623,6 +3625,7 @@
     if (document.activeElement && document.activeElement.tagName === "INPUT") return;
     // Redesenhar a tela desligaria a câmera e apagaria o que a pessoa está digitando.
     if (["contagem", "compra", "estoque"].includes(estado.secao)) return;
+    if (estado.secao === "codigos") return;               // e aqui apagaria o que a pessoa marcou
     if (estado.secao === "alteracoes") {
       atualizarContador().then(recarregar);
       return;

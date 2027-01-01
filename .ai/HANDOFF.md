@@ -22,6 +22,15 @@ programar", sem a tela do cliente e sem a maquininha. Guia: `docs/ESTOQUE_INTELI
 Dono, 31/12 18:21, depois de ver o caixa da E&A: "ficou top demais, depois pegar a ideia desse pra por nos outros mas só que sem
 exclusividade". É a **cara da loja** em todas as edições, junto com as correções que estavam na fila.
 
+
+## Códigos e catálogo na retaguarda (01/01, só nuvem)
+
+Dono: "quero que você adicione esse sistema de criar código de barras na retaguarda das lojas... criar tipo um catálogo". Pronto e
+independente da versão do caixa (usa `cadastro.salvar`). Regras em `docs/RETAGUARDA.md`. No caixa 2 da E&A, 121 produtos têm número
+interno no lugar do código (0000000000211): a tela os trata como sem código. Falta o dono gerar os da E&A e bipar a folha impressa.
+Ideias combinadas e não feitas: ler o código pela câmera direto na ficha do produto; IA procurando código pelo nome na internet
+(só como sugestão com link; a busca do Google não entra na cota grátis do Gemini).
+
 ## O que entrou na 1.15.1
 
 - **Cara da loja** (`core/visual_da_casa.py`, `core/cores_da_casa.py`, `core/identidade_visual.py`): a logo de Dados da loja na entrada,
