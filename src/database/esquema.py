@@ -383,6 +383,44 @@ TABELAS = [
         venda_id INTEGER PRIMARY KEY REFERENCES vendas(id) ON DELETE CASCADE,
         impressa_em TEXT NOT NULL
     )""",
+    # Servidor da loja (src/loja/): o que os outros caixas contaram. Cópia para ler sem rede; some e volta sozinha.
+    """CREATE TABLE IF NOT EXISTS loja_caixas (
+        id TEXT PRIMARY KEY,
+        nome TEXT NOT NULL,
+        visto_em TEXT NOT NULL
+    )""",
+    """CREATE TABLE IF NOT EXISTS loja_outros (
+        caixa TEXT NOT NULL,
+        produto_id INTEGER NOT NULL,
+        nome TEXT NOT NULL,
+        barras TEXT NOT NULL DEFAULT '',
+        saldo REAL,
+        aberto REAL NOT NULL DEFAULT 0,
+        meu_id INTEGER,
+        PRIMARY KEY (caixa, produto_id)
+    )""",
+    "CREATE INDEX IF NOT EXISTS ix_loja_outros_meu ON loja_outros(meu_id)",
+    # Acerto de contagem que este caixa mandou para outro, e os que ele já aplicou de outros (para não aplicar duas vezes).
+    """CREATE TABLE IF NOT EXISTS loja_acertos (
+        id TEXT PRIMARY KEY,
+        caixa TEXT NOT NULL,
+        produto_id INTEGER NOT NULL,
+        delta REAL NOT NULL,
+        feito INTEGER NOT NULL DEFAULT 0,
+        criado_em TEXT NOT NULL
+    )""",
+    "CREATE INDEX IF NOT EXISTS ix_loja_acertos_caixa ON loja_acertos(caixa, produto_id, feito)",
+    """CREATE TABLE IF NOT EXISTS loja_aplicados (
+        id TEXT PRIMARY KEY,
+        aplicado_em TEXT NOT NULL
+    )""",
+    # Preço e código de barras como estavam na última conversa: a diferença diz o que mudou aqui, e quando.
+    """CREATE TABLE IF NOT EXISTS loja_cadastro (
+        produto_id INTEGER PRIMARY KEY,
+        dados TEXT NOT NULL,
+        mudou_em REAL NOT NULL DEFAULT 0,
+        nasceu INTEGER NOT NULL DEFAULT 0
+    )""",
     "CREATE INDEX IF NOT EXISTS ix_movel_vendas_venda ON movel_vendas(venda_id)",
     "CREATE INDEX IF NOT EXISTS ix_movel_vendas_situacao ON movel_vendas(situacao, criado_em)",
     "CREATE INDEX IF NOT EXISTS ix_totem_pedidos_venda ON totem_pedidos(venda_id)",

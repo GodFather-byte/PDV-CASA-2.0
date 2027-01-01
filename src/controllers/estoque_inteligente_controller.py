@@ -16,6 +16,7 @@ from src.core import estoque_inteligente as ei
 from src.core import formatacao as fmt
 from src.core.custo_lucro import custo_vigente
 from src.core.erros import ErroNegocio
+from src.loja.estoque import EstoqueDaLoja
 from src.core.nomes_parecidos import semelhanca
 
 ACERTO_NEGATIVOS = "Acerto dos negativos"
@@ -231,6 +232,8 @@ class EstoqueInteligente:
         if p is None:
             raise ErroNegocio("Produto não encontrado.")
         antes = float(p["qt_atual"] or 0)
+        if not getattr(self.banco, "_contagem_repartida", False):
+            antes = EstoqueDaLoja(self.banco).total(p)           # com o servidor da loja, a contagem é da prateleira inteira
         primeira = self.banco.um(f"{JA_ENTROU} AND j.produto_id = ? LIMIT 1", (produto_id,)) is None
         quantidade = self.estoque._validar_quantidade(quantidade)
         ficou = max(fmt.arred_qtd(quantidade + depois), 0.0)

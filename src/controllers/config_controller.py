@@ -53,6 +53,11 @@ CAMPOS_MAQUINA = [
 ]
 
 CAMPOS_CONFIG = [
+    ("loja_papel", "Servidor da loja: o papel deste computador", "escolha", "Estoque",
+     [("", "Não usar"), ("servidor", "É o servidor da loja (fica sempre ligado)"), ("caixa", "É outro caixa da loja")]),
+    ("loja_senha", "Servidor da loja: senha da ligação (10 letras ou mais, a mesma em todos os caixas)", "segredo", "Estoque"),
+    ("loja_nome", "Servidor da loja: nome deste caixa", "texto", "Estoque"),
+    ("loja_endereco", "Servidor da loja: endereço do servidor (vazio procura sozinho)", "texto", "Estoque"),
     ("permitir_venda_sem_estoque", "Permitir vender sem saldo (registra estoque negativo para conferência)", "sn", "Estoque"),
     ("tema_visual", "Aparência do programa", "escolha", "Aparência",
      [("escuro", "Modo escuro (fundo escuro, o padrão)"), ("claro", "Modo claro (fundo claro)")]),

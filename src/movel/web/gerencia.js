@@ -80,7 +80,7 @@ function ficha(p) {
   };
   const fundo = folha(p.nome,
     p.fardo ? el("p", {class: "nota"}, `Fardo de ${numero(p.fardo.quantidade)}. O estoque é da unidade: `, el("button", {class: "liso", onclick: () => { fundo.remove(); abrirFicha({produto_id: p.fardo.id}); }}, p.fardo.nome))
-      : el("p", {class: "suave"}, p.controla ? `O sistema diz que há ${numero(p.saldo)}` : "Ainda não controla estoque. A primeira contagem liga o controle."),
+      : el("p", {class: "suave"}, p.controla ? `O sistema diz que há ${p.saldo_texto}` : "Ainda não controla estoque. A primeira contagem liga o controle."),
     p.fardo ? null : acao("contar", "Contei na prateleira", (r) => `${r.nome}: ficou ${numero(r.ficou)}` + (r.diferenca ? ` (${r.diferenca > 0 ? "sobrou" : "faltou"} ${numero(Math.abs(r.diferenca))})` : ", bateu certinho"), "contar"),
     acao("entrada", "Chegou mercadoria", (r) => `${r.nome}: agora tem ${numero(r.ficou)}`, "mover"),
     acao("quebra", "Quebrou ou perdeu", (r) => `${r.nome}: agora tem ${numero(r.ficou)}`, "mover"),
