@@ -654,6 +654,7 @@ def _rotas_de_leitura_e_escrita(router: APIRouter, prefixo: str, loja_da_sessao,
                                 irmas=None) -> None:
     """As mesmas rotas para o dono (`/v1/painel/retaguarda`) e o fornecedor (`/v1/fornecedor/lojas/{chave}/retaguarda`).
     `irmas`: dependência com os outros caixas da rede em que esta pessoa pode mexer (rede_produtos.py)."""
+    from backend import codigos_proprios              # import tardio: ele usa este módulo
     irmas = irmas or (lambda: [])
 
     @router.get(prefixo)
@@ -756,6 +757,7 @@ def _rotas_de_leitura_e_escrita(router: APIRouter, prefixo: str, loja_da_sessao,
         return lido
 
     caixa_ao_vivo.rotas(router, prefixo, loja_da_sessao)
+    codigos_proprios.rotas(router, prefixo, loja_da_sessao, autor, ao_criar, irmas)
 
     @router.get(prefixo + "/comandos")
     def fila(chave_loja: str = Depends(loja_da_sessao), db: Session = Depends(get_db)):

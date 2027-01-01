@@ -299,3 +299,38 @@ th .ordenar:hover, th .ordenar:focus-visible { text-decoration: underline; }
   .config-menu button:hover { background: var(--superficie); }
   .config-menu button.desligado { border-color: transparent; }
 }
+
+/* ---------------------------------------------------------------- códigos e catálogo (codigos.js) */
+.codigos { display: grid; gap: 1rem; }
+.codigos h1, .codigos h2, .codigos p { margin: 0; }
+.codigos .cartao { display: grid; gap: .75rem; }
+.codigos .cartao > .botao { justify-self: start; }
+.codigos-grupo { border: 1px solid var(--borda); border-radius: var(--raio); padding: .6rem .75rem; }
+.codigos-grupo summary { cursor: pointer; font-weight: 600; min-height: 32px; display: list-item; align-content: center; }
+.codigos-grupo > p { margin: .4rem 0; }
+.codigos-acoes { display: flex; flex-wrap: wrap; gap: .5rem; margin: .5rem 0; }
+.codigos-linha { display: flex; gap: .65rem; align-items: center; min-height: 44px; font-weight: 400; }
+.codigos-linha input { flex: none; }
+.codigos-grupo .codigos-linha { border-top: 1px solid var(--borda); padding: .35rem 0; }
+.codigos-nome { flex: 1 1 auto; min-width: 0; display: grid; overflow-wrap: anywhere; }
+.codigos-nome strong { font-weight: 600; }
+.codigos-nome .suave { font-size: .85rem; }
+.codigos-preco { flex: none; font-variant-numeric: tabular-nums; }
+.codigos-opcoes { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; align-items: center; }
+.codigos-alerta { border: 1px solid var(--borda); border-left-width: 4px; border-radius: .4rem; padding: .5rem .7rem; }
+#folha-catalogo { display: none; }
+@page { size: A4; margin: 10mm; }
+@media print {
+  html, body { background: #fff; color: #000; margin: 0; padding: 0; }
+  body > :not(#folha-catalogo) { display: none !important; }
+  #folha-catalogo { display: block; font-family: Arial, sans-serif; color: #000; }
+  #folha-catalogo h1 { font-size: 15pt; margin: 0 0 3mm; }
+  #folha-catalogo h2 { font-size: 12pt; margin: 4mm 0 2mm; break-after: avoid; color: #000; }
+  .folha-grade { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3mm; padding-right: .6mm; }
+  .colunas-4 .folha-grade { grid-template-columns: repeat(4, 1fr); }
+  .folha-item { border: .3mm solid #999; border-radius: 1.5mm; padding: 2mm; text-align: center; break-inside: avoid;
+    display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 1mm; }
+  .folha-item strong { font-size: 10pt; line-height: 1.15; }
+  .folha-item svg { width: 46mm; max-width: 100%; height: 15mm; fill: #000; }
+  .folha-item span { font-size: 8pt; letter-spacing: .03em; }
+}
