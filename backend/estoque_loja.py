@@ -496,7 +496,7 @@ def validar_compra(dados: dict) -> dict:
                              "quantidade": quantidade, "fator": fator, "total_cent": total, "produto_id": produto, "preco_cent": preco})
     return {"fornecedor": re.sub(r"\s+", " ", str(dados.get("fornecedor") or "")).strip()[:80],
             "cnpj": re.sub(r"\D", "", str(dados.get("cnpj") or ""))[:14], "numero": re.sub(r"\D", "", str(dados.get("numero") or ""))[:9],
-            "chave": chave, "data": data, "itens": itens_limpos}
+            "chave": chave, "data": data, "do_zero": dados.get("do_zero") is True, "itens": itens_limpos}
 
 
 def lancar(db: Session, chave: str, corpo: dict, autor: str, ao_criar=None) -> dict:
@@ -564,11 +564,15 @@ def rotas(router: APIRouter, prefixo: str, loja_da_sessao, autor: str, ao_criar=
         return contar(db, chave_loja, outras, corpo, autor, ao_criar)
 
     @router.get(prefixo + "/compra/produtos")
-    def produtos(chave_loja: str = Depends(loja_da_sessao), db: Session = Depends(get_db)):
-        """Para escolher o produto de um item: id, nome e código de barras do que pode receber compra."""
+    def produtos(chave_loja: str = Depends(loja_da_sessao), outras: list = Depends(irmas), db: Session = Depends(get_db)):
+        """Para escolher o produto de um item e comparar o custo. `saldo` só de quem controla estoque e tem a prateleira só para si: com
+        dois caixas, um negativo sozinho não é erro."""
+        divide = bool(fotos_da_loja(db, chave_loja, outras)[1])
         return {"produtos": [{"id": i, "nome": p.get("nome") or "", "barras": str(p.get("cbarra") or "").strip(),
-                              "codigo": str(p.get("codigo") or "")} for i, p in sorted(
-                                  _mercadorias(db, chave_loja).items(), key=lambda par: str(par[1].get("nome") or ""))]}
+                              "codigo": str(p.get("codigo") or ""), "preco_cent": _int(p.get("preco_cent")),
+                              "custo_cent": _int(p.get("ult_preco_cent")) or _int(p.get("custo_medio_cent")),
+                              "saldo": _num(p.get("qt_atual")) if p.get("controla_estoque") and not divide else None}
+                             for i, p in sorted(_mercadorias(db, chave_loja).items(), key=lambda par: str(par[1].get("nome") or ""))]}
 
     @router.post(prefixo + "/compra/cupom")
     def cupom(corpo: dict = Body(...), chave_loja: str = Depends(loja_da_sessao), outras: list = Depends(irmas),

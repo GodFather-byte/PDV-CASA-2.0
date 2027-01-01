@@ -406,9 +406,11 @@ window.EstoqueWill = function (w) {
     // ---- conferência
     async function conferir(compra) {
       guardarRascunho(compra);
-      let nomes;
-      try { nomes = new Map((await todosProdutos()).map((p) => [p.id, p.nome])); } catch (e) { return inicio(e.message); }
-      compra.itens.forEach((i) => { if (i.produto_id && !nomes.has(i.produto_id)) i.produto_id = null; });
+      let loja;
+      try { loja = new Map((await todosProdutos()).map((p) => [p.id, p])); } catch (e) { return inicio(e.message); }
+      compra.itens.forEach((i) => { if (i.produto_id && !loja.has(i.produto_id)) i.produto_id = null; });
+      // Compra de hoje em cima de saldo negativo some no buraco; a de semanas atrás pode ser justamente a que faltava.
+      if (compra.do_zero === undefined) compra.do_zero = !compra.data || Date.now() - new Date(compra.data + "T12:00:00").getTime() < 2.5 * 86400000;
       limpar(raiz).append(el("h1", compra.manual ? "Compra sem nota" : "Conferir a compra"));
       const cabeca = el("section", null, "cartao estoque-bloco");
       if (compra.manual) {
@@ -425,6 +427,11 @@ window.EstoqueWill = function (w) {
       else if (compra.lancada_em && compra.lancada_em.length) cabeca.append(el("p", "Este cupom já entrou em " + compra.lancada_em.join(" e ") +
         ". Lance aqui só o que veio para esta loja e marque o resto como \"Não é mercadoria\".", "aviso"));
       const lista = el("div", null, "compra-itens");
+      const zerar = el("label", null, "cartao compra-zerar"), marca = el("input"), porque = el("span");
+      marca.type = "checkbox";
+      marca.checked = compra.do_zero;
+      marca.addEventListener("change", () => { compra.do_zero = marca.checked; guardarRascunho(compra); });
+      zerar.append(marca, porque);
       const rodape = el("div", null, "compra-rodape");
       const conta = el("p");
       const aviso = el("p", "", "aviso");
@@ -434,7 +441,7 @@ window.EstoqueWill = function (w) {
       rodape.append(conta, aviso, linhaAcoes);
       raiz.append(cabeca, lista);
       if (compra.manual) raiz.append(botao("Adicionar um produto", () => adicionar(), "secundario"));
-      raiz.append(rodape);
+      raiz.append(zerar, rodape);
 
       const pronto = (i) => i.nao_lancar || ((i.produto_id || (i.novo && i.novo.nome && i.novo.preco_cent > 0)) && i.quantidade > 0 && i.fator > 0);
       function mudou() {
@@ -443,6 +450,20 @@ window.EstoqueWill = function (w) {
         conta.textContent = plural(entram.length, "item entra", "itens entram") + ", " + dinheiro(entram.reduce((t, i) => t + i.total_cent, 0)) +
           (faltam ? ". " + plural(faltam, "ainda sem produto", "ainda sem produto") + "." : ".");
         enviar.disabled = !entram.length || !!faltam || !!compra.ja_lancada;
+        const negativos = new Set(entram.map((i) => loja.get(i.produto_id)).filter((p) => p && p.saldo !== null && p.saldo < 0));
+        zerar.hidden = !negativos.size;
+        porque.textContent = (negativos.size === 1 ? "1 destes produtos está negativo no sistema. Começar do zero e somar só esta compra."
+          : negativos.size + " destes produtos estão negativos no sistema. Começar do zero e somar só esta compra.") + " Desmarque se for uma compra antiga.";
+      }
+      /** "era R$ 3,10, subiu 6%": quem está comprando decide o preço de venda na hora. */
+      function compararCusto(i, unitario) {
+        const p = i.produto_id ? loja.get(i.produto_id) : null;
+        if (!p || !unitario) return null;
+        const partes = [], mudou = p.custo_cent ? Math.round(100 * (unitario - p.custo_cent) / p.custo_cent) : 0;
+        if (Math.abs(mudou) >= 3) partes.push("era " + dinheiro(p.custo_cent) + ", " + (mudou > 0 ? "subiu " : "baixou ") + Math.abs(mudou) + "%");
+        if (p.preco_cent && p.preco_cent <= unitario) partes.push("você vende a " + dinheiro(p.preco_cent) + ", abaixo do custo");
+        else if (p.preco_cent && mudou >= 3) partes.push("vendendo a " + dinheiro(p.preco_cent) + " sobram " + dinheiro(p.preco_cent - unitario));
+        return partes.length ? el("p", partes.join("; ").replace(/^./, (l) => l.toUpperCase()) + ".", mudou >= 3 || p.preco_cent <= unitario ? "compra-custo" : "suave") : null;
       }
 
       function cartaoDoItem(i) {
@@ -462,7 +483,7 @@ window.EstoqueWill = function (w) {
           if (compra.manual) c.append(numerosNaMao(i, desenhar, mudou));
           else c.append(el("p", numero(i.quantidade) + " " + i.unidade + (i.codigo ? ", código " + i.codigo : ""), "suave"));
           const qual = el("div", null, "compra-linha");
-          const nome = i.novo ? "Produto novo: " + (i.novo.nome || "") : i.produto_id ? nomes.get(i.produto_id) : "Qual é este produto?";
+          const nome = i.novo ? "Produto novo: " + (i.novo.nome || "") : i.produto_id ? loja.get(i.produto_id).nome : "Qual é este produto?";
           const motivo = { lembrado: "como na última compra", nome: "achado pelo nome, confira", barras: "pelo código de barras" }[i.certeza];
           const textos = el("div");
           textos.append(el("strong", nome));
@@ -477,8 +498,10 @@ window.EstoqueWill = function (w) {
             f.append(el("span", "Quantas vêm em cada " + i.unidade + "?"), q);
             c.append(f);
           }
-          const unidades = i.quantidade * i.fator;
-          if (i.produto_id || i.novo) c.append(el("p", "Entram " + numero(unidades) + " un" + (unidades > 0 && i.total_cent ? ", a " + dinheiro(Math.round(i.total_cent / unidades)) + " cada" : "")));
+          const unidades = i.quantidade * i.fator, unitario = unidades > 0 ? Math.round(i.total_cent / unidades) : 0;
+          if (i.produto_id || i.novo) c.append(el("p", "Entram " + numero(unidades) + " un" + (unitario ? ", a " + dinheiro(unitario) + " cada" : "")));
+          const custo = compararCusto(i, unitario);
+          if (custo) c.append(custo);
           const pe = el("div", null, "compra-linha");
           if (i.fator === 1 && !i.perguntar_fator && !compra.manual) pe.append(botao("Vem em fardo ou caixa", () => { i.perguntar_fator = true; desenhar(); }, "discreto"));
           pe.append(compra.manual ? botao("Tirar", () => { compra.itens.splice(compra.itens.indexOf(i), 1); c.remove(); mudou(); }, "discreto")
@@ -490,7 +513,7 @@ window.EstoqueWill = function (w) {
           const busca = campo("search", "Procurar produto");
           busca.placeholder = "Nome ou código de barras";
           const achados = el("div", null, "compra-achados");
-          const sugeridos = (i.sugestoes || []).filter((s) => nomes.has(s.id));
+          const sugeridos = (i.sugestoes || []).filter((s) => loja.has(s.id));
           function listar() {
             const t = semAcento(busca.value.trim());
             const lista = t ? produtos.filter((p) => t.split(/\s+/).every((pedaco) => semAcento(p.nome).includes(pedaco)) || p.barras === t || p.codigo === t).slice(0, 12) : sugeridos;
@@ -543,6 +566,7 @@ window.EstoqueWill = function (w) {
           total_cent: i.total_cent, produto_id: i.produto_id, preco_cent: i.novo ? i.novo.preco_cent : 0 });
         try {
           const r = await api("/compra", "POST", { fornecedor: compra.emitente, cnpj: compra.cnpj, numero: compra.numero, chave: compra.chave, data: compra.data,
+            do_zero: !!compra.do_zero && !zerar.hidden,
             itens: compra.itens.filter((i) => !i.nao_lancar).map(limpo),
             nao_lancar: compra.itens.filter((i) => i.nao_lancar).map((i) => ({ codigo: i.codigo, nome: i.nome })) });
           guardarRascunho(null);

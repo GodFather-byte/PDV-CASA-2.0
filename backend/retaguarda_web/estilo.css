@@ -343,6 +343,10 @@ th .ordenar:hover, th .ordenar:focus-visible { text-decoration: underline; }
 .compra-item[data-estado="fora"] { border-left-color: var(--borda); }
 .compra-item[data-estado="fora"] .compra-topo { color: var(--texto-suave); }
 .compra-item p { margin: 0; }
+.compra-custo { color: var(--ambar); font-size: .92rem; }
+.compra-zerar { display: flex; gap: .7rem; align-items: flex-start; padding: .8rem 1rem; margin-top: .7rem; }
+.compra-zerar[hidden] { display: none; }
+.compra-zerar input { flex: 0 0 auto; width: 1.25rem; height: 1.25rem; margin-top: .1rem; }
 .compra-topo, .compra-linha { display: flex; gap: .7rem; align-items: center; justify-content: space-between; min-width: 0; }
 .compra-topo strong { overflow-wrap: anywhere; }
 .compra-topo .valor { white-space: nowrap; }

@@ -125,6 +125,23 @@ class TesteCompraPeloCupom(BaseCelular):
         novo = self.banco.um("SELECT * FROM produtos WHERE nome = 'RED BULL TROPICAL 250ML'")
         self.assertEqual((novo["qt_atual"], novo["preco_cent"], novo["ult_preco_cent"], novo["controla_estoque"]), (6, 1500, 750, 1))
 
+    def test_compra_de_hoje_comeca_do_zero_quando_o_saldo_esta_negativo(self):
+        self.banco.executar("UPDATE produtos SET qt_atual = -95 WHERE id = ?", (self.redbull,))
+        self.banco.executar("UPDATE produtos SET qt_atual = -3, controla_estoque = 0 WHERE id = ?", (self.original,))
+        self.rodada(True)
+        saldos = {p["nome"]: p["saldo"] for p in self.pedir("GET", "/compra/produtos")["produtos"]}
+        self.assertEqual((saldos["RED BULL 250 ML"], saldos["CERVEJA ORIGINAL 269ML"]), (-95, None))
+        itens = [{"nome": "x", "quantidade": q, "fator": 1, "total_cent": 1000, "produto_id": p}
+                 for p, q in ((self.redbull, 48), (self.lata, 5), (self.original, 12))]
+        self.pedir("POST", "/compra", {"itens": itens, "do_zero": True})
+        self.rodada()
+        self.assertEqual([self.saldo(p) for p in (self.redbull, self.lata)], [48, 15])
+        self.assertEqual(self.banco.valor("SELECT COUNT(*) FROM lancamentos_estoque WHERE descricao = 'Acerto dos negativos'"), 1)
+        self.banco.executar("UPDATE produtos SET qt_atual = -95 WHERE id = ?", (self.redbull,))
+        self.pedir("POST", "/compra", {"itens": itens[:1]})                            # sem pedir, soma como sempre
+        self.rodada()
+        self.assertEqual(self.saldo(self.redbull), -47)
+
     def test_recusada_ou_desistida_libera_o_cupom(self):
         corpo = self.conferida(self.cupom(), c1003=None, c1004=None)
         r = self.pedir("POST", "/compra", corpo)

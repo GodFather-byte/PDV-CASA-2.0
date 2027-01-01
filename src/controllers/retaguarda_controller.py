@@ -834,9 +834,20 @@ class RetaguardaController:
             if produto_id is None:
                 precos[n] = _inteiro(i.get("preco_cent") or 0, "Preço de venda")
         grupo = "ADEGA" if edicao.atual().chave == "willadega" else "BAR"
-        r = ImportacaoNFe(self.banco, self._gerente()).importar(previa, grupo, precos_venda=precos)
+        with self.banco.transacao():
+            if dados.get("do_zero") is True:
+                self._zerar_antes_da_compra([i.produto_id for i in previa.itens if i.produto_id is not None])
+            r = ImportacaoNFe(self.banco, self._gerente()).importar(previa, grupo, precos_venda=precos)
         self.ultimo_detalhe = f"Entraram {len(r['itens'])} itens" + (f", {r['criados']} novos no cadastro" if r["criados"] else "")
         return self.banco.valor("SELECT lancamento_id FROM importacoes_nfe WHERE chave = ?", (chave,))
+
+    def _zerar_antes_da_compra(self, ids: list[int]) -> None:
+        """Saldo negativo é compra antiga que ninguém lançou. Somada em cima, a mercadoria de hoje sumiria dentro do buraco."""
+        from src.controllers.estoque_inteligente_controller import EstoqueInteligente
+        negativos = [i for i in dict.fromkeys(ids) if float(self.banco.valor(
+            "SELECT qt_atual FROM produtos WHERE id = ? AND controla_estoque = 1 AND ativo = 1", (i,), 0) or 0) < 0]
+        if negativos:
+            EstoqueInteligente(self.banco, self._gerente()).zerar_negativos(negativos)
 
     def _salvar_config(self, dados: dict) -> None:
         valores = dados.get("valores")

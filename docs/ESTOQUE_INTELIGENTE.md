@@ -42,6 +42,10 @@ Depois é conferir: cada item mostra o produto da loja que o sistema achou. O qu
 sugestões. **Quantas vêm em cada FD?** abre a caixa ou o fardo (o sistema lê do nome, como em 12X350ML). O que não é mercadoria fica de
 fora. Na próxima compra do mesmo fornecedor, tudo isso já vem respondido. Produto que não existe pode ser cadastrado ali mesmo.
 
+Cada item mostra quanto custou da última vez, quanto subiu e quanto sobra no preço de venda de hoje: é a hora de decidir se o preço
+muda. Produto negativo no sistema começa do zero antes de somar a compra de hoje (o negativo é compra antiga que ninguém lançou); se o
+cupom for antigo, a opção vem desmarcada.
+
 O caixa dá a entrada em segundos, com o custo, e a tela avisa quando entrou. O mesmo cupom não entra duas vezes na loja.
 
 ## Dinheiro e raio-x
