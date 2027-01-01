@@ -131,6 +131,13 @@ class TestePagina(unittest.TestCase):
         tudo = cf.ler_pagina(pagina([linha(1, "A", "1", "1", "UN", "3,00", "3,00")], desconto="50,00"))
         self.assertEqual(tudo["itens"][0]["total_cent"], 0)
 
+    def test_cupom_cancelado_nao_entra(self):
+        script = "<script>if ($('#hdfNotaCancelada').length) { }</script>"                  # a página toda tem este código; não quer dizer nada
+        bom = script + pagina([linha(1, "SKOL", "1", "1", "UN", "3,00", "3,00")])
+        self.assertEqual(len(cf.ler_pagina(bom)["itens"]), 1)
+        with self.assertRaisesRegex(ErroNegocio, "cancelado"):
+            cf.ler_pagina(bom + '<input type="hidden" id="hdfNotaCancelada" value="1">')
+
     def test_pagina_sem_item_nao_vira_compra_vazia(self):
         with self.assertRaises(ErroNegocio):
             cf.ler_pagina(pagina([]))

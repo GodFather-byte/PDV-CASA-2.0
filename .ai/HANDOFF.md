@@ -8,9 +8,9 @@ programar", sem a tela do cliente e sem a maquininha. Guia: `docs/ESTOQUE_INTELI
 - **Não juntar na main antes de a 1.15.1 sair como piloto** (01/01, 09:20): a publicação usa o que estiver na main. A versão e as
   novidades já estão escritas (acertar a data em `core/novidades.py`). Juntar publica a nuvem; só depois dela no ar gerar os caixas.
   O PR 304 (maquininha) também se chama 1.16.0: quando ele andar, troca de número.
-- **Falta a prova com um cupom de verdade**: ninguém confirmou ainda que a Fazenda de São Paulo responde para o servidor do Render, nem
-  conferiu a leitura numa página real (o formato veio de projetos públicos). Se recusar a nuvem, o log mostra `Cupom: ... recusado` e o
-  caixa busca pela internet da loja (`cupom.ler`). A foto pela IA não depende disso.
+- **Falta a prova com um cupom de verdade**: a leitura foi conferida numa página real do Assaí (exemplo de um projeto público, bateu no
+  centavo), mas ninguém confirmou ainda que a Fazenda de São Paulo responde para o servidor do Render. Se recusar a nuvem, o log mostra
+  `Cupom: ... recusado` e o caixa busca pela internet da loja (`cupom.ler`). A foto pela IA não depende disso.
 - **Dois caixas na mesma prateleira** (E&A Loja 2: `EA-SUPERACOES2` e `EA-SUPERACOESCX2`): a soma, a contagem e a compra são na nuvem; o
   caixa recebe `prateleira_dividida` na resposta do espelho e esconde a contagem do dia.
 - Números reais de dezembro que guiaram as regras: 81 produtos negativos no caixa 2, 51 doses e combos com estoque próprio, 20 produtos

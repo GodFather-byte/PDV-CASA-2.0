@@ -180,6 +180,8 @@ def _cent(valor: Decimal) -> int:
 def ler_pagina(html: str, chave: str = "") -> dict:
     """{emitente, cnpj, numero, data, chave, total_cent, desconto_cent, itens}: cada item com codigo, nome, unidade, quantidade e
     total_cent já com o desconto do cupom repartido. Linhas do mesmo produto pelo mesmo preço viram uma só."""
+    if re.search(r"""\bid=["']?hdfNota(Cancelada|Denegada)\b""", html):
+        raise ErroNegocio("A Fazenda diz que este cupom foi cancelado. Confira com quem vendeu.")
     pagina = _Pagina()
     pagina.feed(html)
     pagina.close()
