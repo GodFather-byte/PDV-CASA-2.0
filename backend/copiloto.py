@@ -241,12 +241,10 @@ contas_a_pagar = cadastros.contas_a_pagar
 
 def previsao_do_estoque(loja: Loja, entrada: dict) -> dict:
     from backend import estoque_loja
-    from backend.rede_produtos import irmas_da_loja
     ver = str(entrada.get("ver") or "faltar")
     if ver in ("comprar", "dinheiro") and not cadastros.pode_ver_custo(loja):      # no caixa: custo e perda são do gerente
         return {"erro": cadastros.SEM_ACESSO.format("custo de mercadoria")}
-    return estoque_loja.para_a_ia(loja.db, loja.chave, irmas_da_loja(loja.db, loja.chave), ver, entrada.get("dias"),
-                                  entrada.get("orcamento_cent"), entrada.get("movimento"))
+    return estoque_loja.para_a_ia(loja.db, loja.chave, ver, entrada.get("dias"), entrada.get("orcamento_cent"), entrada.get("movimento"))
 
 
 def alteracoes_recentes(loja: Loja) -> dict:

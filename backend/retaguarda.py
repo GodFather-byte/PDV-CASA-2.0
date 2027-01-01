@@ -800,15 +800,15 @@ def _rotas_de_leitura_e_escrita(router: APIRouter, prefixo: str, loja_da_sessao,
         return resposta
 
     @router.get(prefixo + "/contagem/produtos")
-    def produtos_da_contagem(chave_loja: str = Depends(loja_da_sessao), outras: list = Depends(irmas), db: Session = Depends(get_db)):
-        return estoque_loja.produtos_da_contagem(db, chave_loja, outras)
+    def produtos_da_contagem(chave_loja: str = Depends(loja_da_sessao), db: Session = Depends(get_db)):
+        return estoque_loja.produtos_da_contagem(db, chave_loja)
 
     @router.post(prefixo + "/contagem")
-    def aplicar_contagem(corpo: dict = Body(...), chave_loja: str = Depends(loja_da_sessao), outras: list = Depends(irmas),
+    def aplicar_contagem(corpo: dict = Body(...), chave_loja: str = Depends(loja_da_sessao),
                          db: Session = Depends(get_db)):
         """Contagem feita no celular (a câmera lê o código de barras): a quantidade é o que existe de verdade na prateleira. Confere
         tudo antes de pôr o primeiro na fila: contagem com erro, ou que não cabe na fila, não entra pela metade."""
-        return estoque_loja.contar(db, chave_loja, outras, corpo, autor, ao_criar)
+        return estoque_loja.contar(db, chave_loja, corpo, autor, ao_criar)
 
     estoque_loja.rotas(router, prefixo, loja_da_sessao, autor, ao_criar, irmas)
 

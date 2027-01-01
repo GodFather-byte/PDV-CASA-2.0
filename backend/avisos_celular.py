@@ -397,9 +397,8 @@ def estoque_de_hoje(db: Session, dia: str) -> int:
             lugares.setdefault(norma(loja.unidade) or loja.chave_loja, []).append(loja)
         partes = []
         for caixas in lugares.values():
-            chaves = [c.chave_loja for c in caixas]
             # Dois caixas na mesma prateleira: a soma sai de qualquer um deles; vale o primeiro que tiver as contas.
-            nomes = next((n for n in (estoque_loja.acabando(db, c, [o for o in chaves if o != c]) for c in chaves) if n), [])
+            nomes = next((n for n in (estoque_loja.acabando(db, c.chave_loja) for c in caixas) if n), [])
             if nomes:
                 lista = ", ".join(nomes[:3]) + (f" e mais {len(nomes) - 3}" if len(nomes) > 3 else "")
                 partes.append(lista if len(lugares) == 1 else f"{caixas[0].unidade or caixas[0].nome}: {lista}")

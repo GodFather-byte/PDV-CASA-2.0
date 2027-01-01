@@ -329,7 +329,7 @@ class TesteEstoqueNoCelular(BaseCelular):
         with mock.patch.object(estoque_loja, "_agora", return_value=amanha.replace(hour=9)), nuvem.SessionLocal() as db:
             foto = estoque_loja.Foto(db, "ADEGA-1")
             self.assertEqual((foto.dia, foto.atraso), (amanha.strftime("%Y-%m-%d"), 1))
-            self.assertFalse(estoque_loja.quadro(db, "ADEGA-1", [])["contar_de_hoje"])
+            self.assertFalse(estoque_loja.quadro(db, "ADEGA-1")["contar_de_hoje"])
 
     def test_loja_sem_controle_de_estoque_ou_caixa_antigo(self):
         self.banco.executar("UPDATE produtos SET controla_estoque = 0")
@@ -388,6 +388,24 @@ class TesteDoisCaixasUmaPrateleira(_DoisCaixas):
         q = self.ver()
         self.assertTrue(next(f for f in q["faltar"] if f["nome"] == "SKOL LATA")["duvidoso"])       # a soma ficou em -6
         self.assertEqual((q["contar"][0]["nome"], q["contar"][0]["motivo"]), ("SKOL LATA", "O sistema marca -6: saiu mais do que entrou."))
+
+    def test_gerente_de_um_caixa_ve_e_conta_a_prateleira_inteira(self):
+        """A prateleira é uma só: quem entra com o acesso de um caixa não pode contar só para ele."""
+        from tests.test_rede_produtos import painel
+        with nuvem.SessionLocal() as db:
+            painel.definir_senha(db, "ADEGA-1", "senha-forte-1")
+            db.add(estoque_loja.CompraLancada(chave_loja="ADEGA-2", chave=CHAVE, comando_id=1, criado_em="2026-12-31 10:00:00"))
+            db.commit()
+        gerente = TestClient(nuvem.app)
+        token = gerente.post("/v1/painel/login", json={"loja": "ADEGA-1", "senha": "senha-forte-1"}).json()["token"]
+        h = {"Authorization": "Bearer " + token}
+        self.assertEqual(len(gerente.get(ROTA + "/estoque", headers=h).json()["caixas"]), 2)
+        r = gerente.post(ROTA + "/estoque/contar", headers=h, json={"itens": [{"produto_id": self.skol, "quantidade": 41}]})
+        self.assertEqual(r.json()["caixas"], 2)
+        with nuvem.SessionLocal() as db:                                 # o cupom que o outro caixa lançou já entrou nesta prateleira
+            self.assertTrue(estoque_loja.casar(db, "ADEGA-1", cf.ler_pagina(COMPRA, CHAVE))["ja_lancada"])
+            db.query(estoque_loja.CompraLancada).delete()
+            db.commit()
 
     def test_cada_caixa_fica_sabendo_que_divide_a_prateleira(self):
         from src.controllers.estoque_inteligente_controller import CHAVE_PRATELEIRA, EstoqueInteligente
