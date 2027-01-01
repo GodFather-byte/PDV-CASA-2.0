@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 import sqlite3
 import sys
+import time
 from pathlib import Path
 
 from PySide6.QtCore import QDate, QEvent, QLocale, QObject, Qt, QTimer
@@ -256,7 +257,7 @@ class JanelaPrincipal(QMainWindow):
         categorias = {
             "Tutoriais": {"tutoriais"} | {f"tutorial_{c}" for c in ROTEIROS},
             "Operação": {"inicio", "caixa", "hotel", "porteiro", "quartos", "cozinha", "totem", "alertas"},
-            "Produtos e estoque": {"produtos", "estoque", "contagem", "retornaveis", "promocoes", "importar_produtos", "composicao"},
+            "Produtos e estoque": {"produtos", "estoque", "estoque_inteligente", "contagem", "retornaveis", "promocoes", "importar_produtos", "composicao"},
             "Gestão": {"relatorio_vendas", "relatorios", "contas", "devolucoes", "notas_fiscais", "whatsapp", "auditoria"},
             "Cadastros": {"operadores", "mais_cadastros"},
             # "caixas_loja" fica em Manutenção: um oitavo botão aqui faz o menu rolar na tela mínima (Windows).
@@ -276,6 +277,7 @@ class JanelaPrincipal(QMainWindow):
             ("porteiro", "Porteiro no celular", self.abrir_porteiro),
             ("produtos", "Produtos", lambda: self.abrir_cadastro("produtos")),
             ("estoque", "Estoque", self.abrir_estoque),
+            ("estoque_inteligente", "Estoque inteligente", self.abrir_estoque_inteligente),
             ("contagem", "Contagem de estoque", self.abrir_contagem),
             ("retornaveis", "Retornáveis por cliente", self.abrir_retornaveis),
             ("promocoes", "Promoções e faixas", self.abrir_promocoes),
@@ -327,6 +329,7 @@ class JanelaPrincipal(QMainWindow):
         self.btn_notas_dono.setVisible(False)
         self.btn_notas_dono.clicked.connect(self.abrir_notas_dono)
         grupos["Produtos e estoque"].addWidget(self.btn_notas_dono)
+        self._contagem_vista = (None, 0.0)
         for grade in grupos.values():
             grade.addStretch(1)
         self.menu_grupos.setCurrentIndex(1)  # Operação aberta por padrão; Tutoriais continua no topo.
@@ -453,6 +456,11 @@ class JanelaPrincipal(QMainWindow):
             atalho.clicked.connect(self.botoes[chave].click)
             self.atalhos[chave] = atalho
             atalhos.addWidget(atalho)
+        self.btn_contagem = QPushButton("Contagem do dia")      # só aparece enquanto houver produto da lista de hoje para contar
+        self.btn_contagem.setObjectName("primario")
+        self.btn_contagem.setVisible(False)
+        self.btn_contagem.clicked.connect(lambda: self.abrir_estoque_inteligente("contar"))
+        atalhos.addWidget(self.btn_contagem)
         atalhos.addStretch()
         conteudo.addLayout(atalhos)
         conteudo.addWidget(tema.texto("Situação do sistema", "subtitulo"))
@@ -517,6 +525,21 @@ class JanelaPrincipal(QMainWindow):
             return None
         from src.ui_qt.notas_dono import JanelaNotasDono
         return self._unica("notas_dono", lambda: JanelaNotasDono(self.ctx, self))
+
+    def _avisar_contagem(self) -> None:
+        """Quantos produtos faltam na contagem do dia. A tela inicial se atualiza a cada 15 s; esta conta, só a cada 5 minutos ou
+        quando a janela do estoque fecha."""
+        if getattr(self.ctx.banco, "remoto", False) or not self.ctx.pode("lanc_estoque"):
+            self.btn_contagem.setVisible(False)
+            return
+        dia, quando = self._contagem_vista
+        if dia == fmt.hoje() and time.monotonic() - quando < 300:
+            return
+        from src.controllers.estoque_inteligente_controller import EstoqueInteligente
+        faltam = EstoqueInteligente(self.ctx.banco, self.ctx.operador_id).falta_contar()
+        self._contagem_vista = (fmt.hoje(), time.monotonic())
+        self.btn_contagem.setText(f"Contar {faltam} {'produto' if faltam == 1 else 'produtos'} de hoje")
+        self.btn_contagem.setVisible(faltam > 0)
 
     def _avisar_notas_dono(self) -> None:
         quantidade = self.ctx.notas_dono.quantidade() if self.ctx.pode("lanc_estoque") else 0
@@ -686,6 +709,8 @@ class JanelaPrincipal(QMainWindow):
         self.botoes["estoque"].setEnabled(self.ctx.pode("lanc_estoque"))
         self.botoes["retornaveis"].setEnabled(self.ctx.pode("lanc_estoque"))
         self._avisar_notas_dono()
+        self.botoes["estoque_inteligente"].setEnabled(self.ctx.pode("lanc_estoque"))
+        self._avisar_contagem()
         self.botoes["promocoes"].setEnabled(
             "cad_produtos" not in desligados and self.ctx.pode("cad_produtos"))
         self.botoes["alertas"].setEnabled(
@@ -876,6 +901,17 @@ class JanelaPrincipal(QMainWindow):
             return self._unica("estoque", lambda: JanelaEstoque(self.ctx, self))
         except ErroNegocio as erro:
             self.mensagem.setText(str(erro))
+
+    def abrir_estoque_inteligente(self, pagina="hoje"):
+        from src.ui_qt.estoque_inteligente import JanelaEstoqueInteligente
+        pagina = pagina if isinstance(pagina, str) else "hoje"
+        try:
+            JanelaEstoqueInteligente(self.ctx, self, pagina).exec()
+        except ErroNegocio as erro:
+            self.mensagem.setText(str(erro))
+            return
+        self._contagem_vista = (None, 0.0)
+        self.atualizar()
 
     def _abrir_painel_operacional(self, chave, criar):
         try:
@@ -1418,7 +1454,7 @@ class _VigiaDeUso(QObject):
 
 
 # Telas que mexem no arquivo do banco, no backup, na nuvem ou na atualização: num caixa adicional ficam desligadas.
-SO_NO_PRINCIPAL = ("utilitarios", "atualizacoes", "backup", "restaurar", "verificar_backup", "porteiro")
+SO_NO_PRINCIPAL = ("estoque_inteligente", "utilitarios", "atualizacoes", "backup", "restaurar", "verificar_backup", "porteiro")
 
 
 class App:

@@ -948,6 +948,19 @@ TABELAS = [
         sha256 TEXT NOT NULL,
         atualizado_em TEXT NOT NULL
     )""",
+    # A contagem do dia (controllers/estoque_inteligente_controller.py): os produtos que o sistema escolheu para conferir hoje.
+    # Fica gravada para a lista não mudar no meio da noite nem ao reabrir o programa.
+    """CREATE TABLE IF NOT EXISTS contagem_do_dia (
+        dia TEXT NOT NULL,
+        produto_id INTEGER NOT NULL REFERENCES produtos(id) ON DELETE CASCADE,
+        ordem INTEGER NOT NULL,
+        motivo TEXT NOT NULL,
+        situacao TEXT NOT NULL DEFAULT 'pendente' CHECK (situacao IN ('pendente','contado','pulado')),
+        quantidade REAL, diferenca REAL, valor_cent INTEGER,
+        operador_id INTEGER REFERENCES operadores(id) ON DELETE SET NULL,
+        feito_em TEXT,
+        PRIMARY KEY (dia, produto_id)
+    )""",
     # A logo da loja para as telas (src/core/identidade_visual.py): PNG de até 900 px, com a transparência que tiver. No banco
     # ela entra no backup; o do cupom continua sendo o BMP de `loja.logotipo`, e `arquivo` diz a qual deles esta corresponde.
     """CREATE TABLE IF NOT EXISTS loja_imagens (

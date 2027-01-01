@@ -95,6 +95,7 @@ CAMPOS_CONFIG = [
     ("agrupar_itens_balcao", "Agrupar produtos iguais e da mesma temperatura no balcão", "sn", "Caixa"),
     ("virada_dia_hora", "O dia do painel e dos relatórios de vendas vira às (hora, 0 a 23; 6 = a madrugada conta na noite anterior)", "int", "Caixa"),
     ("margem_minima_pct", "Margem mínima para alertar após atualizar custo (0 = desligado)", "decimal", "Estoque"),
+    ("contagem_dia_qtd", "Contagem do dia: quantos produtos o sistema pede para contar por dia (0 desliga; até 30)", "int", "Estoque"),
     ("exigir_senha_gaveta", "Exigir senha de supervisor para abrir a gaveta", "sn", "Caixa"),
     ("exigir_senha_sangria", "Exigir senha de supervisor para sangria", "sn", "Caixa"),
     ("exigir_senha_cancelamento", "Exigir senha de supervisor para cancelamentos", "sn", "Caixa"),
@@ -588,6 +589,8 @@ class ConfigController:
                     raise ErroValidacao("A primeira conta do hotel vai de 1 a 9000.", {chave: "inválido"})
                 if chave == "virada_dia_hora" and not 0 <= int(v) <= 23:
                     raise ErroValidacao("A hora da virada do dia vai de 0 a 23.", {chave: "inválido"})
+                if chave == "contagem_dia_qtd" and not 0 <= int(v) <= 30:
+                    raise ErroValidacao("A contagem do dia vai de 0 (desligada) a 30 produtos.", {chave: "inválido"})
                 if chave == "num_turnos" and not 1 <= int(v) <= 9:
                     raise ErroValidacao("O número de turnos deve ficar entre 1 e 9.", {chave: "inválido"})
                 if chave == "vias_fechamento" and not 1 <= int(v) <= 3:

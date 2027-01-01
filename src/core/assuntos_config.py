@@ -62,8 +62,9 @@ ASSUNTOS = (
         Cartao("A cara da loja", ("cor_da_casa", "tema_visual", "caixa_papel_de_parede")),
         Cartao("Tela de venda", ("caixa_tela_cheia",))),
             palavras="modo escuro claro tema cor logo fundo visual verde azul roxo rosa vermelho laranja dourado"),
-    Assunto("estoque", "Estoque e custo", "Avisos sobre o custo e a margem dos produtos.", (
-        Cartao("Margem", ("margem_minima_pct",)),), palavras="lucro preço"),
+    Assunto("estoque", "Estoque e custo", "A contagem do dia e os avisos sobre o custo dos produtos.", (
+        Cartao("Contagem do dia", ("contagem_dia_qtd",)),
+        Cartao("Margem", ("margem_minima_pct",)),), palavras="lucro preço contar inventário saldo"),
     Assunto("mesas", "Mesas e comandas", "Para quem consome no local e paga na saída.", (
         Cartao("Usar mesas", ("usar_mesas", "num_mesas", "num_comandas", "posicao_padrao")),
         Cartao("No caixa", ("painel_mesas_fixo", "painel_mostra_garotas", "pergunta_pessoas", "tempo_inatividade_min",
@@ -192,6 +193,7 @@ TEXTOS = {
     "caixa_tela_cheia": ("Abrir o caixa em tela cheia", "Ctrl+F entra e sai."),
     "caixa_papel_de_parede": ("Logotipo no fundo do caixa", "Bem claro, atrás da venda."),
     # estoque
+    "contagem_dia_qtd": ("Produtos para contar por dia", "O sistema escolhe os mais suspeitos. 5 levam uns 2 minutos. 0 desliga."),
     "margem_minima_pct": ("Avisar quando a margem ficar abaixo de (%)", "Aparece depois de atualizar o custo. 0 desliga."),
     # mesas
     "usar_mesas": ("Usar mesas e comandas", "Desligado, o caixa vende só no balcão."),
