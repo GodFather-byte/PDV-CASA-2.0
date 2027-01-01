@@ -331,7 +331,26 @@ th .ordenar:hover, th .ordenar:focus-visible { text-decoration: underline; }
   .colunas-4 .folha-grade { grid-template-columns: repeat(4, 44mm); column-gap: 4.5mm; row-gap: 6mm; }
   .folha-item { box-sizing: border-box; height: 33mm; border: .3mm solid #999; border-radius: 1.5mm; padding: 2mm 1mm; text-align: center;
     overflow: hidden; break-inside: avoid; display: flex; flex-direction: column; align-items: center; justify-content: space-between; }
-  .folha-item strong { font-size: 10pt; line-height: 1.1; flex: 1; display: flex; align-items: center; }
-  .folha-item svg { flex: none; width: 52mm; max-width: 100%; height: 14mm; fill: #000; }
+  .folha-item strong { font-size: 10pt; line-height: 1.1; flex: 1; display: flex; align-items: center; overflow-wrap: anywhere; }
+  .folha-item svg { flex: none; max-width: 100%; height: 14mm; fill: #000; }
   .folha-item span { font-size: 8pt; line-height: 1.2; margin-top: .8mm; letter-spacing: .03em; }
+  /* O livro: 18 mm à esquerda para furar, e a aba de cada seção na lateral direita. */
+  #folha-catalogo.livro { page: livro; }
+  .livro-folha { position: relative; width: 181mm; height: 275mm; padding-right: 9mm; break-after: page; break-inside: avoid; overflow: hidden; }
+  .livro-folha:last-child { break-after: auto; }
+  .livro-folha header { display: flex; align-items: baseline; gap: 4mm; border-bottom: .5mm solid #000; margin-bottom: 4mm; height: 9mm; }
+  #folha-catalogo .livro-folha h2 { margin: 0; padding: 0; background: none; font-size: 15pt; white-space: nowrap; }
+  .livro-folha header span { flex: 1; font-size: 8.5pt; white-space: nowrap; overflow: hidden; }
+  .livro-folha header b { font-size: 10pt; white-space: nowrap; }
+  .livro .folha-grade { grid-template-columns: repeat(3, 53mm); column-gap: 6mm; row-gap: 6mm; margin: 0; }
+  .livro .folha-item { height: 31.5mm; }
+  .livro .folha-item strong { font-size: 9.5pt; }
+  .livro-aba { position: absolute; right: 0; top: 10mm; width: 7mm; height: 36mm; writing-mode: vertical-rl; display: flex; align-items: center;
+    justify-content: center; text-align: center; font: bold 7.5pt Arial, sans-serif; line-height: 1; color: #fff; background: #222; border-radius: 0 2mm 2mm 0;
+    print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .aba-1 { top: 48mm; } .aba-2 { top: 86mm; } .aba-3 { top: 124mm; } .aba-4 { top: 162mm; } .aba-5 { top: 200mm; } .aba-6 { top: 238mm; }
+  .livro-indice { list-style: none; margin: 8mm 0 0; padding: 0; }
+  .livro-indice li { display: flex; align-items: baseline; gap: 4mm; border-bottom: .2mm solid #999; padding: 3.2mm 0; font-size: 14pt; }
+  .livro-indice span { flex: 1; font-size: 10pt; }
 }
+@page livro { size: A4; margin: 10mm 10mm 10mm 18mm; }
