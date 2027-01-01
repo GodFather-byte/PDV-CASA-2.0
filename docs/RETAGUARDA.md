@@ -73,16 +73,22 @@ sincronização). O que não foi contado fica como está. Fardo e combo não ent
 
 ### Códigos e catálogo
 
-Para vender no leitor o que não tem embalagem (cigarro solto, dose, combo, bala). Feito de longe, pelo dono ou pelo fornecedor:
+Para vender tudo no leitor, até o que não tem embalagem (cigarro solto, dose, combo). Feito de longe, pelo dono ou pelo fornecedor:
 
 1. **Dar código**: os produtos sem código aparecem em três grupos, com os sem embalagem já marcados. O código vai ao caixa pela fila
    da retaguarda, em qualquer versão do programa. Nome, preço e estoque não mudam, e quem já tem código fica como está.
-2. **Imprimir o catálogo**: folha A4 dividida por tipo, para imprimir ou salvar em PDF. Dá para imprimir antes de o caixa receber.
-   Os quadros têm o mesmo tamanho e folga em volta, para plastificar; para bipar, prefira 3 por linha.
+2. **Imprimir**: a folha só com os marcados, ou o **livro com todos** (índice, uma seção por folha, aba na lateral, margem para furar).
+   Dá para imprimir ou salvar em PDF antes de o caixa receber. Os quadros têm folga em volta, para plastificar.
 
-O código começa com 21 (faixa de uso interno) e sai do nome do produto: é o mesmo em todos os caixas da rede. Se outro caixa já tem o
-código daquele nome, usa esse. Número interno com zeros na frente (0000000000211) não conta como código e é trocado.
-O gerador do caixa (Etiquetas) usa o número do produto naquele computador e serve só para loja de um caixa.
+Dois tipos de código, os dois da faixa de uso interno:
+
+- **sem embalagem**: 13 números começando com 21, no campo Código de barras;
+- **com embalagem, caixa ou fardo**: 8 números começando com 2, no campo **Atalho**. O Código de barras fica livre para o número da
+  embalagem: quando alguém gravar, o caixa aceita os dois. Não apague o atalho: o livro impresso depende dele.
+
+O código sai do nome do produto e é o mesmo em todos os caixas da rede. Se outro caixa já tem o código daquele nome, usa esse. Número
+interno com zeros na frente (0000000000211) não conta como código. O gerador do caixa (Etiquetas) usa o número do produto naquele
+computador e serve só para loja de um caixa.
 
 ### Composição e escolhas
 

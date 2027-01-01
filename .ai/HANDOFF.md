@@ -26,8 +26,10 @@ exclusividade". É a **cara da loja** em todas as edições, junto com as corre�
 ## Códigos e catálogo na retaguarda (01/01, só nuvem)
 
 Dono: "quero que você adicione esse sistema de criar código de barras na retaguarda das lojas... criar tipo um catálogo". Pronto e
-independente da versão do caixa (usa `cadastro.salvar`). Regras em `docs/RETAGUARDA.md`. No caixa 2 da E&A, 121 produtos têm número
-interno no lugar do código (0000000000211): a tela os trata como sem código. Falta o dono gerar os da E&A e bipar a folha impressa.
+independente da versão do caixa (usa `cadastro.salvar`). Regras em `docs/RETAGUARDA.md`. Depois ele pediu o livro com todos os
+produtos: quem tem embalagem ganha EAN-8 no atalho, para não ocupar o lugar do código de fábrica. No caixa 2 da E&A, 121 produtos têm número
+interno no lugar do código (0000000000211): a tela os trata como sem código. Os códigos da E&A foram para a fila em
+01/01 (confira em Alterações enviadas se os caixas aplicaram). Falta a prova com o bipador e o papel.
 Ideias combinadas e não feitas: ler o código pela câmera direto na ficha do produto; IA procurando código pelo nome na internet
 (só como sugestão com link; a busca do Google não entra na cota grátis do Gemini).
 

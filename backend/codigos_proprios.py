@@ -1,4 +1,4 @@
-"""Código de barras para o que não tem embalagem, e o catálogo que o caixa bipa (cigarro solto, dose, combo, bala).
+"""Código de barras para o que não tem, e a folha ou o livro que o caixa bipa em dia de movimento.
 
 O dono ou o fornecedor faz tudo de longe, pela retaguarda: escolhe os produtos, a nuvem dá o código e manda ao caixa como
 qualquer outra mudança de cadastro (`cadastro.salvar`), então vale para caixa de qualquer versão. A folha para imprimir é
@@ -31,15 +31,31 @@ _SEM_EMBALAGEM = re.compile(
 _PACOTE = re.compile(r"\b(cx|caixa|fardo|pack)\b|\b(com|c/) ?\d+")
 
 
-# Como o catálogo impresso se divide. Muita loja põe tudo em DIVERSOS, então vale o nome do produto antes do grupo.
-_SECOES = (("Doses", r"doses?"), ("Combos", r"combos?"), ("Drinks", r"drinks?|caipirinhas?"),
-           ("Avulsos", r"solt[oa]s?|avuls[oa]s?|fichas?"), ("Gelo, copo e balde", r"copos?|baldes?|gelo"),
-           ("Balas e chicletes", r"balas?|chicletes?|pirulitos?|chocolatinhos?|dadinhos?|bubbaloo|tortuguita"),
-           ("Lanches e adicionais", r"adiciona(l|is)|batatas?|porcao|porcoes|lanches?"))
+# Como o livro impresso se divide. Muita loja põe tudo em DIVERSOS, então vale o nome do produto antes do grupo. A ordem é a da
+# conferência: "dose de gin" é dose, "gelo de coco" não é coco, "Coca-Cola original" não é cerveja.
+_SECOES = tuple((titulo, re.compile(rf"(?<!\w)({regra})(?!\w)")) for titulo, regra in (
+    ("Doses", r"doses?"), ("Combos", r"combos?"), ("Energéticos", r"energ\w+|red ?bull|monster|bal+y|vibe|tnt"),
+    ("Drinks", r"drinks?|caipir\w+"), ("Avulsos", r"solt[oa]s?|avuls[oa]s?|fichas?"),
+    ("Lanches e adicionais", r"adiciona(l|is)|batatas?|porcao|porcoes|lanches?|hamburguer\w*|x-(salada|tudo|burguer|bacon|egg|frango)"),
+    ("Tabacaria", r"tabacaria|cigarr\w+|seda|sedas|sadhu|piteiras?|isqueiros?|ess+encias?|narguiles?|carvao|carvoes|rosh|fumos?|tabacos?|"
+                  r"cuias?|dichavador\w*|palheiros?|charutos?|rothmans|ma?r?lboro|malboro|chesterfield|dunhill|l ?(&|e) ?m"),
+    ("Gelo, copo e balde", r"copos?|baldes?|gelos?"),
+    ("Doces e salgadinhos", r"doces?|petiscos?|balas?|chicletes?|goma|pirulitos?|chocolat\w*|dadinhos?|bubbaloo|tortuguita|trident|halls|drops?|"
+                            r"bombom|bombons|salgadinhos?|amendo\w*|pacoqu?\w*|doritos|ruffles|cheetos|fandangos?|cebolitos|baconzitos|fini|"
+                            r"tic tac|mentos|bis|kit ?kat|snickers|m&ms?|prestigio|baton|trento|twix|suflair|chokito"),
+    ("Refrigerantes, água e sucos", r"refrigerantes?|coca|coca-cola|guarana|fanta|sprite?|itubaina|dolly|pepsi|aguas?|sucos?|nectar|del valle|"
+                                    r"schweppes|tonica|kombucha|h2oh?|gatorade"),
+    ("Vinhos e espumantes", r"vinhos?|espumantes?|sidra|coquetel"),
+    ("Bebidas prontas", r"beb|bebida mista|ice|corotes?|xeque mate|cabare|smirnoff 275ml"),
+    ("Cervejas", r"cervejas?|heineken|skol|brahma|amstel|budweiser|original \d+ml|corona|itaipava|imperio|spaten|stella|eisenbahn|petra|chopp?"),
+    ("Garrafas e destilados", r"destilados?|garrafas?|gin|vodka|whisky?|whiskey|cachaca|tequila|licor|conhaque|rum|campari|pinga|velho barreiro|"
+                              r"jack|label|ballantine\S*|cavalo branco|tanqueray|beefeater|absolut|ciroc|smirnoff|chanceler|ypioca|bossa nova|"
+                              r"old parr|chivas|buchanan\S*|grey goose|busca brisa|brisa magica"),
+))
 
 
-def _digito(doze: str) -> str:
-    return str((10 - sum(int(n) * (3 if i % 2 else 1) for i, n in enumerate(doze)) % 10) % 10)
+def _digito(corpo: str) -> str:
+    return str((10 - sum(int(n) * (1 if i % 2 else 3) for i, n in enumerate(reversed(corpo))) % 10) % 10)
 
 
 def codigo_de_verdade(valor) -> str:
@@ -51,7 +67,7 @@ def codigo_de_verdade(valor) -> str:
 
 def da_loja(codigo: str) -> bool:
     """Código impresso pela loja (faixa 20 a 29), no caixa ou aqui."""
-    return len(codigo) == 13 and codigo[0] == "2"
+    return len(codigo) in (8, 13) and codigo[0] == "2"
 
 
 def sem_embalagem(nome) -> bool:
@@ -63,23 +79,40 @@ def pacote(nome) -> bool:
     return bool(_PACOTE.search(norma(nome)))
 
 
-def secao_do_catalogo(nome, grupo: str) -> str:
-    limpo = norma(nome)
-    return next((titulo for titulo, regra in _SECOES if re.search(rf"\b({regra})\b", limpo)),
-                "Caixas e fardos" if pacote(nome) else (grupo or "Outros").capitalize())
+def secao_do_livro(nome, *grupos: str) -> str:
+    """A seção pelo nome; senão pelo grupo do cadastro, aqui ou no outro caixa da rede (DIVERSOS não diz nada)."""
+    for texto in (nome, *grupos):
+        limpo = norma(texto)
+        achada = next((titulo for titulo, regra in _SECOES if regra.search(limpo)), None)
+        if achada:
+            return achada
+    grupo = next((g for g in grupos if g and norma(g) != "diversos"), "")
+    return grupo.capitalize() if grupo else "Outros"
 
 
-def gerar(nome: str, ocupados: dict[str, str]) -> str:
+def gerar(nome: str, ocupados: dict[str, str], curto: bool = False) -> str:
     """O código do produto com este nome. `ocupados`: {código: nome} do que já existe na rede; se outro produto ficou com
-    o número (mudou de nome depois), tenta o seguinte."""
+    o número (mudou de nome depois), tenta o seguinte. `curto`: EAN-8, o que cabe no campo atalho do cadastro."""
     limpo = norma(nome)
     for volta in range(50):
         semente = f"{limpo}#{volta}" if volta else limpo
-        doze = PREFIXO + str(int.from_bytes(hashlib.sha256(semente.encode()).digest()[:8], "big") % 10 ** 10).zfill(10)
-        codigo = doze + _digito(doze)
+        numero = int.from_bytes(hashlib.sha256(semente.encode()).digest()[:8], "big")
+        corpo = "2" + str(numero % 10 ** 6).zfill(6) if curto else PREFIXO + str(numero % 10 ** 10).zfill(10)
+        codigo = corpo + _digito(corpo)
         if ocupados.get(codigo, limpo) == limpo:
             return codigo
     raise HTTPException(status_code=409, detail=f"Não consegui gerar um código livre para {nome}.")
+
+
+def codigo_curto(atalho) -> str:
+    """O EAN-8 da loja guardado no atalho do produto, ou vazio (atalho que a pessoa escolheu não é código)."""
+    texto = str(atalho or "").strip()
+    return texto if re.fullmatch(r"2\d{7}", texto) and _digito(texto[:-1]) == texto[-1] else ""
+
+
+def codigo_do_produto(p: dict) -> str:
+    """O que o livro imprime: o código de barras de verdade; sem ele, o curto da loja."""
+    return codigo_de_verdade(p.get("cbarra")) or codigo_curto(p.get("atalho"))
 
 
 def _na_fila(db: Session, chave: str) -> dict[int, str]:
@@ -92,8 +125,9 @@ def _na_fila(db: Session, chave: str) -> dict[int, str]:
             dados = json.loads(texto)
         except ValueError:
             continue
-        if dados.get("entidade") == "produtos" and "cbarra" in (dados.get("valores") or {}):
-            fila[dados.get("id")] = codigo_de_verdade(dados["valores"]["cbarra"])
+        codigo = codigo_do_produto(dados.get("valores") or {}) if dados.get("entidade") == "produtos" else ""
+        if codigo:
+            fila[dados.get("id")] = codigo
     return fila
 
 
@@ -116,7 +150,7 @@ def _codigos_por_nome(caixas: list[Caixa], filas: dict[str, dict]) -> dict[str, 
     achados: dict[str, set] = {}
     for caixa in caixas:
         for p in _ativos(caixa):
-            codigo = filas[caixa.chave].get(p.get("id")) or codigo_de_verdade(p.get("cbarra"))
+            codigo = filas[caixa.chave].get(p.get("id")) or codigo_do_produto(p)
             if codigo:
                 achados.setdefault(norma(p.get("nome")), set()).add(codigo)
     return {nome: next(iter(codigos)) for nome, codigos in achados.items() if len(codigos) == 1}
@@ -125,15 +159,20 @@ def _codigos_por_nome(caixas: list[Caixa], filas: dict[str, dict]) -> dict[str, 
 def listar(db: Session, chave: str, outras: list[str]) -> dict:
     aqui, la, filas = _carregar(db, chave, outras)
     de_la = _codigos_por_nome(la, filas)
+    grupo_la = {}
+    for caixa in la:
+        for p in _ativos(caixa):
+            if norma(caixa.grupo(p)) != "diversos":
+                grupo_la.setdefault(norma(p.get("nome")), caixa.grupo(p))
     produtos = []
     for p in _ativos(aqui):
         nome = str(p.get("nome") or "")
         esperando = filas[chave].get(p.get("id"))
-        codigo = esperando or codigo_de_verdade(p.get("cbarra"))
+        codigo = esperando or codigo_do_produto(p)
         produtos.append({
             "id": p.get("id"), "nome": nome, "grupo": aqui.grupo(p), "preco_cent": p.get("preco_cent") or 0, "codigo": codigo,
             "esperando": bool(esperando), "da_loja": da_loja(codigo), "sem_embalagem": sem_embalagem(nome), "pacote": pacote(nome),
-            "secao": secao_do_catalogo(nome, aqui.grupo(p)),
+            "secao": secao_do_livro(nome, aqui.grupo(p), grupo_la.get(norma(nome), "")),
             "outro_caixa": "" if codigo else de_la.get(norma(nome), "")})
     produtos.sort(key=lambda i: (norma(i["grupo"]), norma(i["nome"])))
     return {"produtos": produtos, "outros_caixas": len(la), "atualizado_em": aqui.atualizado_em, "limite": LIMITE}
@@ -141,35 +180,44 @@ def listar(db: Session, chave: str, outras: list[str]) -> dict:
 
 def dar_codigos(db: Session, chave: str, outras: list[str], corpo: dict, autor: str, ao_criar=None) -> dict:
     """Dá código aos produtos escolhidos que não têm. Se outro caixa da rede já tem o código daquele nome, usa o mesmo.
-    `todas`: vale também nos outros caixas, para quem lá tem o mesmo nome e está sem código. Quem já tem código não muda."""
+    `todas`: vale também nos outros caixas, para quem lá tem o mesmo nome e está sem código. Quem já tem código não muda.
+
+    O que não tem embalagem ganha o EAN-13 no código de barras. O que vem de fábrica ganha o curto, no atalho: o caixa bipa
+    pelos dois, e o código de barras fica livre para o número da embalagem, que continua valendo junto com o do livro."""
     ids = corpo.get("ids")
     if (not isinstance(ids, list) or not 0 < len(ids) <= LIMITE or any(type(i) is not int for i in ids)
             or len(set(ids)) != len(ids)):
         raise HTTPException(status_code=422, detail=f"Escolha de 1 a {LIMITE} produtos por vez.")
     aqui, la, filas = _carregar(db, chave, outras)
-    ocupados = {codigo_de_verdade(p.get("cbarra")): norma(p.get("nome")) for c in [*la, aqui] for p in c.produtos
-                if codigo_de_verdade(p.get("cbarra"))}
+    todos = [*la, aqui]
+    ocupados = {c: norma(p.get("nome")) for caixa in todos for p in caixa.produtos
+                for c in (codigo_de_verdade(p.get("cbarra")), str(p.get("atalho") or "").strip()) if c}
     de_la = _codigos_por_nome(la, filas)
-    envios: dict[str, list[tuple[int, str, str]]] = {c.chave: [] for c in [aqui, *la]}
-    usados: dict[str, set] = {c.chave: {codigo_de_verdade(p.get("cbarra")) for p in c.produtos} | set(filas[c.chave].values())
-                              for c in [aqui, *la]}
+    envios: dict[str, list[tuple[int, str, str, str]]] = {c.chave: [] for c in [aqui, *la]}
+    usados: dict[str, set] = {
+        c.chave: {x for p in c.produtos for x in (codigo_de_verdade(p.get("cbarra")), str(p.get("atalho") or "").strip())}
+        | set(filas[c.chave].values()) for c in todos}
     feitos, repetidos = {}, []
 
     def por(caixa: Caixa, p: dict, codigo: str) -> bool:
         if codigo in usados[caixa.chave]:              # o caixa não aceita o mesmo código em dois produtos
             return False
+        campo = "atalho" if codigo_curto(codigo) and not str(p.get("atalho") or "").strip() else "cbarra"
         usados[caixa.chave].add(codigo)
-        envios[caixa.chave].append((p["id"], str(p.get("nome") or ""), codigo))
+        envios[caixa.chave].append((p["id"], str(p.get("nome") or ""), codigo, campo))
         return True
 
     for ident in ids:
         p = aqui.por_id.get(ident)
         if p is None or not p.get("ativo", 1):
             raise HTTPException(status_code=404, detail="Um dos produtos não está mais no cadastro. Recarregue a página.")
-        if filas[chave].get(ident) or codigo_de_verdade(p.get("cbarra")):
+        if filas[chave].get(ident) or codigo_do_produto(p):
             continue
         nome = norma(p.get("nome"))
-        codigo = de_la.get(nome) or gerar(p.get("nome"), ocupados)
+        curto = not sem_embalagem(nome) and not str(p.get("atalho") or "").strip()
+        codigo = de_la.get(nome, "")
+        if not codigo or codigo in usados[chave]:      # lá é "Itaipava"; aqui esse código já é da "Itaipava 269ml"
+            codigo = gerar(p.get("nome"), ocupados, curto)
         ocupados[codigo] = nome
         if not por(aqui, p, codigo):
             repetidos.append(str(p.get("nome") or ""))
@@ -178,7 +226,7 @@ def dar_codigos(db: Session, chave: str, outras: list[str], corpo: dict, autor: 
         if corpo.get("todas"):
             for caixa in la:
                 igual = next((q for q in _ativos(caixa) if norma(q.get("nome")) == nome), None)
-                if igual is not None and not filas[caixa.chave].get(igual["id"]) and not codigo_de_verdade(igual.get("cbarra")):
+                if igual is not None and not filas[caixa.chave].get(igual["id"]) and not codigo_do_produto(igual):
                     por(caixa, igual, codigo)
 
     # Confere tudo antes de mandar o primeiro: metade do catálogo sem código é pior do que nenhum.
@@ -188,9 +236,9 @@ def dar_codigos(db: Session, chave: str, outras: list[str], corpo: dict, autor: 
                                                         "estão na fila, ou escolha menos produtos.")
     for destino, itens in envios.items():
         comando = None
-        for ident, nome, codigo in itens:
+        for ident, nome, codigo, campo in itens:
             comando = retaguarda.criar(db, destino, {
-                "tipo": "cadastro.salvar", "dados": {"entidade": "produtos", "id": ident, "valores": {"cbarra": codigo}},
+                "tipo": "cadastro.salvar", "dados": {"entidade": "produtos", "id": ident, "valores": {campo: codigo}},
                 "resumo": f"Código de barras: {nome[:60]} = {codigo}"}, autor)
         if comando is not None and ao_criar is not None:
             ao_criar(db, destino, comando)
