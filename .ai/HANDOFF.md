@@ -11,7 +11,6 @@ a leva seguinte esperam a palavra dele (lista no fim deste bloco).
   crachá); liberar pelo celular; leve junto; comanda pelo celular na boate; contagem do dia; reposição da geladeira; som e letra grande.
   Depois: comprovante por QR, total da maquininha no fechamento, preços na TV, avaliação no Google, validade, meta do dia, pontos,
   ingresso antecipado, reserva de mesa com sinal e painel de chamada.
-- Casa Verde: nenhum produto tem custo, e por isso o painel não calcula o lucro. Com o custo dos 10 que mais vendem, cobre 99% das vendas.
 
 # Versão 1.15.1
 
