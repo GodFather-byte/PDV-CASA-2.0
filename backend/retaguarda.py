@@ -42,7 +42,8 @@ SECAO_VALIDA = re.compile(r"^(esquema|financeiro|combos|fichas|impressora|estoqu
 TIPOS_COMANDO = ("cadastro.salvar", "cadastro.excluir", "estoque.movimento", "config.salvar", "produtos.importar",
                  "produtos.desfazer", "produto.foto", "produto.combo", "impressora.ajustar", "conta.incluir",
                  "conta.alterar", "conta.quitar", "conta.desfazer", "conta.excluir", "vendas.caderno",
-                 "produto.ficha", "produto.dose", "produto.copiar_ficha", "caixa.parcial", "loja.logotipo", "compra.lancar")
+                 "produto.ficha", "produto.dose", "produto.copiar_ficha", "caixa.parcial", "loja.logotipo", "compra.lancar",
+                 "cupom.ler")
 TIPOS_DA_FICHA = ("produto.ficha", "produto.dose", "produto.copiar_ficha")     # só caixa que manda a seção `fichas`
 SITUACOES_FINAIS = ("aplicado", "recusado")
 SO_FORNECEDOR = ("produtos.importar",)      # pela rota genérica, o lote continua serviço do fornecedor
@@ -445,7 +446,8 @@ def financeiro(db: Session, chave_loja: str) -> dict:
 def historico(db: Session, chave_loja: str) -> dict:
     limpar_antigos(db, chave_loja)
     db.commit()
-    comandos = (db.query(RetaguardaComando).filter_by(chave_loja=chave_loja)
+    comandos = (db.query(RetaguardaComando).filter(RetaguardaComando.chave_loja == chave_loja,
+                                                   RetaguardaComando.tipo != caixa_ao_vivo.TIPO_CUPOM)      # consulta, não alteração
                 .order_by(RetaguardaComando.id.desc()).limit(150).all())
     return {"comandos": [publico(c) for c in comandos]}
 
@@ -493,13 +495,20 @@ def criar(db: Session, chave_loja: str, corpo: dict, autor: str, *, liberar_impo
     if tipo == "compra.lancar":
         from backend import estoque_loja
         dados = estoque_loja.validar_compra(dados)
+    if tipo == caixa_ao_vivo.TIPO_CUPOM:
+        from src.core import cupom_fiscal
+        from src.core.erros import ErroNegocio
+        try:
+            dados = {"codigo": cupom_fiscal.ler_codigo(str(dados.get("codigo") or "")[:600])}
+        except ErroNegocio as erro:
+            raise HTTPException(status_code=422, detail=str(erro)) from None
     texto = json.dumps(dados, ensure_ascii=False, separators=(",", ":"))
     if len(texto.encode("utf-8")) > (LIMITE_LOGO_BYTES if tipo == "loja.logotipo" else LIMITE_COMANDO_BYTES):
         raise HTTPException(status_code=413, detail="Alteração grande demais.")
     esquema, _ = secao(db, chave_loja, "esquema")
     if esquema is None:
         raise HTTPException(status_code=409, detail="A loja ainda não ligou a retaguarda no caixa (Configurações > Nuvem).")
-    if tipo == "compra.lancar" and not esquema.get("compra"):
+    if (tipo == "compra.lancar" and not esquema.get("compra")) or (tipo == caixa_ao_vivo.TIPO_CUPOM and not esquema.get("cupom")):
         raise HTTPException(status_code=409, detail="O caixa desta loja ainda não recebe compra pelo celular. Atualize o programa da "
                                                     "loja e abra o caixa uma vez.")
     if tipo == "loja.logotipo":
@@ -914,8 +923,9 @@ def instalar(app: FastAPI, Loja, autenticar) -> APIRouter:
                 comando.novo_id = item["novo_id"] if type(item.get("novo_id")) is int else None
                 if comando.situacao == "recusado":
                     _liberar_cupom(db, comando)
-                if comando.tipo == caixa_ao_vivo.TIPO and isinstance(item.get("resultado"), str):
-                    comando.resultado = _guardar_json(item["resultado"][:caixa_ao_vivo.LIMITE_TEXTO])
+                limite = caixa_ao_vivo.COM_RESULTADO.get(comando.tipo)
+                if limite and isinstance(item.get("resultado"), str):
+                    comando.resultado = _guardar_json(item["resultado"][:limite])
                 try:                                     # a senha digitada não fica guardada depois de entregue
                     comando.dados = json.dumps(_sem_senha(json.loads(comando.dados)), ensure_ascii=False,
                                                separators=(",", ":"))

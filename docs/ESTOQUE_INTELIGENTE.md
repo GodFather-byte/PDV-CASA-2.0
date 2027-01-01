@@ -35,6 +35,7 @@ nova e de 17% para 3% numa com mais história, comparado com a média simples de
 
 1. **Pelo QR do cupom** (cupom fiscal de São Paulo): aponte a câmera. A nuvem busca a compra na consulta pública da Fazenda e traz
    os itens com o valor pago. O desconto do cupom inteiro já sai do custo de cada item. Também aceita o link ou os 44 números.
+   Se a Fazenda não atender a nuvem (o servidor fica fora do Brasil), o caixa da loja busca o cupom pela internet dele.
 2. **Pela foto da nota** (nota sem QR, de outro estado ou escrita à mão): a IA lê. Gasta uma leitura da cota da loja.
 3. **Na mão**, sem nota.
 
@@ -83,4 +84,5 @@ contagem do dia não aparece, e a janela avisa que ali só se vê uma parte. Cai
 | Página do celular; leitor de QR do iPhone (jsQR 1.4.0, Apache 2.0) | `backend/retaguarda_web/estoque.js`, `jsqr.js` |
 
 O caixa só recebe compra pelo celular (`compra.lancar`) na versão que avisa isso no espelho; a nuvem recusa antes, com a explicação.
-A consulta da Fazenda registra no log do servidor quando é recusada, sem a chave do cupom.
+A consulta da Fazenda registra no log do servidor quando é recusada, sem a chave do cupom. Recusada, a nuvem pede ao caixa (comando
+`cupom.ler`, que não altera nada e volta com a compra lida) e fica 30 minutos pedindo direto a ele.

@@ -359,7 +359,10 @@ window.EstoqueWill = function (w) {
       async function buscar(lido) {
         pararCamera();
         limpar(raiz).append(el("h1", "Lançar uma compra"), el("p", "Buscando o cupom na Fazenda. Leva alguns segundos.", "vazio"));
-        try { conferir(await api("/compra/cupom", "POST", { codigo: lido })); } catch (e) { inicio(e.message); }
+        try {
+          const r = await api("/compra/cupom", "POST", { codigo: lido });
+          conferir(r.pelo_caixa ? await pelaInternetDaLoja(r.pelo_caixa) : r);
+        } catch (e) { inicio(e.message); }
       }
       qr.append(aviso, lugar, ligar, colar);
       const foto = secao("Pela foto da nota", "Para nota sem QR, de outro estado ou escrita à mão. A IA lê e você confere. Gasta uma leitura da cota de IA da loja.");
@@ -378,6 +381,18 @@ window.EstoqueWill = function (w) {
       const mao = secao("Sem nota", "Escolha os produtos e digite a quantidade e quanto pagou.");
       mao.append(botao("Lançar na mão", () => conferir({ manual: true, emitente: "", cnpj: "", numero: "", chave: "", data: "", itens: [] }), "secundario"));
       raiz.append(qr, foto, mao);
+    }
+
+    /** A Fazenda às vezes não atende a nuvem: aí quem pergunta é o caixa da loja, que responde em segundos. */
+    async function pelaInternetDaLoja(pedido) {
+      limpar(raiz).append(el("h1", "Lançar uma compra"), el("p", "A Fazenda não atendeu a nuvem. O caixa da loja está buscando o cupom.", "vazio"));
+      for (let volta = 0; volta < 20; volta++) {
+        await new Promise((ok) => setTimeout(ok, 2500));
+        if (!raiz.isConnected) return new Promise(() => {});              // saiu da página: para de perguntar
+        const r = await api("/compra/cupom/" + pedido);
+        if (!r.esperando) return r;
+      }
+      throw new Error("O caixa da loja está desligado ou sem internet. Ligue o caixa e leia de novo, ou mande a foto da nota.");
     }
 
     async function prepararFoto(f) {

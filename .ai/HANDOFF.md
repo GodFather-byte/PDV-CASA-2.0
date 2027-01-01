@@ -7,9 +7,9 @@ programar", sem a tela do cliente e sem a maquininha. Guia: `docs/ESTOQUE_INTELI
 
 - **Não juntar na main antes de a 1.15.1 sair como piloto** (01/01, 09:20): a publicação usa o que estiver na main. Depois: subir a
   versão, escrever `core/novidades.py`, juntar (a nuvem publica sozinha) e só então gerar os caixas. A nuvem vai antes dos caixas.
-- **Falta a prova com um cupom de verdade**: ninguém confirmou ainda que a Fazenda de São Paulo responde para o servidor do Render. Se
-  recusar, o log mostra `Cupom: ... pedido recusado`; o caminho é o caixa (internet brasileira) fazer a consulta. A foto pela IA não
-  depende disso.
+- **Falta a prova com um cupom de verdade**: ninguém confirmou ainda que a Fazenda de São Paulo responde para o servidor do Render, nem
+  conferiu a leitura numa página real (o formato veio de projetos públicos). Se recusar a nuvem, o log mostra `Cupom: ... recusado` e o
+  caixa busca pela internet da loja (`cupom.ler`). A foto pela IA não depende disso.
 - **Dois caixas na mesma prateleira** (E&A Loja 2: `EA-SUPERACOES2` e `EA-SUPERACOESCX2`): a soma, a contagem e a compra são na nuvem; o
   caixa recebe `prateleira_dividida` na resposta do espelho e esconde a contagem do dia.
 - Números reais de dezembro que guiaram as regras: 81 produtos negativos no caixa 2, 51 doses e combos com estoque próprio, 20 produtos

@@ -8,8 +8,10 @@ Nada muda direto no caixa: contagem e compra viram comando da retaguarda, confer
 """
 from __future__ import annotations
 
+import json
 import math
 import re
+import time
 from datetime import datetime, timedelta
 from typing import NamedTuple
 
@@ -24,6 +26,7 @@ from src.core.erros import ErroNegocio
 
 DIAS_PARADO = 3                     # caixa que não manda notícia há mais que isto fica fora da soma: o saldo dele é velho
 LIMITE_ITENS = 250
+RECUSA_DURA_SEG = 30 * 60
 NAO_LANCAR = 0                      # produto_id de um item que a loja disse que não é mercadoria (detergente, sacola)
 
 
@@ -450,15 +453,53 @@ def _nomes(db: Session, chaves) -> list[str]:
     return [l.nome or l.chave_loja for l in db.query(Loja).filter(Loja.chave_loja.in_(list(chaves))).order_by(Loja.nome)]
 
 
-def ler_cupom(db: Session, chave: str, corpo: dict, irmas: list[str] = (), consultar=None) -> dict:
+_recusada_ate = 0.0                 # relógio monotônico: a Fazenda recusou a nuvem há pouco, então o caixa pergunta direto
+
+
+def ler_cupom(db: Session, chave: str, corpo: dict, autor: str, irmas: list[str] = ()) -> dict:
+    """A compra do cupom, ou {"pelo_caixa": pedido} quando a Fazenda não atende a nuvem e o caixa da loja foi perguntar."""
+    global _recusada_ate
     try:
         codigo = cupom_fiscal.ler_codigo(str(corpo.get("codigo") or "")[:600])
+        if time.monotonic() < _recusada_ate and (pedido := _pedir_ao_caixa(db, chave, codigo, autor)):
+            return {"pelo_caixa": pedido}
         soltar(db)                                       # a Fazenda pode demorar: a conexão não espera por ela
-        compra = (consultar or cupom_fiscal.consultar)(codigo)
+        compra = cupom_fiscal.consultar(codigo)
+        _recusada_ate = 0.0
     except cupom_fiscal.CupomForaDoAr as erro:
+        if erro.recusou:
+            _recusada_ate = time.monotonic() + RECUSA_DURA_SEG
+            if pedido := _pedir_ao_caixa(db, chave, codigo, autor):
+                return {"pelo_caixa": pedido}
         raise HTTPException(status_code=502, detail=str(erro)) from None
     except ErroNegocio as erro:
         raise HTTPException(status_code=422, detail=str(erro)) from None
+    return casar(db, chave, compra, irmas)
+
+
+def _pedir_ao_caixa(db: Session, chave: str, codigo: str, autor: str) -> int | None:
+    from backend import caixa_ao_vivo, retaguarda
+    esquema, _ = retaguarda.secao(db, chave, "esquema")
+    if not (esquema or {}).get("cupom"):
+        return None
+    return retaguarda.criar(db, chave, {"tipo": caixa_ao_vivo.TIPO_CUPOM, "dados": {"codigo": codigo}, "resumo": "Ler cupom de compra"},
+                            autor).id
+
+
+def cupom_do_caixa(db: Session, chave: str, ident: int, irmas: list[str] = ()) -> dict:
+    """A resposta do caixa: {"esperando": True} enquanto não chega. Sai do banco no dia seguinte (`caixa_ao_vivo.vencer`)."""
+    from backend import caixa_ao_vivo, retaguarda
+    c = db.query(retaguarda.RetaguardaComando).filter_by(id=ident, chave_loja=chave, tipo=caixa_ao_vivo.TIPO_CUPOM).first()
+    if c is None:
+        raise HTTPException(status_code=404, detail="O caixa não respondeu a tempo. Leia o cupom de novo ou mande a foto da nota.")
+    if c.situacao == "pendente":
+        return {"esperando": True}
+    try:
+        compra = json.loads(retaguarda._ler_json(c.resultado)) if c.situacao == "aplicado" and c.resultado else None
+    except (TypeError, ValueError):
+        compra = None
+    if not isinstance(compra, dict) or not isinstance(compra.get("itens"), list) or not compra["itens"]:
+        raise HTTPException(status_code=502, detail=c.detalhe or "O caixa não conseguiu ler este cupom. Mande a foto da nota.")
     return casar(db, chave, compra, irmas)
 
 
@@ -577,7 +618,12 @@ def rotas(router: APIRouter, prefixo: str, loja_da_sessao, autor: str, ao_criar=
     @router.post(prefixo + "/compra/cupom")
     def cupom(corpo: dict = Body(...), chave_loja: str = Depends(loja_da_sessao), outras: list = Depends(irmas),
               db: Session = Depends(get_db)):
-        return ler_cupom(db, chave_loja, corpo, outras)
+        return ler_cupom(db, chave_loja, corpo, autor, outras)
+
+    @router.get(prefixo + "/compra/cupom/{pedido}")
+    def cupom_pelo_caixa(pedido: int, chave_loja: str = Depends(loja_da_sessao), outras: list = Depends(irmas),
+                         db: Session = Depends(get_db)):
+        return cupom_do_caixa(db, chave_loja, pedido, outras)
 
     @router.post(prefixo + "/compra/foto")
     def foto(corpo: dict = Body(...), chave_loja: str = Depends(loja_da_sessao), db: Session = Depends(get_db)):

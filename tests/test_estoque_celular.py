@@ -38,6 +38,7 @@ class BaseCelular(BaseNuvem):
         super().setUp()
         mesma_hora(self)
         with nuvem.SessionLocal() as db:
+            estoque_loja._recusada_ate = 0.0
             for modelo in (nuvem_retaguarda.RetaguardaEspelho, nuvem_retaguarda.RetaguardaComando, estoque_loja.CompraVinculo,
                            estoque_loja.CompraLancada):
                 db.query(modelo).delete()
@@ -185,9 +186,36 @@ class TesteCompraPeloCupom(BaseCelular):
                              [db.query(nuvem.Loja).filter_by(chave_loja="ADEGA-2").one().nome])
             self.assertEqual(estoque_loja.casar(db, "ADEGA-1", dict(compra))["lancada_em"], [])
 
+    def test_fazenda_recusa_a_nuvem_e_o_caixa_busca_pela_internet_da_loja(self):
+        self.addCleanup(setattr, estoque_loja, "_recusada_ate", 0.0)
+        codigo = {"codigo": f"https://{cf.HOST}/qrcode?p={CHAVE}|3|1"}
+        with mock.patch.object(cf, "_abrir", side_effect=OSError("bloqueado")) as nuvem_tenta:
+            pedido = self.pedir("POST", "/compra/cupom", codigo)["pelo_caixa"]
+            self.assertEqual(nuvem_tenta.call_count, 2)
+            self.assertEqual(self.pedir("GET", f"/compra/cupom/{pedido}"), {"esperando": True})
+            segundo = self.pedir("POST", "/compra/cupom", codigo)["pelo_caixa"]             # recusada há pouco: nem tenta de novo
+            self.assertEqual(nuvem_tenta.call_count, 2)
+        with mock.patch.object(cf, "_abrir", return_value=COMPRA):
+            self.rodada()
+        lida = self.pedir("GET", f"/compra/cupom/{pedido}")
+        self.assertEqual((lida["emitente"], len(lida["itens"])), ("ATACADO MODELO LTDA", 4))
+        self.assertEqual(lida["itens"][0]["produto_id"], self.lata)
+        self.pedir("GET", "/compra/cupom/9999", status=404)
+        self.assertEqual(self.pedir("GET", "/comandos")["comandos"], [])                     # consulta não é alteração: fora da lista
+        self.pedir("GET", f"/compra/cupom/{segundo}")
+        terceiro = self.pedir("POST", "/compra/cupom", codigo)["pelo_caixa"]
+        with mock.patch.object(cf, "_abrir", side_effect=OSError("sem rede")):
+            self.rodada()
+        r = self.pedir("GET", f"/compra/cupom/{terceiro}", status=502)
+        self.assertIn("A Fazenda", r["detail"])
+        estoque_loja._recusada_ate = 0.0
+        self.assertIn("demora a aparecer", self.cupom("<html>nada</html>", status=502)["detail"])      # ela respondeu: o caixa ouviria o mesmo
+
     def test_erros_do_cupom_chegam_com_a_explicacao(self):
         self.assertIn("São Paulo", self.pedir("POST", "/compra/cupom", {"codigo": "https://exemplo.com/?p=1"}, 422)["detail"])
-        self.assertIn("recusou", self.cupom("Request Rejected", 502)["detail"])
+        with mock.patch.object(estoque_loja, "_pedir_ao_caixa", return_value=None):          # caixa antigo não sabe buscar
+            self.assertIn("recusou", self.cupom("Request Rejected", 502)["detail"])
+        estoque_loja._recusada_ate = 0.0
         self.assertEqual(self.http.post(ROTA + "/compra/cupom", json={"codigo": "x"}).status_code, 401)
 
     def test_nota_por_foto_passa_pela_mesma_conferencia(self):

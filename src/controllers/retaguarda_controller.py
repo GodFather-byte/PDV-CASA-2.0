@@ -53,10 +53,12 @@ CAMPOS_LOTE = ("codigo", "nome", "preco", "custo", "comissao", "comissao_pct", "
                "preco_atacado", "ncm", "ativo")
 TIPOS_COMANDO = ("cadastro.salvar", "cadastro.excluir", "estoque.movimento", "config.salvar", "produtos.importar",
                  "produtos.desfazer", "conta.incluir", "conta.alterar", "conta.quitar", "conta.desfazer", "conta.excluir",
-                 "caixa.parcial", "loja.logotipo", "compra.lancar")
+                 "caixa.parcial", "loja.logotipo", "compra.lancar", "cupom.ler")
 LIMITE_ITENS_COMPRA = 300
 TIPO_PARCIAL = "caixa.parcial"               # não altera nada: a folha vai junto com o resultado (sync/retaguarda.py)
 LIMITE_PARCIAL = 60_000
+TIPO_CUPOM = "cupom.ler"                     # também não altera nada: a compra lida vai junto com o resultado
+CUPONS_LIDOS: dict[int, str] = {}            # {comando: compra} à espera do envio. Só memória: se o programa fechar, o dono pede de novo
 
 
 def _campo_publico(c) -> dict:
@@ -158,6 +160,7 @@ class RetaguardaController:
                 "config": {"campos": config, "valores": {c["chave"]: self.banco.cfg(c["chave"]) for c in config}},
                 "logo": self._logo_publica(),
                 "compra": 1,                     # este caixa dá entrada numa compra inteira (`compra.lancar`)
+                "cupom": 1,                      # e consulta o cupom na Fazenda pela internet da loja (`cupom.ler`)
                 "estoque_tipos": list(TIPOS_ESTOQUE),
                 "contas": self.banco.cfg_bool("usar_contas", False),
                 "caderneta": self.banco.cfg_bool("usar_caderneta", False)}
@@ -322,6 +325,8 @@ class RetaguardaController:
             return self._movimento_estoque(dados)
         if tipo == "compra.lancar":
             return self._compra(dados)
+        if tipo == TIPO_CUPOM:
+            return self._ler_cupom(dados)
         if tipo == "config.salvar":
             return self._salvar_config(dados)
         if tipo.startswith("conta."):
@@ -840,6 +845,12 @@ class RetaguardaController:
             r = ImportacaoNFe(self.banco, self._gerente()).importar(previa, grupo, precos_venda=precos)
         self.ultimo_detalhe = f"Entraram {len(r['itens'])} itens" + (f", {r['criados']} novos no cadastro" if r["criados"] else "")
         return self.banco.valor("SELECT lancamento_id FROM importacoes_nfe WHERE chave = ?", (chave,))
+
+    def _ler_cupom(self, dados: dict) -> None:
+        """A Fazenda recusou a nuvem (servidor fora do Brasil): o caixa pergunta pela internet da loja."""
+        from src.core import cupom_fiscal
+        compra = cupom_fiscal.consultar(cupom_fiscal.ler_codigo(str(dados.get("codigo") or "")))
+        CUPONS_LIDOS[self._comando_id] = json.dumps(compra, ensure_ascii=False, separators=(",", ":"))
 
     def _zerar_antes_da_compra(self, ids: list[int]) -> None:
         """Saldo negativo é compra antiga que ninguém lançou. Somada em cima, a mercadoria de hoje sumiria dentro do buraco."""

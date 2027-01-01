@@ -29,7 +29,11 @@ _PARAMETRO = re.compile(r"^\d{44}(\|[0-9A-Za-z.,+/=-]{0,400}){0,8}$")       # cu
 
 
 class CupomForaDoAr(ErroNegocio):
-    """A Fazenda não respondeu ou recusou a consulta: vale tentar de novo, ou por outro caminho."""
+    """A Fazenda não respondeu ou recusou a consulta: vale tentar de novo, ou por outro caminho. `recusou`: não deu nem para
+    perguntar (bloqueio, rede), e de outra internet pode dar certo; falso quando ela respondeu que não achou o cupom."""
+    def __init__(self, mensagem: str, recusou: bool = False):
+        super().__init__(mensagem)
+        self.recusou = recusou
 
 
 def chave_valida(chave: str) -> bool:
@@ -89,13 +93,14 @@ def _abrir(url: str) -> str:
 def consultar(codigo: str, abrir=None) -> dict:
     """Busca e lê o cupom. `codigo` vem de `ler_codigo`. Tenta os dois endereços da consulta antes de desistir."""
     abrir = abrir or _abrir
-    recusou = False
+    recusou = falhou = False
     for base in CONSULTAS:
         try:
             pagina = abrir(base + quote(codigo, safe=""))          # com a barra vertical crua a Fazenda recusa o pedido
         except (HTTPError, URLError, OSError, ValueError, LookupError) as erro:
             # Sem a chave do cupom no registro: ela abre a compra inteira de alguém.
             log.warning("Cupom: %s não abriu (%s %s).", urlsplit(base).path, type(erro).__name__, getattr(erro, "code", "") or getattr(erro, "reason", ""))
+            falhou = True
             continue
         if "tabResult" in pagina:
             return ler_pagina(pagina, codigo[:44])
@@ -104,7 +109,7 @@ def consultar(codigo: str, abrir=None) -> dict:
         recusou = recusou or recusada
     raise CupomForaDoAr("A Fazenda recusou a consulta agora. Tente de novo em alguns minutos." if recusou else
                         "A Fazenda não devolveu este cupom. Compra de poucos minutos atrás demora a aparecer: tente de novo daqui a "
-                        "pouco, ou mande a foto.")
+                        "pouco, ou mande a foto.", recusou or falhou)
 
 
 # ---------------------------------------------------------------- leitura da página

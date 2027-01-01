@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 
 from src.controllers.estoque_inteligente_controller import CHAVE_PRATELEIRA
-from src.controllers.retaguarda_controller import CHAVE_LIGADA, TIPO_PARCIAL, RetaguardaController
+from src.controllers.retaguarda_controller import CHAVE_LIGADA, CUPONS_LIDOS, TIPO_CUPOM, TIPO_PARCIAL, RetaguardaController
 from src.core.erros import ErroNegocio
 
 CHAVE_AVISO = "retaguarda_na_nuvem"          # "S" quando a nuvem disse que há comando para buscar
@@ -135,6 +135,11 @@ def _resultado(banco, linha) -> dict:
             r["resultado"] = RetaguardaController(banco).parcial()
         except ErroNegocio as erro:                  # o turno fechou entre o pedido e a resposta
             r.update(situacao="recusado", detalhe=str(erro)[:300])
+    if linha["tipo"] == TIPO_CUPOM and linha["situacao"] == "aplicado":
+        if linha["id"] in CUPONS_LIDOS:
+            r["resultado"] = CUPONS_LIDOS[linha["id"]]
+        else:
+            r.update(situacao="recusado", detalhe="O caixa fechou antes de responder. Leia o cupom de novo.")
     return r
 
 
@@ -148,6 +153,7 @@ def empurrar_resultados(banco, http=None) -> int:
     confirmados = [i for i in (resposta.get("confirmados") or []) if type(i) is int]
     for ident in confirmados:
         banco.executar("UPDATE retaguarda_comandos SET aviso_ok = 1 WHERE id = ?", (ident,))
+        CUPONS_LIDOS.pop(ident, None)
     return len(confirmados)
 
 
