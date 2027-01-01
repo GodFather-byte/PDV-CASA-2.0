@@ -789,6 +789,18 @@ class JanelaCaixa(QMainWindow):
         self.btn_retomar.clicked.connect(self.retomar_espera)
         self.btn_retomar.hide()
         botoes.addWidget(self.btn_retomar)
+        self._do_celular = None                           # None: ainda não olhou (abrir o caixa não apita pelo que já estava lá)
+        self.btn_celular = QPushButton("")
+        self.btn_celular.setObjectName("rosa")
+        self.btn_celular.setToolTip("Vendas que os operadores mandaram do celular para receber aqui")
+        self.btn_celular.clicked.connect(self.receber_do_celular)
+        self.btn_celular.hide()
+        botoes.addWidget(self.btn_celular)
+        if self._quantidade_antes and not self.ctx.banco.remoto:
+            self._timer_celular = QTimer(self)
+            self._timer_celular.setInterval(3000)
+            self._timer_celular.timeout.connect(rede.tolerar_queda(self._mostrar_do_celular, "vendas do celular"))
+            self._timer_celular.start()
         botoes.addStretch(1)
         self.btn_pagar_garota = QPushButton("Pagar garota")
         self.btn_pagar_garota.setObjectName("rosa")
@@ -2546,6 +2558,22 @@ class JanelaCaixa(QMainWindow):
         guardadas = self.ctx.caixa.em_espera() if self._quantidade_antes else []
         self.btn_retomar.setVisible(bool(guardadas))
         self.btn_retomar.setText(f"Em espera ({len(guardadas)})")
+        self._mostrar_do_celular()
+
+    def _mostrar_do_celular(self) -> None:
+        fila = self.ctx.caixa.do_celular() if self._quantidade_antes else []
+        antes, agora = self._do_celular, {e["id"] for e in fila}
+        self._do_celular = agora
+        self.btn_celular.setVisible(bool(fila))
+        self.btn_celular.setText(f"Do celular ({len(fila)})")
+        novas = [e for e in fila if antes is not None and e["id"] not in antes]
+        if novas:
+            QApplication.beep()
+            self.avisar(f"Venda do celular para receber: {novas[-1]['quem']}, {fmt.fmt_brl(novas[-1]['total_cent'])}.", AMBAR)
+
+    def receber_do_celular(self) -> None:
+        self._continuar_guardada(self.ctx.caixa.do_celular(), "Vendas do celular", "Qual venda receber?",
+                                 "Venda do celular na tela. Receba como qualquer outra.")
 
     def deixar_em_espera(self) -> bool:
         if not self._pode_operar():
@@ -2564,14 +2592,16 @@ class JanelaCaixa(QMainWindow):
         return ok
 
     def retomar_espera(self) -> None:
+        self._continuar_guardada(self.ctx.caixa.em_espera(), "Vendas em espera", "Qual venda continuar?", "Venda retomada.")
+
+    def _continuar_guardada(self, guardadas: list, titulo: str, pergunta: str, aviso: str) -> None:
         if not self._pode_operar():
             return
-        guardadas = self.ctx.caixa.em_espera()
         if not guardadas:
             self.recarregar()
             return
         escolha = guardadas[0]["id"] if len(guardadas) == 1 else self.dialogos.escolher(
-            "Vendas em espera", "Qual venda continuar?",
+            titulo, pergunta,
             [(e["id"], f"{e['em'][11:16]} · {fmt.fmt_brl(e['total_cent'])} · {e['resumo']}") for e in guardadas])
         if escolha is None:
             return
@@ -2588,7 +2618,10 @@ class JanelaCaixa(QMainWindow):
         if ok:
             self.venda_id = escolha
             self._limpar_entrada()
-            self.avisar("Venda retomada.")
+            self.avisar(aviso)
+            if any(e["id"] == escolha and e.get("pix_sem_resposta") for e in guardadas):
+                self.dialogos.aviso("Pix sem resposta", "O cliente recebeu um QR Code desta venda e o banco ainda não respondeu. "
+                                    "Confira no aplicativo do Mercado Pago se ele já pagou antes de receber de novo.")
         self.recarregar()
         self.ent_codigo.setFocus()
 
@@ -4385,6 +4418,10 @@ class JanelaCaixa(QMainWindow):
         if self.ctx.caixa.em_espera():
             self.dialogos.aviso("Troca de turno", "Há venda em espera. Abra o botão Em espera e conclua ou cancele antes de "
                                                   "trocar o turno.")
+            return
+        if self.ctx.caixa.do_celular():
+            self.dialogos.aviso("Troca de turno", "Há venda do celular esperando. Abra o botão Do celular e receba ou cancele "
+                                                  "antes de trocar o turno.")
             return
         ok, _ = self._executar(self._descartar_se_vazia)
         if not ok:

@@ -72,6 +72,8 @@ def gerar_executavel(ed) -> None:
     comando += ["--add-data", f"{web_cozinha}{os.pathsep}cozinha_web"]
     web_totem = RAIZ / "src" / "totem" / "web"
     comando += ["--add-data", f"{web_totem}{os.pathsep}totem_web"]
+    web_movel = RAIZ / "src" / "movel" / "web"
+    comando += ["--add-data", f"{web_movel}{os.pathsep}movel_web"]
     comando.append(str(RAIZ / "src" / "app.py"))
     subprocess.run(comando, check=True, cwd=RAIZ)
     destino = RAIZ / "dist" / nome

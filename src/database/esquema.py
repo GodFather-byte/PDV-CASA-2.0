@@ -367,6 +367,19 @@ TABELAS = [
         operador_id INTEGER,
         impresso INTEGER
     )""",
+    # Venda feita no celular ou tablet de um operador (src/movel/). `chave` nasce no aparelho: repetir o envio não vende duas vezes.
+    """CREATE TABLE IF NOT EXISTS movel_vendas (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        chave TEXT NOT NULL UNIQUE,
+        venda_id INTEGER NOT NULL REFERENCES vendas(id) ON DELETE CASCADE,
+        operador_id INTEGER NOT NULL,
+        situacao TEXT NOT NULL CHECK (situacao IN ('aguardando_pix','no_caixa','assumida','pago','cancelado')),
+        cobranca_id INTEGER,
+        cliente TEXT NOT NULL DEFAULT '',
+        criado_em TEXT NOT NULL
+    )""",
+    "CREATE INDEX IF NOT EXISTS ix_movel_vendas_venda ON movel_vendas(venda_id)",
+    "CREATE INDEX IF NOT EXISTS ix_movel_vendas_situacao ON movel_vendas(situacao, criado_em)",
     "CREATE INDEX IF NOT EXISTS ix_totem_pedidos_venda ON totem_pedidos(venda_id)",
     "CREATE INDEX IF NOT EXISTS ix_totem_pedidos_criado ON totem_pedidos(criado_em, id)",
     # Comandos da retaguarda na nuvem já aplicados neste caixa (src/controllers/retaguarda_controller.py). `id` é o do
