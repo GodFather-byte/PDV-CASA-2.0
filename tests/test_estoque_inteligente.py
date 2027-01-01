@@ -1,6 +1,9 @@
 """O estoque inteligente: previsão por dia da semana, contagem do dia, compra com folga, sumiço e o raio-x do cadastro."""
+import os
+import tempfile
 import unittest
 from datetime import datetime, timedelta
+from unittest import mock
 from uuid import uuid4
 
 from src.controllers.estoque_controller import EstoqueController
@@ -9,6 +12,7 @@ from src.core import estoque_inteligente as ei
 from src.core import formatacao as fmt
 from src.core.erros import ErroNegocio, ErroPermissao
 from src.core.nomes_parecidos import palavras, semelhanca
+from src.database.conexao import BancoDados
 from tests.base import BaseTeste
 
 HOJE = "2026-12-31"                         # quinta-feira
@@ -436,6 +440,34 @@ class TesteRaioX(BaseLoja):
         r = self.esperto().resumo()
         self.assertEqual((r["conferido"], r["contar"], r["faltar"], r["comprar"], r["raio_x"]), (0, [], [], [], []))
         self.assertEqual(ACERTO_NEGATIVOS, "Acerto dos negativos")
+
+
+class TesteEnvioParaNuvem(BaseTeste):
+    def test_a_conta_so_e_refeita_quando_muda_algo_ou_passa_o_prazo(self):
+        from src.controllers import retaguarda_controller as rc
+        pasta = tempfile.TemporaryDirectory()
+        self.addCleanup(pasta.cleanup)
+        banco = BancoDados(os.path.join(pasta.name, "loja.db"))
+        self.addCleanup(banco.fechar)
+        self.banco, antes = banco, self.banco
+        try:
+            pid = self.novo_produto("CERVEJA", preco=800, estoque=True, qt=5)
+            adm = self.operador_adm()
+            with mock.patch.object(EstoqueInteligente, "para_a_nuvem", side_effect=lambda: {"n": 1}) as conta:
+                def secao():
+                    return rc.RetaguardaController(banco).estoque_inteligente()
+                secao()
+                banco.executar("UPDATE produtos SET qt_atual = 4 WHERE id = ?", (pid,))            # vendeu uma: a previsão é a mesma
+                secao()
+                self.assertEqual(conta.call_count, 1)
+                EstoqueInteligente(banco, adm).contar(pid, 9)
+                secao()
+                self.assertEqual(conta.call_count, 2)
+                with mock.patch.object(rc, "ESTOQUE_VALE_SEG", 0):
+                    secao()
+                self.assertEqual(conta.call_count, 3)
+        finally:
+            self.banco = antes
 
 
 if __name__ == "__main__":

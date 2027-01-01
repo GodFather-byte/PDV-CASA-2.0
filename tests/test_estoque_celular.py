@@ -220,11 +220,16 @@ class TesteCompraPeloCupom(BaseCelular):
 
     def test_nota_por_foto_passa_pela_mesma_conferencia(self):
         foto = {"tipo": "image/jpeg", "imagem_b64": base64.b64encode(b"\xff\xd8\xff\xe0foto").decode()}
+
+        def contratar(ativa):
+            with nuvem.SessionLocal() as db:
+                registro = ia._registro(db, "ADEGA-1")
+                registro.ativa, registro.cota_usos, registro.usos_mes = ativa, 5, 0
+                db.commit()
+        contratar(False)
+        self.addCleanup(contratar, False)
         self.assertIn("não está contratada", self.pedir("POST", "/compra/foto", foto, 403)["detail"])
-        with nuvem.SessionLocal() as db:
-            registro = ia._registro(db, "ADEGA-1")
-            registro.ativa, registro.cota_usos, registro.usos_mes = True, 5, 0
-            db.commit()
+        contratar(True)
         lido = {"fornecedor": "DISTRIBUIDORA DO ZÉ", "data": "2026-12-30", "desconto_total": 2, "itens": [
             {"nome": "Cerveja Skol lata 269ml", "quantidade": 12, "valor_total": 38}, {"nome": "", "quantidade": 1, "valor_total": 1},
             {"nome": "Linha borrada", "quantidade": -3, "valor_total": 1}, "lixo"]}

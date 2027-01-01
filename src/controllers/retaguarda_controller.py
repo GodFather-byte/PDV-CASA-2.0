@@ -15,6 +15,7 @@ Vale a alteração que chega por último, na retaguarda ou no caixa.
 from __future__ import annotations
 
 import re
+import time
 from contextlib import contextmanager
 
 import hashlib
@@ -58,6 +59,8 @@ LIMITE_ITENS_COMPRA = 300
 TIPO_PARCIAL = "caixa.parcial"               # não altera nada: a folha vai junto com o resultado (sync/retaguarda.py)
 LIMITE_PARCIAL = 60_000
 TIPO_CUPOM = "cupom.ler"                     # também não altera nada: a compra lida vai junto com o resultado
+ESTOQUE_VALE_SEG = 600
+ESTOQUE_FEITO: dict[str, tuple] = {}         # {banco: (marca, quando, seção)}
 CUPONS_LIDOS: dict[int, str] = {}            # {comando: compra} à espera do envio. Só memória: se o programa fechar, o dono pede de novo
 
 
@@ -223,7 +226,17 @@ class RetaguardaController:
             return {}
         from src.controllers.estoque_inteligente_controller import EstoqueInteligente
         try:
-            return EstoqueInteligente(self.banco, self._gerente()).para_a_nuvem()
+            loja = EstoqueInteligente(self.banco, self._gerente())
+            # A previsão não muda a cada cerveja vendida: refaz a cada 10 minutos, ou na hora em que entra compra ou contagem.
+            marca = (loja.hoje, loja.contagem_ligada(), self.banco.valor("SELECT COALESCE(MAX(id), 0) FROM lancamentos_estoque"),
+                     self.banco.valor("SELECT COUNT(*) FROM contagem_do_dia WHERE dia = ? AND situacao <> 'pendente'", (loja.hoje,)))
+            feita = ESTOQUE_FEITO.get(self.banco.caminho)
+            if feita and feita[0] == marca and time.monotonic() - feita[1] < ESTOQUE_VALE_SEG:
+                return feita[2]
+            dados = loja.para_a_nuvem()
+            if self.banco.caminho != ":memory:":
+                ESTOQUE_FEITO[self.banco.caminho] = (marca, time.monotonic(), dados)
+            return dados
         except Exception:  # noqa: BLE001 - a conta do estoque não segura o resto do espelho
             log.exception("Retaguarda: o resumo do estoque não pôde ser montado.")
             return {}
