@@ -224,6 +224,7 @@
         botao("combos", "Combos");
         botao("fichas", "Composição e escolhas");
         botao("contagem", "Contagem pelo celular");
+        botao("codigos", "Códigos e catálogo");
         botao("ia", "Cadastro com IA");
       }
     });
@@ -260,6 +261,7 @@
       else if (secao === "fichas") no = await telaFichas();
       else if (secao === "ia") no = await telaIa();
       else if (secao === "contagem") no = await telaContagem();
+      else if (secao === "codigos") no = await window.CodigosWill({ api, el, limpar, dinheiro, recado, estado, atualizarContador });
       else if (secao === "impressora") no = await telaImpressora();
       else if (secao === "config") no = telaConfig();
       else if (secao === "planilha") no = telaPlanilha();
@@ -3611,6 +3613,7 @@
     if (document.hidden || $("dialogo").open || !estado.visao || !estado.visao.pendentes || $("tela-app").hidden) return;
     if (document.activeElement && document.activeElement.tagName === "INPUT") return;
     if (estado.secao === "contagem") return;              // redesenhar a tela desligaria a câmera no meio da contagem
+    if (estado.secao === "codigos") return;               // e aqui apagaria o que a pessoa marcou
     if (estado.secao === "alteracoes") {
       atualizarContador().then(recarregar);
       return;

@@ -65,6 +65,18 @@ copiloto abre com o código de barras já escrito, você completa nome e preço 
 contagem** mostra sistema, contado e diferença; o estoque só muda em **Aplicar no estoque** (o caixa aplica na próxima
 sincronização). O que não foi contado fica como está. Fardo e combo não entram: conte a unidade.
 
+### Códigos e catálogo
+
+Para vender no leitor o que não tem embalagem (cigarro solto, dose, combo, bala). Feito de longe, pelo dono ou pelo fornecedor:
+
+1. **Dar código**: os produtos sem código aparecem em três grupos, com os sem embalagem já marcados. O código vai ao caixa pela fila
+   da retaguarda, em qualquer versão do programa. Nome, preço e estoque não mudam, e quem já tem código fica como está.
+2. **Imprimir o catálogo**: folha A4 dividida por tipo, para imprimir ou salvar em PDF. Dá para imprimir antes de o caixa receber.
+
+O código começa com 21 (faixa de uso interno) e sai do nome do produto: é o mesmo em todos os caixas da rede. Se outro caixa já tem o
+código daquele nome, usa esse. Número interno com zeros na frente (0000000000211) não conta como código e é trocado.
+O gerador do caixa (Etiquetas) usa o número do produto naquele computador e serve só para loja de um caixa.
+
 ### Composição e escolhas
 
 Em **Produtos e estoque > Composição e escolhas** dá para montar o que cada produto leva junto: os itens que saem do
