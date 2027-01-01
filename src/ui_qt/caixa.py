@@ -40,6 +40,7 @@ from src.core.posicao import nome as nome_posicao
 from src.hardware.impressora_termica import ErroImpressao
 from src.hardware.dispositivos import DispositivoIndisponivel
 from src.controllers.caixa_controller import LIMITE_PARTES_DIVISAO
+from src.controllers.tela_cliente_controller import quadro_da_venda
 from src.core.valor_pagamento import LIMITE_TROCO_CENT, ler_valor_pagamento
 from src.ui_qt import comissao
 from src.ui_qt.foto_produto import QuadroFoto
@@ -377,6 +378,8 @@ class JanelaCaixa(QMainWindow):
         self.consumo_marcado: list[dict] = []      # os drinks dela na comanda (vermelho), descontados no acerto
         self.lancando = "comissao"                 # no modo da linha de entrada: "comissao" ou "consumo" (drink da garota)
         self._divisao: tuple[int, list[int], int] | None = None    # (venda, partes, parte atual) do "Dividir conta"
+        self._recebendo_de: int | None = None      # a venda em que o operador entrou no pagamento (tela do cliente)
+        self._falhou_no_cliente = False
         self.janela_comissoes = None
         self.janela_fila = None
         self._quantidade_antes = self._caixa_de_adega()
@@ -1309,6 +1312,36 @@ class JanelaCaixa(QMainWindow):
         self._sugerir_valor()
         self.carregar_mesas()
         self._modulos_visiveis()
+        self._mostrar_ao_cliente(v, itens, pags)
+
+    # ---------------------------------------------------------------- tela do cliente
+    def _segunda_tela(self):
+        """A tela virada para o cliente, se estiver aberta. O caixa de treino usa outro banco: venda de mentira não aparece."""
+        principal = self._principal()
+        tela = getattr(principal.app, "segunda_tela", None) if principal is not None else None
+        return tela if tela is not None and tela.aberta and tela.banco is self.ctx.banco else None
+
+    def _mostrar_ao_cliente(self, v: dict | None, itens: list[dict], pags: list[dict]) -> None:
+        tela = self._segunda_tela()
+        if tela is None:
+            return
+        try:
+            tela.mostrar(quadro_da_venda(self.ctx.banco, v, itens, pags, ultimo_item=self._ultimo_item_id,
+                                         recebendo=v is not None and v["id"] == self._recebendo_de))
+        except Exception as erro:  # noqa: BLE001 - a tela do cliente nunca atrapalha a venda: anota uma vez e segue
+            if not self._falhou_no_cliente:
+                self._registrar_falha(erro)
+            self._falhou_no_cliente = True
+
+    def _vai_receber(self, vai: bool) -> None:
+        """O operador entrou no pagamento (ou voltou a lançar). Na mesa e na comanda é só aí que o total aparece ao cliente."""
+        venda = self.venda_id if vai else None
+        if venda == self._recebendo_de:
+            return
+        self._recebendo_de = venda
+        if self._segunda_tela() is not None:
+            v = self.venda()
+            self._mostrar_ao_cliente(v, self.ctx.caixa.itens(v["id"]) if v else [], self.ctx.caixa.pagamentos(v["id"]) if v else [])
 
     def _modulos_visiveis(self) -> None:
         """Rodízio e pré-pago só aparecem quando a casa liga o módulo (Configurações > Módulos), como no caixa clássico."""
@@ -3204,6 +3237,11 @@ class JanelaCaixa(QMainWindow):
             self._acomodar_itens(ev.size().width())           # o tamanho novo: a tabela ainda não se reorganizou
         if ev.type() == QEvent.Resize and obj is getattr(self, "lbl_dica_nav", None):
             self._acomodar_dicas(ev.size().width())
+        if ev.type() == QEvent.FocusIn:
+            if obj is getattr(self, "ent_codigo", None):
+                self._vai_receber(False)
+            elif obj in (getattr(self, "ent_valor", None), getattr(self, "cmb_forma", None)):
+                self._vai_receber(True)
         if ev.type() == QEvent.KeyPress:
             tecla = ev.key()
             # Pagamento só no teclado vale com ou sem mesas (adega e restaurante no balcão também):
@@ -3530,12 +3568,15 @@ class JanelaCaixa(QMainWindow):
     def _cobrar_pix(self, venda_id: int, cent: int) -> int | None:
         """Pix integrado ligado: abre o QR Code e espera o banco. Devolve a cobrança aprovada ou None."""
         from src.ui_qt.pix import cobrar
-        pix = self.pix
+        pix, tela = self.pix, self._segunda_tela()
         try:
-            return cobrar(pix, venda_id, cent, self, imprimir=pix.imprimir_qr)
+            return cobrar(pix, venda_id, cent, self, imprimir=pix.imprimir_qr, ao_gerar=tela.pix if tela is not None else None)
         except ErroNegocio as erro:
             self.dialogos.aviso("Pix", str(erro))
             return None
+        finally:
+            if tela is not None:
+                tela.fim_do_pix()
 
     def receber(self) -> None:
         if not self._pronto() or self._ocupado or self._fechando_venda:
@@ -3837,6 +3878,9 @@ class JanelaCaixa(QMainWindow):
 
     def _pos_fechamento(self, venda: dict) -> None:
         """A venda já está gravada: falha de impressão só é avisada (o cupom é mostrado na tela, nunca se perde)."""
+        tela = self._segunda_tela()
+        if tela is not None:
+            tela.obrigado(venda)                      # o troco aparece antes de o cupom sair
         if venda.get("modalidade") == "balcao" and venda.get("status") == "fechada" \
                 and self.ctx.banco.cfg_bool("cozinha_ao_pagar", False):
             try:
@@ -4520,4 +4564,5 @@ class JanelaCaixa(QMainWindow):
             self.janela_comissoes.close()
         self.janela_comissoes = None
         self._cancelamento_autorizado = None
+        self._mostrar_ao_cliente(None, [], [])            # caixa fechado: a tela do cliente volta à vitrine
         evento.accept()

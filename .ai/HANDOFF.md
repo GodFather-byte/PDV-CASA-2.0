@@ -1,4 +1,18 @@
-# Handoff: versão 1.15.1
+# Handoff: tela do cliente (entra na versão depois da 1.15.1)
+
+Dono, 31/12 20:33: "essa que mostra uma tela pro cliente ver eu achei top". Escolheu uma das 10 melhorias sugeridas; as outras nove e
+a leva seguinte esperam a palavra dele (lista no fim deste bloco).
+
+- **Tela do cliente** (PR 308): segundo monitor ou TV com a venda, o QR do Pix, o troco e, parada, a vitrine da loja. Dados em
+  `controllers/tela_cliente_controller.py`, desenho em `ui_qt/desenho_cliente.py`, janela e monitor em `ui_qt/tela_cliente.py`. Nasce
+  desligada; liga em Configurações > Tela do cliente. Falta ver numa TV de verdade.
+- **Não juntar na main antes de publicar a 1.15.1**, que sai da main. Ao juntar, subir `src/versao.py` e escrever `core/novidades.py`.
+- Sugeridas e ainda sem o sim dele, na ordem: retirada do dono no fechamento; botões de troco; troca rápida de operador (4 números ou
+  crachá); liberar pelo celular; leve junto; comanda pelo celular na boate; contagem do dia; reposição da geladeira; som e letra grande.
+  Depois: comprovante por QR, total da maquininha no fechamento, preços na TV, avaliação no Google, validade, meta do dia, pontos,
+  ingresso antecipado, reserva de mesa com sinal e painel de chamada.
+
+# Versão 1.15.1
 
 Dono, 31/12 18:21, depois de ver o caixa da E&A: "ficou top demais, depois pegar a ideia desse pra por nos outros mas só que sem
 exclusividade". É a **cara da loja** em todas as edições, junto com as correções que estavam na fila.

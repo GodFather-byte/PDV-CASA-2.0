@@ -1,9 +1,12 @@
-"""O caixa em miniatura nas cores escolhidas: em Configurações > Aparência a pessoa vê o resultado antes de salvar."""
-from PySide6.QtCore import QRectF, QSize, Qt
+"""As miniaturas das Configurações: a pessoa vê o resultado antes de salvar. O caixa nas cores escolhidas (Aparência) e a tela do
+cliente vendendo e parada (Tela do cliente)."""
+from PySide6.QtCore import QRect, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QLabel, QSizePolicy, QWidget
 
+from src.controllers.tela_cliente_controller import Linha, Quadro
 from src.core import cores_da_casa, visual_da_casa
+from src.ui_qt.desenho_cliente import Desenho, Vitrine
 from src.ui_qt.painel_mesas import CORES, FONTE
 from src.ui_qt.tema import por_logo
 
@@ -96,4 +99,43 @@ class AmostraVisual(QWidget):
         letra(x + 100, 84, 70, 28, "0,00", c["resumo_troco"], 17, True)
         caixa(x, 126, lado, 34, c["acao"], raio=7)
         letra(x, 126, lado, 34, "Fechar venda (F12)", c["sobre_marca"], 13, True, Qt.AlignmentFlag.AlignHCenter)
+        pintor.end()
+
+
+VENDA_DE_EXEMPLO = (Linha("CERVEJA LATA", "6", 450, 2700), Linha("GELO", "1", 1200, 1200), Linha("REFRIGERANTE 2L", "1", 1100, 1100))
+
+
+class AmostraCliente(QWidget):
+    """A tela do cliente em miniatura, lado a lado: durante a venda e com o caixa parado. Só desenho."""
+
+    ESPACO = 12
+
+    def __init__(self):
+        super().__init__()
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.setFixedHeight(190)
+        self.setAccessibleName("Amostra da tela do cliente")
+        self._desenho, self._vitrine, self._itens = Desenho(), Vitrine(), True
+
+    def sizeHint(self) -> QSize:
+        return QSize(620, 190)
+
+    def mostrar(self, vitrine: Vitrine, com_itens: bool) -> None:
+        self._vitrine, self._itens = vitrine, com_itens
+        self.update()
+
+    def quadros(self) -> list[QRect]:
+        largura = min((self.width() - self.ESPACO) // 2, 338)
+        return [QRect(i * (largura + self.ESPACO), 0, largura, largura * 9 // 16) for i in range(2)]
+
+    def paintEvent(self, _evento):
+        venda = Quadro(fase="venda", com_itens=self._itens, linhas=VENDA_DE_EXEMPLO if self._itens else (), nova=2,
+                       total_cent=sum(l.total_cent for l in VENDA_DE_EXEMPLO), titulo="")
+        pintor = QPainter(self)
+        for area, quadro in zip(self.quadros(), (venda, Quadro())):
+            pintor.save()
+            pintor.setClipRect(area)
+            pintor.translate(area.topLeft())
+            self._desenho.pintar(pintor, area.width(), area.height(), quadro, self._vitrine)
+            pintor.restore()
         pintor.end()

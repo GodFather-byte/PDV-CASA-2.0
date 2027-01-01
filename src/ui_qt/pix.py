@@ -136,8 +136,11 @@ class DialogoPix(QDialog):
         super().reject()
 
 
-def cobrar(pix, venda_id: int, valor_cent: int, parent=None, imprimir=None) -> int | None:
-    """Abre a janela. Devolve o id da cobrança aprovada, ou None se desistiu (ErroNegocio se não deu para gerar)."""
+def cobrar(pix, venda_id: int, valor_cent: int, parent=None, imprimir=None, ao_gerar=None) -> int | None:
+    """Abre a janela. Devolve o id da cobrança aprovada, ou None se desistiu (ErroNegocio se não deu para gerar).
+    `ao_gerar(copia_cola, valor_cent)` leva o mesmo QR para a tela do cliente."""
     dialogo = DialogoPix(pix, venda_id, valor_cent, parent, imprimir)
+    if ao_gerar is not None:
+        ao_gerar(dialogo.cobranca.get("copia_cola") or "", valor_cent)
     aprovado = dialogo.exec() == QDialog.DialogCode.Accepted and dialogo.situacao == "aprovado"
     return dialogo.cobranca["id"] if aprovado else None
