@@ -204,7 +204,7 @@ window.EstoqueWill = function (w) {
         caixa.checked = marcados.has(i.produto_id);
         caixa.addEventListener("change", () => { if (caixa.checked) marcados.add(i.produto_id); else marcados.delete(i.produto_id); somar(); });
         const textos = el("div");
-        textos.append(el("strong", i.nome), el("span", "tem " + numero(i.saldo) + ", deve vender " + numero(i.previsto) +
+        textos.append(el("strong", i.nome), el("span", "tem " + numero(i.saldo) + ", deve vender " + numero(i.previsto >= 10 ? Math.round(i.previsto) : i.previsto) +
           (i.duvidoso ? ". Conte antes" : ""), "suave"));
         marca.append(caixa, textos);
         const quanto = el("div", null, "estoque-quanto");
