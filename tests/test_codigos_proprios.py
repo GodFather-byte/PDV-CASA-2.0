@@ -46,7 +46,21 @@ class TesteRegras(unittest.TestCase):
             self.assertFalse(codigos_proprios.sem_embalagem(nome), nome)
         self.assertTrue(codigos_proprios.pacote("CERVEJA ORIGINAL CX C/ 8"))
         self.assertFalse(codigos_proprios.pacote("DOSE CHANCELER C/ RED BULL"))
-        self.assertEqual(codigos_proprios.secao_do_catalogo("DOSE 51", "DIVERSOS"), "Doses")
+
+    def test_secao_do_livro_vem_do_nome_e_depois_do_grupo(self):
+        secao = codigos_proprios.secao_do_livro
+        for nome, certa in (("DOSE 51", "Doses"), ("COCA COLA ORIGINAL 2L", "Refrigerantes, água e sucos"), ("PITEIRA GELO MEGA", "Tabacaria"),
+                            ("CERVEJA ORIGINAL", "Cervejas"), ("ENERGY DRINK 2L VIBE", "Energéticos"), ("SEDA SADHU X-LARGE", "Tabacaria")):
+            self.assertEqual(secao(nome, "DIVERSOS"), certa, nome)
+        self.assertEqual(secao("O CRIA", "DIVERSOS", "LANCHES"), "Lanches e adicionais")
+        self.assertEqual((secao("KING", "DIVERSOS", "CONVENIÊNCIA"), secao("KING", "DIVERSOS", "")), ("Conveniência", "Outros"))
+
+    def test_codigo_curto_cabe_no_atalho_e_atalho_da_pessoa_nao_e_codigo(self):
+        curto = codigos_proprios.gerar("TANQUERAY", {}, curto=True)
+        self.assertTrue(ean_valido(curto) and len(curto) == 8 and curto[0] == "2", curto)
+        self.assertEqual(codigos_proprios.codigo_curto(curto), curto)
+        for outro in ("TQ", "20000000", "", None, "77"):
+            self.assertEqual(codigos_proprios.codigo_curto(outro), "", outro)
 
 
 class TesteCodigosNaRede(_Rede):
@@ -105,6 +119,36 @@ class TesteCodigosNaRede(_Rede):
         self.assertEqual(self.lista()["CIGARRO SOLTO"]["outro_caixa"], "7891149103102")
         self.assertEqual(self.dar([self.solto]).json()["codigos"][str(self.solto)], "7891149103102")
 
+    def test_garrafa_vende_pelo_livro_e_pela_embalagem(self):
+        gin = self.novo_produto("GIN TANQUERAY 750ML", preco=14000, codigo="82")
+        self.sincronizar()
+        curto = self.dar([gin], todas=True).json()["codigos"][str(gin)]
+        self.assertEqual(len(curto), 8)
+        self.assertEqual(self.lista()["GIN TANQUERAY 750ML"]["codigo"], curto)                    # já na fila
+        self.sincronizar()
+        linha = self.banco.um("SELECT cbarra, atalho FROM produtos WHERE id = ?", (gin,))
+        self.assertEqual((linha["cbarra"] or "", linha["atalho"]), ("", curto))
+        self.banco.executar("UPDATE produtos SET cbarra = '5000291020706' WHERE id = ?", (gin,))  # alguém bipou a garrafa depois
+        for lido in (curto, "5000291020706"):
+            self.assertEqual(ProdutoController(self.banco).buscar_codigo(lido)["id"], gin, lido)
+
+    def test_atalho_escolhido_pela_pessoa_nao_e_trocado(self):
+        gin = self.novo_produto("GIN ROCKS", preco=3500, codigo="83")
+        self.banco.executar("UPDATE produtos SET atalho = 'RK' WHERE id = ?", (gin,))
+        self.sincronizar()
+        codigo = self.dar([gin]).json()["codigos"][str(gin)]
+        self.sincronizar()
+        linha = self.banco.um("SELECT cbarra, atalho FROM produtos WHERE id = ?", (gin,))
+        self.assertEqual((linha["cbarra"], linha["atalho"], len(codigo)), (codigo, "RK", 13))
+
+    def test_codigo_do_outro_caixa_que_aqui_ja_e_de_outro_produto(self):
+        """Lá 'CIGARRO SOLTO' tem o código que aqui é da SKOL LATA: ganha um próprio em vez de ficar sem."""
+        self.outro.executar("UPDATE produtos SET cbarra = NULL WHERE id = ?", (self.skol2,))
+        self.outro.executar("UPDATE produtos SET cbarra = '7891149101108' WHERE id = ?", (self.solto2,))
+        self.sincronizar()
+        r = self.dar([self.solto]).json()
+        self.assertEqual((r["repetidos"], r["codigos"][str(self.solto)][:2]), ([], "21"))
+
     def test_quem_tem_codigo_de_fabrica_nao_muda(self):
         self.assertEqual(self.dar([self.skol]).json()["enviados"], 0)
         self.sincronizar()
@@ -143,6 +187,7 @@ class TestePagina(unittest.TestCase):
                         (WEB / "index.html").read_text(encoding="utf-8").index('"app.js"'))
         self.assertIsNone(re.search(r"innerHTML|\.style\b", js))           # a política da página barra estilo no elemento
         self.assertIn("window.print()", js)
+        self.assertIn("montarLivro(prontos", js)
 
 
 if __name__ == "__main__":
