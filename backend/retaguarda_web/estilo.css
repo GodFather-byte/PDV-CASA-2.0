@@ -382,16 +382,17 @@ th .ordenar:hover, th .ordenar:focus-visible { text-decoration: underline; }
 #folha-catalogo { display: none; }
 @page { size: A4; margin: 10mm; }
 @media print {
+  /* Feita para plastificar: quadros todos do mesmo tamanho e branco em volta, para o leitor não pegar a barra do vizinho. */
   html, body { background: #fff; color: #000; margin: 0; padding: 0; }
   body > :not(#folha-catalogo) { display: none !important; }
   #folha-catalogo { display: block; font-family: Arial, sans-serif; color: #000; }
-  #folha-catalogo h1 { font-size: 15pt; margin: 0 0 3mm; }
-  #folha-catalogo h2 { font-size: 12pt; margin: 4mm 0 2mm; break-after: avoid; color: #000; }
-  .folha-grade { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3mm; padding-right: .6mm; }
-  .colunas-4 .folha-grade { grid-template-columns: repeat(4, 1fr); }
-  .folha-item { border: .3mm solid #999; border-radius: 1.5mm; padding: 2mm; text-align: center; break-inside: avoid;
-    display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 1mm; }
-  .folha-item strong { font-size: 10pt; line-height: 1.15; }
-  .folha-item svg { width: 46mm; max-width: 100%; height: 15mm; fill: #000; }
-  .folha-item span { font-size: 8pt; letter-spacing: .03em; }
+  #folha-catalogo h1 { font-size: 13pt; letter-spacing: 0; margin: 0 0 3mm; }
+  #folha-catalogo h2 { font-size: 12pt; letter-spacing: 0; margin: 0 0 3mm; padding: 1mm 2mm; background: #e6e6e6; break-after: avoid; color: #000; }
+  .folha-grade { display: grid; grid-template-columns: repeat(3, 58mm); column-gap: 8mm; row-gap: 7mm; margin-bottom: 6mm; }
+  .colunas-4 .folha-grade { grid-template-columns: repeat(4, 44mm); column-gap: 4.5mm; row-gap: 6mm; }
+  .folha-item { box-sizing: border-box; height: 33mm; border: .3mm solid #999; border-radius: 1.5mm; padding: 2mm 1mm; text-align: center;
+    overflow: hidden; break-inside: avoid; display: flex; flex-direction: column; align-items: center; justify-content: space-between; }
+  .folha-item strong { font-size: 10pt; line-height: 1.1; flex: 1; display: flex; align-items: center; }
+  .folha-item svg { flex: none; width: 52mm; max-width: 100%; height: 14mm; fill: #000; }
+  .folha-item span { font-size: 8pt; line-height: 1.2; margin-top: .8mm; letter-spacing: .03em; }
 }
