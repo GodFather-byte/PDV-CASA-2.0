@@ -381,6 +381,8 @@ class TesteDoisCaixasUmaPrateleira(_DoisCaixas):
         self.assertFalse(skol["duvidoso"])               # a compra entrou num caixa e o outro só vende: um negativo, a soma certa
         self.assertNotIn("negativos", {a["chave"] for a in q["raio_x"]})
         self.assertNotIn("faltas", q["dinheiro"])
+        lista = self.http.get(ROTA + "/contagem/produtos", headers=self.nav).json()["produtos"]
+        self.assertEqual(next(p["estoque"] for p in lista if p["nome"] == "SKOL LATA"), 20)          # a contagem com a câmera compara com a soma
         self.banco.executar("UPDATE produtos SET qt_atual = 4 WHERE id = ?", (self.skol,))
         self.sincronizar()
         q = self.ver()

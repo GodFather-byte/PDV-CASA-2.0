@@ -800,8 +800,8 @@ def _rotas_de_leitura_e_escrita(router: APIRouter, prefixo: str, loja_da_sessao,
         return resposta
 
     @router.get(prefixo + "/contagem/produtos")
-    def produtos_da_contagem(chave_loja: str = Depends(loja_da_sessao), db: Session = Depends(get_db)):
-        return produtos_para_contagem(db, chave_loja)
+    def produtos_da_contagem(chave_loja: str = Depends(loja_da_sessao), outras: list = Depends(irmas), db: Session = Depends(get_db)):
+        return estoque_loja.produtos_da_contagem(db, chave_loja, outras)
 
     @router.post(prefixo + "/contagem")
     def aplicar_contagem(corpo: dict = Body(...), chave_loja: str = Depends(loja_da_sessao), outras: list = Depends(irmas),

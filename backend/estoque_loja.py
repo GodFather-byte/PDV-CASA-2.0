@@ -336,6 +336,19 @@ def para_a_ia(db: Session, chave: str, irmas: list[str], ver: str, dias=7, orcam
 
 
 # ---------------------------------------------------------------- contagem pelo celular
+def produtos_da_contagem(db: Session, chave: str, irmas: list[str]) -> dict:
+    """A lista da contagem com a câmera. Com dois caixas na prateleira, o saldo que se compara é a soma."""
+    from backend import retaguarda
+    resposta = retaguarda.produtos_para_contagem(db, chave)
+    if irmas:
+        principal, juntos, _ = fotos_da_loja(db, chave, irmas)
+        if juntos:
+            saldos = {c.item.produto_id: c.item.saldo for c in contas(principal, juntos)}
+            for p in resposta["produtos"]:
+                p["estoque"] = saldos.get(p["id"], p["estoque"])
+    return resposta
+
+
 def contar(db: Session, chave: str, irmas: list[str], corpo: dict, autor: str, ao_criar=None) -> dict:
     """Cada produto contado vira um movimento de contagem, com a hora em que a prateleira foi olhada. Loja com dois caixas na
     mesma prateleira: o total contado é dividido entre eles pelo quanto cada um vende, e a soma continua certa."""
