@@ -7,8 +7,8 @@
 O que roda:
   1. Fumaça do caixa (sempre): venda, pagamento, troco, fechamento, troca de forma, recebimento direto e as
      propriedades do dinheiro e do estoque. É o fluxo que não pode quebrar em loja nenhuma.
-  2. Os testes ligados ao que mudou: o teste com o mesmo nome do arquivo, todo teste que importa o módulo alterado e os que
-     varrem a pasta ou a versão do banco sem importar (`VARREM`).
+  2. Os testes ligados ao que mudou: o teste com o mesmo nome do arquivo, todo teste que importa o módulo alterado, os que herdam a
+     base desses testes (o módulo chega a eles por ela) e os que varrem a pasta ou a versão do banco sem importar (`VARREM`).
   3. `node --check` em cada .js alterado.
 No fim imprime a linha "Verificado: ..." para colar na mensagem do commit (ou "Verificado: nenhum" se nada rodou).
 Saída com código 1 se algo falhou.
@@ -52,7 +52,7 @@ def modulo(caminho: str) -> str | None:
 
 
 def testes_para(arquivos: list[str]) -> list[str]:
-    testes = set()
+    testes, diretos = set(), set()
     todos = {t.stem: t.read_text(encoding="utf-8", errors="ignore") for t in sorted((RAIZ / "tests").glob("test_*.py"))}
     for arq in arquivos:
         for comeco, marcas in VARREM:
@@ -66,10 +66,13 @@ def testes_para(arquivos: list[str]) -> list[str]:
             continue
         curto = mod.rsplit(".", 1)[-1]
         if (RAIZ / "tests" / f"test_{curto}.py").exists():
-            testes.add(f"tests.test_{curto}")
+            diretos.add(f"test_{curto}")
         padrao = re.compile(rf"(from|import)\s+{re.escape(mod)}\b|from\s+{re.escape(mod.rsplit('.', 1)[0])}\s+import\s+[^\n]*\b{curto}\b")
-        testes.update(f"tests.{nome}" for nome, texto in todos.items() if padrao.search(texto))
-    return sorted(testes)
+        diretos.update(nome for nome, texto in todos.items() if padrao.search(texto))
+    if diretos:
+        herda = re.compile(rf"from\s+tests\.({'|'.join(map(re.escape, sorted(diretos)))})\s+import\b")
+        diretos |= {nome for nome, texto in todos.items() if herda.search(texto)}
+    return sorted(testes | {f"tests.{nome}" for nome in diretos})
 
 
 def rodar(cmd: list[str], rotulo: str) -> bool:

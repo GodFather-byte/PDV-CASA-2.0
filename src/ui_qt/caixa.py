@@ -2114,6 +2114,8 @@ class JanelaCaixa(QMainWindow):
         return faltam
 
     def contagem_do_dia(self) -> None:
+        if not self._pode_operar():
+            return
         from src.ui_qt.estoque_inteligente import JanelaEstoqueInteligente
         ok, janela = self._executar(lambda: JanelaEstoqueInteligente(self.ctx, self, "contar", so_contagem=True))
         if not ok:
