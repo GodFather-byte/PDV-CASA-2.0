@@ -36,6 +36,23 @@ class Versao:
 
 
 VERSOES: tuple[Versao, ...] = (
+    Versao("1.16.0", "2027-01-02", (
+        Item("Contagem do dia", "O sistema escolhe 5 produtos que parecem errados e pede para contar, sem mostrar o saldo. Dá para contar "
+             "com a loja vendendo. Fica em Operações, no caixa, e na tela inicial."),
+        Item("O que vai faltar e o que comprar", "A previsão usa a venda de cada dia da semana e diz quando cada produto acaba. A lista de "
+             "compra sai para os dias que você escolher, ou para o dinheiro que tem. Fica em Produtos e estoque, Estoque inteligente.",
+             nivel=3),
+        Item("Dose que baixa a garrafa", "O Raio-x mostra as doses que vendem sem descer a garrafa e liga todas de uma vez, com os ml lidos "
+             "do nome. Ele também acerta saldo negativo e mostra combo e produto sem custo.", nivel=4),
+        Item("O que o estoque custou", "Em Estoque inteligente, Dinheiro: quanto deixou de vender por falta, o que sumiu entre uma contagem "
+             "e outra e o que está parado.", nivel=4),
+        Item("Compra pelo QR do cupom", "Pelo celular, aponte a câmera para o cupom da compra: os itens entram no estoque com o custo, e o "
+             "que subiu de preço aparece na hora. Também lê a foto da nota. Precisa do caixa na versão 1.16.0.", "painel"),
+        Item("Estoque no celular", "O que contar hoje, o que vai faltar e o pedido pronto para o WhatsApp do fornecedor. Loja com dois "
+             "caixas vê a soma dos dois. Precisa do caixa na versão 1.16.0.", "painel"),
+        Item("Aviso do que vai acabar", "De manhã o celular avisa o que mais vende e acaba até amanhã. Liga e desliga em Avisos no "
+             "celular.", "painel"),
+    )),
     Versao("1.15.1", "2026-12-31", (
         Item("O caixa com a cara da loja", "A logo cadastrada ocupa a tela de entrada, o alto do caixa e o fundo da venda, e os botões e "
              "o total ficam na cor dela. Quem ainda não tem logo fica no verde."),
