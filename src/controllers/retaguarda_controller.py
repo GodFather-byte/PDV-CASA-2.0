@@ -870,8 +870,9 @@ class RetaguardaController:
         from src.controllers.estoque_inteligente_controller import EstoqueInteligente
         negativos = [i for i in dict.fromkeys(ids) if float(self.banco.valor(
             "SELECT qt_atual FROM produtos WHERE id = ? AND controla_estoque = 1 AND ativo = 1", (i,), 0) or 0) < 0]
-        if negativos:
-            EstoqueInteligente(self.banco, self._gerente()).zerar_negativos(negativos)
+        loja = EstoqueInteligente(self.banco, self._gerente())
+        if negativos and not loja.prateleira_com():            # com dois caixas, o negativo de um é coberto pelo outro
+            loja.zerar_negativos(negativos)
 
     def _salvar_config(self, dados: dict) -> None:
         valores = dados.get("valores")

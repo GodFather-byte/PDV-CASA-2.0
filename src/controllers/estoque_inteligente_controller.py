@@ -347,7 +347,9 @@ class EstoqueInteligente:
                 "texto": "A dose tem um estoque só dela. Você vende a dose e a garrafa continua cheia no sistema"
                          + (f": foram {q(vendidas)} doses em 30 dias." if vendidas else "."),
                 "produtos": soltas, "conserto": "Ligar à garrafa"})
-        negativos = [p for p in self.mercadorias if p.saldo < 0]
+        # Com a prateleira dividida, negativo aqui é venda que a compra lançada no outro caixa cobre: quem julga é a soma, no celular.
+        divide = bool(self.prateleira_com())
+        negativos = [] if divide else [p for p in self.mercadorias if p.saldo < 0]
         if negativos:
             achados.append({
                 "chave": "negativos", "titulo": f"{_plural(len(negativos), 'produto', 'produtos')} com saldo negativo",
@@ -368,7 +370,7 @@ class EstoqueInteligente:
                 "texto": "Adicional, taxa e entrada não se contam nem se compram: o saldo só desce. Sem o controle, continuam vendendo igual.",
                 "produtos": [{"produto_id": p.id, "nome": p.nome, "detalhe": q(p.saldo)} for p in servicos],
                 "conserto": "Parar de controlar"})
-        nunca = [p for p in self.mercadorias if not p.situacao.ja_entrou and p.ritmo.media > 0 and p.saldo >= 0]
+        nunca = [] if divide else [p for p in self.mercadorias if not p.situacao.ja_entrou and p.ritmo.media > 0 and p.saldo >= 0]
         if nunca:
             achados.append({
                 "chave": "nunca_entrou", "titulo": _plural(len(nunca), "produto vende e nunca teve entrada",
@@ -387,6 +389,9 @@ class EstoqueInteligente:
 
     def zerar_negativos(self, ids: list[int] | None = None) -> int:
         """Leva os saldos negativos para zero, tudo ou nada. Não é contagem: o produto continua pedindo uma."""
+        if self.prateleira_com():
+            raise ErroNegocio(f"Este caixa divide a prateleira com {self.prateleira_com()}: zerar aqui estragaria a soma dos dois. Conte "
+                              "pelo celular do dono.")
         alvos = [r["id"] for r in self.banco.todos(
             "SELECT id FROM produtos WHERE controla_estoque = 1 AND ativo = 1 AND qt_atual < 0 ORDER BY nome")]
         if ids is not None:

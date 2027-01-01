@@ -159,7 +159,9 @@ class PaginaHoje(_Pagina):
         faltam = sum(c["situacao"] == "pendente" for c in lista)
         principais = sum(p.situacao.classe == "A" and p.motivo is not None for p in loja.mercadorias)
         por_dia = loja.contagem_ligada()
-        if not loja.produtos:
+        if loja.prateleira_com():
+            self.plano.setText("Esta nota é só deste caixa. A da loja inteira está no celular do dono.")
+        elif not loja.produtos:
             self.plano.setText("Nenhum produto controla estoque ainda. Marque \"Controla estoque\" no cadastro dos que mais vendem.")
         elif principais and por_dia:
             dias = -(-principais // por_dia)

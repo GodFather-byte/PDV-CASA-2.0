@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QApplication
 
 from src.controllers.contexto import Contexto
 from src.controllers.estoque_inteligente_controller import EstoqueInteligente
-from src.core.erros import ErroPermissao
+from src.core.erros import ErroNegocio, ErroPermissao
 from src.ui_qt import estoque_inteligente as tela
 from src.ui_qt.tema import aplicar
 from tests.test_estoque_inteligente import BaseLoja
@@ -233,6 +233,10 @@ class TestePrateleiraDividida(BaseJanela):
         self.assertTrue(p.campo.isHidden())
         j.abrir("hoje")
         self.assertTrue(j.paginas["hoje"].btn_contar.isHidden())
+        self.assertIn("só deste caixa", j.paginas["hoje"].plano.text())
+        self.assertNotIn("negativos", {a["chave"] for a in j.loja.raio_x()})             # quem julga o negativo é a soma
+        with self.assertRaises(ErroNegocio):
+            j.loja.zerar_negativos()
         self.assertTrue(any("divide a prateleira com CAIXA DE CIMA" in w.text() for w in j.findChildren(type(texto("")))))
         self.banco.cfg_set(CHAVE_PRATELEIRA, "")
         self.assertFalse(self.janela("contar").paginas["contar"].campo.isHidden())
