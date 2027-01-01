@@ -72,6 +72,7 @@ Para vender no leitor o que não tem embalagem (cigarro solto, dose, combo, bala
 1. **Dar código**: os produtos sem código aparecem em três grupos, com os sem embalagem já marcados. O código vai ao caixa pela fila
    da retaguarda, em qualquer versão do programa. Nome, preço e estoque não mudam, e quem já tem código fica como está.
 2. **Imprimir o catálogo**: folha A4 dividida por tipo, para imprimir ou salvar em PDF. Dá para imprimir antes de o caixa receber.
+   Os quadros têm o mesmo tamanho e folga em volta, para plastificar; para bipar, prefira 3 por linha.
 
 O código começa com 21 (faixa de uso interno) e sai do nome do produto: é o mesmo em todos os caixas da rede. Se outro caixa já tem o
 código daquele nome, usa esse. Número interno com zeros na frente (0000000000211) não conta como código e é trocado.
