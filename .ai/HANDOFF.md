@@ -1,4 +1,22 @@
-# Handoff: versão 1.15.1
+# Handoff: estoque inteligente (branch `estoque-inteligente`) e versão 1.15.1
+
+## Estoque inteligente: pronto na branch, fora das lojas
+
+Dono, 31/12 22:21: "quero mais atualizações na questão de controle de estoque, o que há de mais moderno no mundo que você possa
+programar", sem a tela do cliente e sem a maquininha. Guia: `docs/ESTOQUE_INTELIGENTE.md`.
+
+- **Não juntar na main antes de a 1.15.1 sair como piloto** (01/01, 09:20): a publicação usa o que estiver na main. Depois: subir a
+  versão, escrever `core/novidades.py`, juntar (a nuvem publica sozinha) e só então gerar os caixas. A nuvem vai antes dos caixas.
+- **Falta a prova com um cupom de verdade**: ninguém confirmou ainda que a Fazenda de São Paulo responde para o servidor do Render. Se
+  recusar, o log mostra `Cupom: ... pedido recusado`; o caminho é o caixa (internet brasileira) fazer a consulta. A foto pela IA não
+  depende disso.
+- **Dois caixas na mesma prateleira** (E&A Loja 2: `EA-SUPERACOES2` e `EA-SUPERACOESCX2`): a soma, a contagem e a compra são na nuvem; o
+  caixa recebe `prateleira_dividida` na resposta do espelho e esconde a contagem do dia.
+- Números reais de dezembro que guiaram as regras: 81 produtos negativos no caixa 2, 51 doses e combos com estoque próprio, 20 produtos
+  fazem de 57% a 72% da venda.
+- Ideias que ficaram para depois: garrafa aberta (rendimento em doses), validade, reposição da geladeira, contagem por voz.
+
+# Versão 1.15.1
 
 Dono, 31/12 18:21, depois de ver o caixa da E&A: "ficou top demais, depois pegar a ideia desse pra por nos outros mas só que sem
 exclusividade". É a **cara da loja** em todas as edições, junto com as correções que estavam na fila.
