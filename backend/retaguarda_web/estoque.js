@@ -266,10 +266,20 @@ window.EstoqueWill = function (w) {
   }
   /** Devolve {no, parar}. Usa o leitor do próprio navegador; no iPhone, que não tem, lê o QR pelo jsQR. */
   function camera(formatos, aoLer, aoFalhar) {
-    const video = el("video");
+    const visor = el("div", null, "compra-visor"), video = el("video");
     video.setAttribute("playsinline", "");
     video.muted = true;
-    let fluxo = null, relogio = 0, fim = false;
+    const lanterna = botao("Ligar a lanterna", acender, "secundario");          // bar é escuro; só aparece no celular que deixa
+    lanterna.hidden = true;
+    visor.append(video, el("p", "Enquadre o quadradinho inteiro, a um palmo de distância.", "suave"), lanterna);
+    let fluxo = null, relogio = 0, fim = false, acesa = false;
+    async function acender() {
+      try {
+        await fluxo.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: !acesa }] });
+        acesa = !acesa;
+        lanterna.textContent = acesa ? "Apagar a lanterna" : "Ligar a lanterna";
+      } catch (_) { lanterna.hidden = true; }
+    }
     const parar = () => { fim = true; clearTimeout(relogio); if (fluxo) fluxo.getTracks().forEach((t) => t.stop()); fluxo = null; };
     (async () => {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return aoFalhar("Este navegador não abre a câmera. Digite o código ou cole o link.");
@@ -285,6 +295,8 @@ window.EstoqueWill = function (w) {
         fluxo = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 } }, audio: false });
       } catch (_) { return aoFalhar("Não consegui abrir a câmera. Libere a câmera para este site ou cole o link do cupom."); }
       if (fim) return parar();
+      const faixa = fluxo.getVideoTracks()[0];
+      lanterna.hidden = !(faixa && faixa.getCapabilities && faixa.getCapabilities().torch);
       video.srcObject = fluxo;
       try { await video.play(); } catch (_) { /* toca sozinho */ }
       const quadro = document.createElement("canvas");
@@ -310,7 +322,7 @@ window.EstoqueWill = function (w) {
       };
       olhar();
     })();
-    return { no: video, parar: parar };
+    return { no: visor, parar: parar };
   }
 
   // ---------------------------------------------------------------- página Compra
@@ -346,12 +358,13 @@ window.EstoqueWill = function (w) {
       const ligar = botao("Ler o QR do cupom", () => {
         aviso.textContent = "";
         ligar.hidden = true;
-        cam = camera(["qr_code"], (lido) => buscar(lido), (motivo) => { aviso.textContent = motivo; ligar.hidden = false; limpar(lugar); });
-        limpar(lugar).append(cam.no);
+        const fechar = () => { pararCamera(); ligar.hidden = false; limpar(lugar); };
+        cam = camera(["qr_code"], (lido) => buscar(lido), (motivo) => { fechar(); aviso.textContent = motivo; });
+        limpar(lugar).append(cam.no, botao("Fechar a câmera", fechar, "discreto"));
       });
       const colar = el("form", null, "compra-colar");
       const codigo = campo("text", "Link ou chave do cupom");
-      codigo.placeholder = "Ou cole o link, ou os 44 números";
+      codigo.placeholder = "Link ou os 44 números";
       const ir = el("button", "Buscar", "botao secundario");
       ir.type = "submit";
       colar.append(codigo, ir);
