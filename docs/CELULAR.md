@@ -22,9 +22,32 @@ Wi-Fi da loja (`http://IP-DO-CAIXA:8768/vender/`). Não libere esta porta na int
 - O turno não troca com venda do celular aberta.
 - O computador precisa estar com o PDV aberto. Sem internet, vende e manda para o caixa; só o Pix para.
 
+## Leitor de código de barras
+
+**Ler código** usa a câmera do aparelho (`web/leitor/`, zxing-wasm, licença MIT, tudo local). No endereço comum (`http`, 8768) o navegador
+só permite uma foto por código. Em **Mais opções > Ligar o leitor contínuo** abre o endereço `https` (porta seguinte, 8769), onde a câmera
+fica aberta lendo um produto atrás do outro. O certificado é feito no próprio caixa (`movel_https.pem`, ao lado do banco): o
+aparelho avisa uma vez que a conexão não é particular.
+
+## Supervisor: estoque e produtos
+
+**Mais opções > Estoque e produtos**: contar, dar entrada, lançar perda, mudar preço, pôr código de barras e cadastrar produto. Vale no
+caixa na hora. Operador sem nível digita a senha de supervisor, que libera só aquele aparelho por 10 minutos sem uso. Os níveis são os
+do computador (Configurações > Acessos); contagem, entrada e perda pedem nível 4. Na loja com dois caixas na mesma prateleira, a
+contagem acerta só o saldo deste caixa: a tela avisa.
+
+## Cozinha em outro andar
+
+Lanche é subgrupo com **Imprimir em outra impressora** (`docs/ADEGA_COM_COZINHA.md`). Na venda aparecem as abas Tudo, Adega e Lanches.
+No computador de cima: abra o mesmo endereço, entre e vá em **Mais opções > Cozinha**. Mostra o que preparar, toca ao chegar pedido, e
+tem Começar, Pronto e Reimprimir. Marque **Imprimir as comandas neste aparelho**: cada comanda sai uma vez só
+(`cozinha_comandas`), na impressora padrão. Para não perguntar a cada papel, use o atalho do Chrome mostrado na tela
+(`--kiosk-printing`). O aparelho volta direto para a Cozinha ao ser aberto. Precisa estar na mesma rede do caixa.
+
+Se a impressora remota do caixa já manda papel para cima, ligue só um dos dois, ou a comanda sai em dobro.
+
 ## O que ainda não faz
 
-Ler código com a câmera e vender com o computador desligado: o navegador só libera isso em página com https, então dependem do
-aplicativo Android. Leitor Bluetooth funciona no campo de busca.
+Vender com o computador do caixa desligado (depende do aplicativo Android) e cozinha em outra rede, pela internet.
 
-Testes: `tests.test_movel` e `tests.test_qt_movel`.
+Testes: `tests.test_movel`, `tests.test_movel_gerencia` e `tests.test_qt_movel`.

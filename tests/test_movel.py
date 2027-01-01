@@ -233,7 +233,7 @@ class TesteVendasMovel(BaseMovel):
             configurar(self.banco, True, 80, self.adm)
 
 
-class TesteServidorMovel(BaseMovel):
+class BaseServidorMovel(BaseMovel):
     """A página de verdade, por HTTP, com o banco em arquivo e vários aparelhos ao mesmo tempo."""
 
     def setUp(self):
@@ -267,6 +267,8 @@ class TesteServidorMovel(BaseMovel):
         self.assertIn("HttpOnly", cab["Set-Cookie"])
         return cab["Set-Cookie"].split(";")[0]
 
+
+class TesteServidorMovel(BaseServidorMovel):
     def test_pagina_abre_e_dados_so_com_login(self):
         for arquivo in ("", "app.js", "estilo.css", "cores.css", "manifest.json"):
             self.assertEqual(self.pedir(arquivo)[0], 200, arquivo)

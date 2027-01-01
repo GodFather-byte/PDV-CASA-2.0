@@ -23,6 +23,7 @@ from src.controllers.opcoes_produto_controller import OpcoesProdutoController
 from src.controllers.pix_controller import PixController
 from src.controllers import ficha_sangria
 from src.core import formatacao as fmt
+from src.core import setor_venda
 from src.core.erros import ErroEstoqueInsuficiente, ErroNegocio
 from src.porteiro.servico import png_qr
 from src.totem.pedidos import forma_pix
@@ -54,7 +55,7 @@ class VendasMovel:
         nomes_casco = {}
         produtos = []
         for r in self.banco.todos(
-                """SELECT p.*, s.nome AS grupo, f.sha256 AS foto FROM produtos p JOIN subgrupos s ON s.id = p.subgrupo_id
+                """SELECT p.*, s.nome AS grupo, s.impressora_remota AS da_cozinha, f.sha256 AS foto FROM produtos p JOIN subgrupos s ON s.id = p.subgrupo_id
                    LEFT JOIN produto_fotos f ON f.produto_id = p.id
                    WHERE p.ativo = 1 AND p.venda = 1 ORDER BY p.nome"""):
             p = dict(r)
@@ -71,6 +72,8 @@ class VendasMovel:
                     "codigos": [c for c in (str(p["codigo"] or "").lstrip("0"), p["cbarra"], p["atalho"]) if c]}
             if p["preco_gelada_cent"]:
                 item["gelada_cent"] = int(self.caixa.produtos.preco_gelada_vigente(p))
+            if p["da_cozinha"]:
+                item["cozinha"] = True
             if p["foto"]:
                 item["foto"] = p["foto"][:12]
             if p["aceita_decimal"]:
@@ -88,7 +91,7 @@ class VendasMovel:
                                    "escolhas": [{"id": o["id"], "nome": o["nome"], "preco_cent": int(o["preco_cent"])}
                                                 for o in g["opcoes"]]} for g in grupos]
             produtos.append(item)
-        return {"produtos": produtos}
+        return {"produtos": produtos, "setor": setor_venda.nome_principal(self.banco)}
 
     def foto(self, produto_id: int) -> bytes | None:
         r = self.banco.um("SELECT miniatura FROM produto_fotos WHERE produto_id = ?", (produto_id,))
@@ -348,8 +351,15 @@ class VendasMovel:
                  "cancelada": m["status"] == "cancelada"}
         if m["situacao"] == "aguardando_pix":
             saida["copia_cola"] = m["copia_cola"] or ""
+        elif m["preparo"]:                               # "entregue" na cozinha é o lanche pronto para quem vendeu
+            situacoes = set(m["preparo"].split(","))
+            saida["cozinha"] = ("pronto" if situacoes == {"entregue"} else "preparando" if situacoes != {"pendente"} else "na fila")
         return saida
 
 
-_LER = """SELECT m.*, v.status, v.total_cent, v.cupom, c.copia_cola FROM movel_vendas m JOIN vendas v ON v.id = m.venda_id
+_LER = """SELECT m.*, v.status, v.total_cent, v.cupom, c.copia_cola,
+                 (SELECT GROUP_CONCAT(DISTINCT i.status_preparo) FROM itens_venda i JOIN produtos_historico pr ON pr.id = i.produto_id
+                  JOIN subgrupos s ON s.id = pr.subgrupo_id
+                  WHERE i.venda_id = v.id AND i.cancelado = 0 AND s.impressora_remota = 1) AS preparo
+          FROM movel_vendas m JOIN vendas v ON v.id = m.venda_id
           LEFT JOIN pix_cobrancas c ON c.id = m.cobranca_id"""

@@ -2,7 +2,7 @@
 /* O aparelho só monta o carrinho: preço, estoque, Pix e fechamento são do caixa central. */
 const tela = document.getElementById("tela"), aviso = document.getElementById("aviso"), semRede = document.getElementById("semrede");
 const GUARDADO = "vender-carrinho";
-let loja = {}, produtos = [], porId = new Map(), grupo = "Mais vendidos", busca = "", carrinho = [], cliente = "", chave = "";
+let loja = {}, produtos = [], porId = new Map(), grupo = "Mais vendidos", busca = "", carrinho = [], cliente = "", chave = "", area = "", setor = "Adega";
 let relogioPix = 0, relogioAviso = 0, versaoPrevia = 0;
 
 const brl = (c) => (c / 100).toLocaleString("pt-BR", {style: "currency", currency: "BRL"});
@@ -57,7 +57,7 @@ async function chamar(caminho, dados) {
   semRede.hidden = true;
   const corpo = await r.json().catch(() => ({}));
   if (r.status === 401 && caminho !== "entrar") { telaEntrar(); throw Object.assign(new Error("Entre de novo."), {saiu: true}); }
-  if (!r.ok) throw new Error(corpo.erro || "O caixa não respondeu direito. Tente de novo.");
+  if (!r.ok) throw Object.assign(new Error(corpo.erro || "O caixa não respondeu direito. Tente de novo."), {status: r.status});
   return corpo;
 }
 async function ocupado(botao, fazer) {        // um toque, um envio
@@ -71,6 +71,15 @@ function mostrar(...nos) {
   tela.replaceChildren(...nos.flat().filter(Boolean));
   scrollTo(0, 0);
 }
+function folha(titulo, ...nos) {
+  const fundo = el("div", {class: "fundo", onclick: (e) => { if (e.target === fundo) fundo.remove(); }},
+    el("div", {class: "folha", role: "dialog", "aria-modal": "true", "aria-label": titulo},
+      el("div", {class: "titulo"}, el("h1", {}, titulo), el("button", {class: "liso", onclick: () => fundo.remove()}, "Fechar")), nos));
+  document.body.append(fundo);
+  return fundo;
+}
+const cabeca = (titulo) => el("div", {class: "cabeca"}, el("button", {class: "liso", onclick: () => { lembrar("vender-inicio", ""); telaProdutos(); }}, "Voltar"), el("h1", {}, titulo));
+const botaoLeitor = (achou) => el("button", {type: "button", class: "ler", onclick: () => abrirLeitor(achou)}, "Ler código");
 const barra = (...nos) => document.body.append(el("div", {class: "barra"}, el("div", {}, ...nos)));
 
 /* ------------------------------------------------------------ entrar */
@@ -90,10 +99,12 @@ function telaEntrar() {
 async function comecar() {
   loja = await chamar("inicio");
   await carregar();
-  recuperar(); telaProdutos();
+  recuperar();
+  if (lembrar("vender-inicio") === "cozinha") telaCozinha(); else telaProdutos();
 }
 async function carregar() {
-  produtos = (await chamar("catalogo")).produtos;
+  const r = await chamar("catalogo");
+  produtos = r.produtos; setor = r.setor;
   porId = new Map(produtos.map((p) => [p.id, p]));
   for (const p of produtos) p.procura = semAcento(p.nome);
 }
@@ -124,12 +135,16 @@ function escolhidos() {
     return produtos.filter((p) => partes.every((x) => p.procura.includes(x)))
       .sort((a, b) => b.procura.startsWith(t) - a.procura.startsWith(t) || (a.campeao ?? 999) - (b.campeao ?? 999));
   }
-  if (grupo === "Mais vendidos") return produtos.filter((p) => p.campeao != null).sort((a, b) => a.campeao - b.campeao);
-  return grupo === "Todos" ? produtos : produtos.filter((p) => p.grupo === grupo);
+  const daqui = area ? produtos.filter((p) => (area === "cozinha") === !!p.cozinha) : produtos;
+  if (grupo === "Mais vendidos") return daqui.filter((p) => p.campeao != null).sort((a, b) => a.campeao - b.campeao);
+  return grupo === "Todos" ? daqui : daqui.filter((p) => p.grupo === grupo);
 }
 function telaProdutos() {
-  const grupos = [...new Set(produtos.map((p) => p.grupo))].sort((a, b) => a.localeCompare(b, "pt-BR"));
-  const temCampeao = produtos.some((p) => p.campeao != null);
+  const temCozinha = produtos.some((p) => p.cozinha) && produtos.some((p) => !p.cozinha);
+  if (!temCozinha) area = "";
+  const daqui = area ? produtos.filter((p) => (area === "cozinha") === !!p.cozinha) : produtos;
+  const grupos = [...new Set(daqui.map((p) => p.grupo))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+  const temCampeao = daqui.some((p) => p.campeao != null);
   if (grupo === "Mais vendidos" && !temCampeao) grupo = "Todos";
   const lista = el("ul", {class: "produtos"}), chips = el("div", {class: "grupos"});
   const campo = el("input", {type: "search", placeholder: "Nome ou código de barras", "aria-label": "Procurar produto",
@@ -142,6 +157,13 @@ function telaProdutos() {
       if (busca.trim() && achados.length === 1) { busca = campo.value = ""; tocar(achados[0]); }
       else if (!achados.length) avisar("Nenhum produto com esse nome ou código.");
     }});
+  const lido = (codigo) => {
+    const p = porCodigo(codigo);
+    if (!p) return {texto: `${codigo}: nenhum produto com este código`, fim: !podeCamera()};
+    if (precisaEscolher(p)) { folhaProduto(p, null, pintar); return {fim: true}; }
+    somar(p, 1); pintar();
+    return {texto: `${p.nome}: ${numero(noCarrinho(p.id))} na venda`};
+  };
   const tocar = (p) => { if (precisaEscolher(p)) folhaProduto(p, null, pintar); else { somar(p, 1); pintar(); } };
   function pintar() {
     const abertos = escolhidos().slice(0, 150);
@@ -173,11 +195,21 @@ function telaProdutos() {
     .map((g) => el("button", {onclick: () => { grupo = g; pintar(); scrollTo(0, 0); }}, g)));
   mostrar(el("div", {class: "topo"},
     el("div", {class: "linha"}, logo(), el("span", {class: "quem suave"}, loja.operador),
-      el("button", {class: "liso", onclick: telaMinhas}, "Minhas vendas"),
-      el("button", {class: "liso", onclick: sair}, "Sair")),
-    campo, chips),
+      el("button", {class: "liso", onclick: menu}, "Mais opções")),
+    el("div", {class: "procura"}, campo, botaoLeitor(lido)),
+    temCozinha ? el("div", {class: "areas"}, [["", "Tudo"], ["principal", setor], ["cozinha", "Lanches"]].map(([a, nome]) =>
+      el("button", {"aria-pressed": String(area === a), onclick: () => { area = a; grupo = "Mais vendidos"; telaProdutos(); }}, nome))) : "",
+    chips),
   loja.turno ? null : el("p", {class: "vazio erro"}, "O turno está fechado. Abra o turno no caixa para vender."), lista);
   pintar();
+}
+function menu() {
+  const ir = (nome, fazer) => el("button", {onclick: () => { fundo.remove(); fazer(); }}, nome), camera = enderecoDaCamera();
+  const fundo = folha(loja.operador, ir("Minhas vendas", telaMinhas), ir("Cozinha", telaCozinha), ir("Estoque e produtos", telaEstoque),
+    camera ? ir("Ligar o leitor contínuo", () => folha("Leitor contínuo",
+      el("p", {}, "Com a câmera aberta, você passa um produto atrás do outro. O aparelho vai avisar que a conexão não é particular: é o próprio caixa da loja. Toque em Avançado e em Continuar; é só na primeira vez."),
+      el("a", {class: "botao forte", href: camera}, "Abrir com a câmera"))) : null,
+    ir("Sair", sair));
 }
 async function sair() {
   if (carrinho.length) { avisar("Há uma venda no carrinho. Termine ou esvazie antes de sair."); return; }
@@ -320,7 +352,7 @@ async function telaMinhas() {
     el("div", {class: "total"}, el("span", {}, `${r.quantas} ${r.quantas === 1 ? "venda paga" : "vendas pagas"}`), el("b", {class: "valor"}, brl(r.total_cent))),
     r.vendas.length ? el("ul", {class: "itens vendas"}, r.vendas.map((v) => {
       const [classe, texto] = estado(v);
-      return el("li", {}, el("div", {}, el("div", {}, `${v.em.slice(11, 16)}${v.cliente ? " " + v.cliente : ""}`), el("div", {class: classe}, texto)),
+      return el("li", {}, el("div", {}, el("div", {}, `${v.em.slice(11, 16)}${v.cliente ? " " + v.cliente : ""}`), el("div", {class: classe}, texto), v.cozinha ? el("div", {class: v.cozinha === "pronto" ? "pago" : "suave"}, `cozinha: ${v.cozinha}`) : null),
         v.situacao === "aguardando_pix" && !v.fechada ? el("button", {onclick: () => telaPix(v)}, "Abrir QR Code") : el("span", {class: "valor"}, brl(v.total_cent)));
     })) : el("p", {class: "vazio"}, "Nenhuma venda sua hoje pelo celular."));
 }

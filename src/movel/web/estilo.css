@@ -15,6 +15,15 @@ h1{font-size:1.35rem;line-height:1.25}
 h2{font-size:1.1rem;line-height:1.3}
 .suave{color:var(--suave)}
 .valor{font-variant-numeric:tabular-nums;white-space:nowrap}
+.procura{display:flex;gap:8px}
+.procura input{flex:1;min-width:0}
+.ler{flex:none;padding:0 14px}
+.areas{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;margin-top:10px;border:1px solid var(--quadro-borda);border-radius:10px;overflow:hidden}
+.areas button{border:0;border-radius:0;min-height:44px;background:none}
+.areas button[aria-pressed=true]{background:var(--selecao);font-weight:700}
+.nota{padding:12px 14px;border-radius:10px;background:var(--cartao)}
+.botao{display:grid;place-items:center;min-height:52px;border-radius:10px;text-decoration:none}
+.botao.forte{background:var(--acao);color:var(--sobre-marca);font-weight:700}
 main{max-width:900px;margin:0 auto;padding:0 16px calc(104px + env(safe-area-inset-bottom))}
 #aviso{position:fixed;z-index:9;left:16px;right:16px;bottom:calc(96px + env(safe-area-inset-bottom));max-width:560px;margin:auto;padding:14px 18px;border-radius:10px;background:var(--resumo);color:var(--resumo-total)}
 #semrede{padding:12px 16px;text-align:center;background:var(--vermelho);color:var(--fundo);font-weight:600}
@@ -84,3 +93,37 @@ legend{padding:0 0 6px;font-weight:600}
 .vendas li{grid-template-columns:1fr auto}
 .pago{color:var(--verde)}.espera{color:var(--ambar)}.morta{color:var(--suave)}
 @media(min-width:700px){.fundo{align-items:center}.folha{border-radius:18px}}
+
+select{width:100%;min-height:48px;padding:0 12px;font:inherit;color:inherit;background:var(--campo);border:1px solid var(--quadro-borda);border-radius:10px}
+h2.titulo{margin-top:24px}
+div.titulo{display:flex;justify-content:space-between;align-items:center;gap:12px}
+details{border-top:1px solid var(--quadro-borda);padding:4px 0}
+summary{min-height:48px;display:flex;align-items:center;cursor:pointer;font-weight:600}
+summary::after{content:"";margin-left:auto;width:9px;height:9px;border:solid var(--suave);border-width:0 2px 2px 0;transform:rotate(45deg)}
+details[open]>summary::after{transform:rotate(225deg)}
+.emlinha{display:flex;gap:8px;padding-bottom:12px}
+.emlinha input{flex:1;min-width:0}
+.ficha{display:grid;gap:4px}
+.ficha .campo{margin:6px 0}
+.comando{padding:12px;border-radius:8px;background:var(--cartao);white-space:pre-wrap;overflow-wrap:anywhere;user-select:all}
+.cozinha{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px;padding-top:12px}
+.cozinha article{padding:14px 16px;border:1px solid var(--quadro-borda);border-radius:12px;background:var(--quadro);display:flex;flex-direction:column;gap:8px}
+.cozinha article.andando{border-color:var(--ambar)}
+.cozinha header{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.cozinha h2{font-size:1.3rem;overflow-wrap:anywhere}
+.cozinha ul{list-style:none;margin:0;padding:0;flex:1;display:grid;gap:8px;align-content:start;font-size:1.15rem}
+.cozinha li div{color:var(--ambar)}
+.cozinha footer{display:flex;gap:8px}
+.cozinha footer button{flex:1}
+.camera{position:fixed;inset:0;z-index:8;background:#000;color:#fff}
+.camera video{width:100%;height:100%;object-fit:cover}
+.mira{position:absolute;left:8%;right:8%;top:38%;height:18%;border:3px solid #fff;border-radius:12px;box-shadow:0 0 0 100vmax rgb(0 0 0/.35)}
+.pe{position:absolute;left:0;right:0;bottom:0;padding:16px 16px calc(20px + env(safe-area-inset-bottom));display:grid;gap:12px;text-align:center;font-size:1.15rem;font-weight:600}
+#papel{display:none}
+@media print{
+  @page{margin:2mm}
+  body>*{display:none!important}
+  body{background:#fff}
+  body>#papel{display:block!important;margin:0;color:#000;font:bold 12pt/1.25 "Courier New",monospace;white-space:pre-wrap}
+}
+.solto{margin-top:14px}

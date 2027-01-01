@@ -269,6 +269,9 @@ class ImpressaoController:
         if v["modalidade"] == "balcao" and v["status"] == "fechada" and v.get("cupom"):
             origem = f"Balcão - cupom {v['cupom']} (pago)"          # a cozinha chama pelo número do cupom do cliente
         linhas = [f"PEDIDO - {titulo}".center(w)[:w], _lr(origem, fmt.fmt_hora(fmt.agora())[:5], w), "-" * w]
+        cliente = self.banco.valor("SELECT cliente FROM movel_vendas WHERE venda_id = ?", (v["id"],))
+        if cliente:                                      # vendido no celular: a cozinha chama pelo nome
+            linhas.insert(2, f"Cliente: {cliente}"[:w])
         for subtitulo, itens in partes:
             if subtitulo:
                 linhas.append(f"{subtitulo}:"[:w])

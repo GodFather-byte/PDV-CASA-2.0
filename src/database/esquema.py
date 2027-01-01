@@ -378,6 +378,11 @@ TABELAS = [
         cliente TEXT NOT NULL DEFAULT '',
         criado_em TEXT NOT NULL
     )""",
+    # A comanda que já saiu na impressora da cozinha pela página do celular (src/movel/cozinha.py).
+    """CREATE TABLE IF NOT EXISTS cozinha_comandas (
+        venda_id INTEGER PRIMARY KEY REFERENCES vendas(id) ON DELETE CASCADE,
+        impressa_em TEXT NOT NULL
+    )""",
     "CREATE INDEX IF NOT EXISTS ix_movel_vendas_venda ON movel_vendas(venda_id)",
     "CREATE INDEX IF NOT EXISTS ix_movel_vendas_situacao ON movel_vendas(situacao, criado_em)",
     "CREATE INDEX IF NOT EXISTS ix_totem_pedidos_venda ON totem_pedidos(venda_id)",
