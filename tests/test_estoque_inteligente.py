@@ -4,11 +4,11 @@ from datetime import datetime, timedelta
 from uuid import uuid4
 
 from src.controllers.estoque_controller import EstoqueController
-from src.controllers.estoque_inteligente_controller import (
-    ACERTO_NEGATIVOS, EstoqueInteligente, palavras, semelhanca)
+from src.controllers.estoque_inteligente_controller import ACERTO_NEGATIVOS, EstoqueInteligente
 from src.core import estoque_inteligente as ei
 from src.core import formatacao as fmt
 from src.core.erros import ErroNegocio, ErroPermissao
+from src.core.nomes_parecidos import palavras, semelhanca
 from tests.base import BaseTeste
 
 HOJE = "2026-12-31"                         # quinta-feira

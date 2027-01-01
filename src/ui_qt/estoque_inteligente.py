@@ -13,7 +13,8 @@ from PySide6.QtWidgets import (
     QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
-from src.controllers.estoque_inteligente_controller import EstoqueInteligente, q
+from src.controllers.estoque_inteligente_controller import EstoqueInteligente
+from src.core.estoque_inteligente import qtd as q
 from src.core import estoque_inteligente as ei
 from src.core import formatacao as fmt
 from src.core.erros import ErroNegocio, ErroPermissao

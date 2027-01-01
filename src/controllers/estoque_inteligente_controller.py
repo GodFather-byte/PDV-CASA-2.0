@@ -6,10 +6,9 @@ sozinho: só com uma contagem confirmada, pelas mesmas regras de `EstoqueControl
 """
 from __future__ import annotations
 
-import difflib
 import re
 from dataclasses import dataclass, field
-from functools import cached_property, lru_cache
+from functools import cached_property
 
 from src.controllers.estoque_controller import EstoqueController, parados
 from src.controllers.produto_controller import ProdutoController
@@ -18,6 +17,7 @@ from src.core import estoque_inteligente as ei
 from src.core import formatacao as fmt
 from src.core.custo_lucro import custo_vigente
 from src.core.erros import ErroNegocio
+from src.core.nomes_parecidos import semelhanca
 from src.database.conexao import normalizar
 
 ACERTO_NEGATIVOS = "Acerto dos negativos"
@@ -275,113 +275,29 @@ class EstoqueInteligente:
         self.banco.executar("UPDATE contagem_do_dia SET situacao = 'pulado' WHERE dia = ? AND produto_id = ?",
                             (self.hoje, produto_id))
 
-    # ---------------------------------------------------------------- vai faltar
+    # ---------------------------------------------------------------- vai faltar e comprar
+    @cached_property
+    def itens(self) -> list[ei.Item]:
+        """As mercadorias no formato das contas de falta e de compra."""
+        a_caminho, habitual = self.estoque._pedidos_a_caminho(), self.estoque._fornecedor_habitual()
+        fardos = self.estoque._fardos_por_unitario()
+        nomes = {f["id"]: f["nome"] for f in self.banco.todos("SELECT id, nome FROM fornecedores")}
+        vazio = {"nome": "", "quantidade": 0}
+        return [ei.Item(p.id, p.nome, p.saldo, [ei.Vendedor(p.ritmo, self.pesos, p.vendido_hoje)], p.unidade, p.codigo, p.minimo,
+                        p.custo_cent, round(p.situacao.valor_dia), p.duvidoso, a_caminho.get(p.id, 0.0),
+                        fardos.get(p.id, vazio)["nome"], fardos.get(p.id, vazio)["quantidade"], habitual.get(p.id),
+                        nomes.get(habitual.get(p.id), "")) for p in self.mercadorias]
+
     def vai_faltar(self, ate: int = 7, movimento: float = 1.0) -> list[dict]:
-        """Produtos que acabam nos próximos `ate` dias no ritmo atual, o mais urgente primeiro. Os de saldo duvidoso vão para o fim."""
-        saida = []
-        for p in self.mercadorias:
-            if p.ritmo.media <= 0:
-                continue
-            dias = ei.prever(p.ritmo, self.pesos, self.hoje, ate + 1, vendido_hoje=p.vendido_hoje, movimento=movimento)
-            acaba, pode = ei.acaba_em(p.saldo, dias), ei.acaba_em(p.saldo, dias, folga=True)
-            if acaba is None and pode is None:
-                continue
-            saida.append({"produto_id": p.id, "nome": p.nome, "unidade": p.unidade, "saldo": p.saldo, "media": p.ritmo.media,
-                          "acaba": acaba, "pode": pode, "duvidoso": p.duvidoso,
-                          "dia": ei.somar(self.hoje, acaba) if acaba is not None else None,
-                          "quando": self.quando_acaba(p.saldo, acaba, pode), "valor_dia_cent": round(p.situacao.valor_dia)})
-        return sorted(saida, key=lambda x: (x["duvidoso"], x["acaba"] if x["acaba"] is not None else 99, x["pode"],
-                                            -x["valor_dia_cent"]))
+        return ei.vai_faltar(self.itens, self.hoje, ate, movimento)
 
-    def quando_acaba(self, saldo: float, acaba: int | None, pode: int | None) -> str:
-        if saldo <= 0:
-            return "já acabou"
-        if acaba is None:
-            return f"pode acabar {self._no_dia(pode)} se a venda for forte"
-        cedo = f", e pode ser já {self._no_dia(pode)}" if pode is not None and pode < acaba else ""
-        return f"acaba {self._no_dia(acaba)}{cedo}"
-
-    def _no_dia(self, dias: int) -> str:
-        nome = ei.nome_do_dia(self.hoje, dias)
-        return nome if nome in ("hoje", "amanhã") else f"{'no' if nome in ('sábado', 'domingo') else 'em' if '/' in nome else 'na'} {nome}"
-
-    # ---------------------------------------------------------------- comprar
     def comprar(self, dias: int = 7, prazo: int = 0, movimento: float = 1.0, fornecedor_id: int | None = None,
                 orcamento_cent: int | None = None, folga: float = ei.FOLGA) -> dict:
-        """O que comprar para a loja atravessar `dias` depois que a mercadoria chegar (`prazo` dias). Com orçamento, encurta os dias
-        de todos por igual até caber: é melhor ter de tudo até quinta do que só cerveja até domingo."""
-        if type(dias) is not int or not 1 <= dias <= 60:
-            raise ErroNegocio("Escolha de 1 a 60 dias de estoque.")
-        if type(prazo) is not int or not 0 <= prazo <= 60:
-            raise ErroNegocio("O prazo de entrega vai de 0 a 60 dias.")
-        if not 0.2 <= movimento <= 5:
-            raise ErroNegocio("O movimento esperado vai de 20% a 500% do normal.")
-        if not 0 <= folga <= 3:
-            raise ErroNegocio("Folga inválida.")
-        if orcamento_cent is not None and orcamento_cent <= 0:
-            raise ErroNegocio("Informe quanto há para gastar.")
-        def lista(quantos: int) -> list[dict]:
-            return self._lista_de_compra(quantos, prazo, movimento, fornecedor_id, folga)
+        itens = [i for i in self.itens if fornecedor_id is None or i.fornecedor_id == fornecedor_id]
+        return ei.montar_compra(itens, self.hoje, dias, prazo, movimento, orcamento_cent, folga)
 
-        def custa(itens: list[dict]) -> int:
-            return sum(i["total_cent"] for i in itens)
-
-        itens, cobre = lista(dias), dias
-        if orcamento_cent is not None and custa(itens) > orcamento_cent:
-            menor, maior = 1, dias                       # o maior número de dias que cabe no dinheiro (a conta só cresce com os dias)
-            while menor < maior:
-                meio = (menor + maior + 1) // 2
-                menor, maior = (meio, maior) if custa(lista(meio)) <= orcamento_cent else (menor, meio - 1)
-            itens, cobre = lista(menor), menor
-            if custa(itens) > orcamento_cent:            # nem um dia de tudo cabe: entra o que vende mais
-                cabem, gasto = [], 0
-                for i in sorted(itens, key=lambda i: -i["valor_dia_cent"]):
-                    if gasto + i["total_cent"] <= orcamento_cent:
-                        cabem.append(i)
-                        gasto += i["total_cent"]
-                itens = cabem
-        return {"itens": itens, "dias": cobre, "pedidos": dias, "total_cent": custa(itens),
-                "certo_cent": sum(i["total_cent"] for i in itens if not i["duvidoso"]),      # sem quem precisa de contagem antes
-                "sem_custo": sum(not i["custo_cent"] for i in itens), "duvidosos": sum(i["duvidoso"] for i in itens)}
-
-    @cached_property
-    def _compra_base(self) -> tuple[dict, dict, dict, dict]:
-        nomes = {f["id"]: f["nome"] for f in self.banco.todos("SELECT id, nome FROM fornecedores")}
-        return (self.estoque._pedidos_a_caminho(), self.estoque._fornecedor_habitual(), self.estoque._fardos_por_unitario(), nomes)
-
-    def _lista_de_compra(self, dias: int, prazo: int, movimento: float, fornecedor_id: int | None, folga: float) -> list[dict]:
-        a_caminho, habitual, fardos, nomes = self._compra_base
-        itens = []
-        for p in self.mercadorias:
-            if fornecedor_id is not None and habitual.get(p.id) != fornecedor_id:
-                continue
-            previstos = ei.prever(p.ritmo, self.pesos, self.hoje, prazo + dias, vendido_hoje=p.vendido_hoje, movimento=movimento)
-            falta = ei.comprar(p.saldo, a_caminho.get(p.id, 0), previstos, minimo=p.minimo, folga=folga)
-            if falta <= 0:
-                continue
-            fardo = fardos.get(p.id)
-            n_fardos, unidades = ei.em_fardos(falta, fardo["quantidade"]) if fardo else (0, falta)
-            itens.append({
-                "produto_id": p.id, "codigo": p.codigo, "nome": p.nome, "unidade": p.unidade, "saldo": p.saldo,
-                "media": p.ritmo.media, "previsto": round(sum(d.esperado for d in previstos), 1),
-                "com_folga": round(max(ei.com_folga(previstos, folga), p.minimo), 1), "a_caminho": a_caminho.get(p.id, 0),
-                "comprar": unidades, "fardos": n_fardos, "fardo": fardo["nome"] if fardo else "",
-                "por_fardo": fardo["quantidade"] if fardo else 0, "custo_cent": p.custo_cent,
-                "total_cent": fmt.mult_cent(p.custo_cent, unidades), "valor_dia_cent": round(p.situacao.valor_dia),
-                "fornecedor_id": habitual.get(p.id), "fornecedor": nomes.get(habitual.get(p.id), ""), "duvidoso": p.duvidoso})
-        return sorted(itens, key=lambda i: (i["duvidoso"], i["fornecedor"] == "", i["fornecedor"], -i["valor_dia_cent"], i["nome"]))
-
-    def mensagem_ao_fornecedor(self, itens: list[dict], loja: str = "") -> str:
-        """O pedido em texto, para colar no WhatsApp do fornecedor: sem custo nem saldo, que não são da conta dele."""
-        if not itens:
-            raise ErroNegocio("Nenhum produto escolhido.")
-        linhas = [f"Pedido{f' de {loja}' if loja else ''}, {fmt.fmt_data(fmt.hoje())}:"]
-        for i in itens:
-            quantia = (f"{i['fardos']} x {i['fardo']} ({q(i['comprar'])} {i['unidade'].lower() or 'un'})" if i.get("fardos")
-                       else f"{q(i['comprar'])} {i['unidade'].lower() or 'un'} de {i['nome']}")
-            linhas.append(f"- {quantia}")
-        linhas.append("Pode confirmar o preço e a entrega?")
-        return "\n".join(linhas)
+    def mensagem_ao_fornecedor(self, compras: list[dict], loja: str = "") -> str:
+        return ei.mensagem_ao_fornecedor(compras, fmt.fmt_data(fmt.hoje()), loja)
 
     def criar_pedido(self, fornecedor_id: int, itens: list[tuple[int, float]]) -> int:
         """Um PEDIDO com as quantidades escolhidas. O saldo só muda quando a entrega for confirmada."""
@@ -575,34 +491,3 @@ class EstoqueInteligente:
 
 def _plural(n: int, um: str, varios: str) -> str:
     return f"{n} {um if n == 1 else varios}"
-
-
-# ---------------------------------------------------------------- nomes parecidos
-_SEM_PESO = {"DOSE", "DOSES", "COMBO", "DE", "DO", "DA", "COM", "A", "O", "E", "OU", "SABOR", "SABORES", "GARRAFA", "GIN", "WHISKY",
-             "WHISKEY", "WHISK", "VODKA", "LITRO", "UN", "ML", "PURO", "PURA", "TRADICIONAL"}
-_DETALHES = {"PURO", "PURA", "TRADICIONAL"}
-
-
-@lru_cache(maxsize=4096)
-def palavras(nome: str) -> tuple[str, ...]:
-    """As palavras que identificam a bebida: sem o que está entre parênteses, sem o volume e sem "dose", "garrafa", "de"."""
-    texto = re.sub(r"\(.*?(\)|$)", " ", normalizar(nome).upper().replace("'", "").replace("’", ""))
-    texto = re.sub(r"\d+(?:[.,]\d+)?\s*(ML|LITROS?|LTS?|L)\b", " ", texto)
-    return tuple(p for p in re.findall(r"[A-Z0-9]+", texto) if p not in _SEM_PESO and len(p) > 1)
-
-
-@lru_cache(maxsize=16384)
-def _mesma(a: str, b: str) -> bool:
-    """ETERNETY e ETERNITY são a mesma; palavra curta ou de tamanho bem diferente tem de ser igual."""
-    return a == b or (min(len(a), len(b)) >= 4 and abs(len(a) - len(b)) <= 2
-                      and difflib.SequenceMatcher(None, a, b).ratio() >= 0.8)
-
-
-def semelhanca(dose: str, garrafa: str) -> float:
-    """1 quando todas as palavras da dose estão na garrafa; cada palavra a mais da garrafa tira um pouco."""
-    d, g = palavras(dose), palavras(garrafa)
-    if not d or not g:
-        return 0.0
-    achadas = sum(any(_mesma(x, y) for y in g) for x in d)
-    detalhe = set(normalizar(dose).upper().split()) & set(normalizar(garrafa).upper().split()) & _DETALHES      # puro com puro
-    return achadas / len(d) - 0.15 * sum(not any(_mesma(x, y) for x in d) for y in g) + (0.05 if detalhe else 0)
