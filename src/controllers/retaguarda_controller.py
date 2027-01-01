@@ -856,7 +856,9 @@ class RetaguardaController:
             if dados.get("do_zero") is True:
                 self._zerar_antes_da_compra([i.produto_id for i in previa.itens if i.produto_id is not None])
             r = ImportacaoNFe(self.banco, self._gerente()).importar(previa, grupo, precos_venda=precos)
-        self.ultimo_detalhe = f"Entraram {len(r['itens'])} itens" + (f", {r['criados']} novos no cadastro" if r["criados"] else "")
+        n, novos = len(r["itens"]), r["criados"]
+        self.ultimo_detalhe = ("Entrou 1 item" if n == 1 else f"Entraram {n} itens") + (
+            f", {novos} {'novo' if novos == 1 else 'novos'} no cadastro" if novos else "")
         return self.banco.valor("SELECT lancamento_id FROM importacoes_nfe WHERE chave = ?", (chave,))
 
     def _ler_cupom(self, dados: dict) -> None:

@@ -619,7 +619,7 @@ window.EstoqueWill = function (w) {
         if (!raiz.isConnected || !situacao.isConnected || voltas++ > 15) return;
         try {
           const c = (await api("/comandos")).comandos.find((x) => x.id === r.comando.id);
-          if (c && c.situacao === "aplicado") { situacao.textContent = "Entrou no estoque. " + (c.detalhe || ""); return; }
+          if (c && c.situacao === "aplicado") { situacao.textContent = (c.detalhe || "A compra entrou") + ". O estoque e o custo já mudaram no caixa."; return; }
           if (c && c.situacao === "recusado") { situacao.textContent = "O caixa não aceitou: " + c.detalhe; situacao.className = "aviso"; return; }
         } catch (_) { /* tenta na próxima volta */ }
         if (voltas === 15) situacao.textContent = "O caixa está desligado ou sem internet. A compra entra assim que ele voltar.";
