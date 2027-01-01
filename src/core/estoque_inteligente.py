@@ -14,11 +14,13 @@ sistema costuma ter acabado. Esses vão para a contagem do dia antes dos outros.
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Iterable, Mapping, NamedTuple, Sequence
 
 from src.core.erros import ErroNegocio
+from src.core.nomes_parecidos import sem_acento
 
 HISTORICO_DIAS = 56                 # oito semanas: quatro sábados não bastam para conhecer um sábado
 MEIA_VIDA_SEMANA = 28               # em quantos dias uma semana antiga passa a valer metade no peso dos dias
@@ -29,6 +31,24 @@ DIAS = ("segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo")
 
 # De quantos em quantos dias vale contar de novo, pela importância do produto na venda.
 PRAZO_CONTAGEM = {"A": 7, "B": 21, "C": 60}
+
+# Produto que só existe com outro dentro: sem composição, ele ganha um estoque próprio que ninguém consegue contar nem comprar.
+DOSE, COMBO = r"DOSES?\b", r"(COMBO|COPAO|BALDE|DRINK|CAIPI\w*)\b"
+# Cobrança que virou produto: não tem prateleira.
+SERVICO = r"((PRECO|VALOR)\s+)?ADICIONA(L|IS)\b|(TAXAS?|SERVICOS?|COUVERT|INGRESSOS?|ENTRADAS?|FRETE|ALUGUEL)\b"
+
+
+def comeca(nome: str, padrao: str) -> bool:
+    return re.match(padrao, sem_acento(nome).strip()) is not None
+
+
+def servico(nome: str) -> bool:
+    return comeca(nome, SERVICO)
+
+
+def tem_prateleira(nome: str) -> bool:
+    """Falso para dose, combo e cobrança: não se compram nem se contam."""
+    return not comeca(nome, f"({DOSE}|{COMBO}|{SERVICO})")
 
 
 def somar(dia: str, dias: int) -> str:
@@ -249,7 +269,8 @@ def vai_faltar(itens: Iterable[Item], hoje: str, ate: int = 7, movimento: float 
 def montar_compra(itens: Sequence[Item], hoje: str, dias: int = 7, prazo: int = 0, movimento: float = 1.0,
                   orcamento_cent: int | None = None, folga: float = FOLGA) -> dict:
     """O que comprar para a loja atravessar `dias` depois que a mercadoria chegar (`prazo` dias). Com orçamento, encurta os dias
-    de todos por igual até caber: é melhor ter de tudo até quinta do que só cerveja até domingo."""
+    de todos por igual até caber: é melhor ter de tudo até quinta do que só cerveja até domingo. O dinheiro é repartido entre os
+    produtos de saldo confiável; quem precisa de contagem continua na lista, fora da conta."""
     for valor, menor, maior, erro in ((dias, 1, 60, "Escolha de 1 a 60 dias de estoque."),
                                       (prazo, 0, 60, "O prazo de entrega vai de 0 a 60 dias."),
                                       (movimento, 0.2, 5, "O movimento esperado vai de 20% a 500% do normal."),
@@ -279,22 +300,25 @@ def montar_compra(itens: Sequence[Item], hoje: str, dias: int = 7, prazo: int = 
     def custa(compras: list[dict]) -> int:
         return sum(c["total_cent"] for c in compras)
 
+    def certos(compras: list[dict]) -> list[dict]:
+        return [c for c in compras if not c["duvidoso"]]
+
     compras, cobre = lista(dias), dias
-    if orcamento_cent is not None and custa(compras) > orcamento_cent:
+    if orcamento_cent is not None and custa(certos(compras)) > orcamento_cent:
         menor, maior = 1, dias                       # o maior número de dias que cabe no dinheiro (a conta só cresce com os dias)
         while menor < maior:
             meio = (menor + maior + 1) // 2
-            menor, maior = (meio, maior) if custa(lista(meio)) <= orcamento_cent else (menor, meio - 1)
+            menor, maior = (meio, maior) if custa(certos(lista(meio))) <= orcamento_cent else (menor, meio - 1)
         compras, cobre = lista(menor), menor
-        if custa(compras) > orcamento_cent:          # nem um dia de tudo cabe: entra o que vende mais
+        if custa(certos(compras)) > orcamento_cent:  # nem um dia de tudo cabe: entra o que vende mais
             cabem, gasto = [], 0
-            for c in sorted(compras, key=lambda c: -c["valor_dia_cent"]):
+            for c in sorted(certos(compras), key=lambda c: -c["valor_dia_cent"]):
                 if gasto + c["total_cent"] <= orcamento_cent:
                     cabem.append(c)
                     gasto += c["total_cent"]
-            compras = cabem
+            compras = cabem + [c for c in compras if c["duvidoso"]]
     return {"itens": compras, "dias": cobre, "pedidos": dias, "total_cent": custa(compras),
-            "certo_cent": custa([c for c in compras if not c["duvidoso"]]),      # sem quem precisa de contagem antes
+            "certo_cent": custa(certos(compras)),      # sem quem precisa de contagem antes
             "sem_custo": sum(not c["custo_cent"] for c in compras), "duvidosos": sum(c["duvidoso"] for c in compras)}
 
 
@@ -367,6 +391,27 @@ def por_que_contar(s: Situacao) -> tuple[str, int] | None:
     if s.dias_sem_contar >= PRAZO_CONTAGEM[s.classe]:
         return "vencido", 40
     return None
+
+
+# Com um destes motivos o saldo não merece confiança agora: fica fora da previsão e da conta da compra.
+SALDO_ERRADO = ("negativo", "nunca_entrou", "parou")
+MOTIVOS = {
+    "negativo": "O sistema marca {saldo}: saiu mais do que entrou.",
+    "parou": "Saía quase todo dia e está parado há {parado}. Pode ter acabado na prateleira.",
+    "nunca_entrou": "Vende e nunca teve entrada nem contagem.",
+    "nunca_contado": "Nunca foi contado.",
+    "diferenca": "Na última contagem deu {diferenca}. Confira de novo.",
+    "zerado": "Está zerado no sistema. Confira se acabou mesmo.",
+    "demais": "Pelo sistema dura mais de quatro meses. A quantidade pode ter entrado errada.",
+    "vencido": "Última contagem há {dias}.",
+}
+
+
+def explicar(motivo: str, s: Situacao) -> str:
+    def dias(n: int) -> str:
+        return "1 dia" if n == 1 else f"{n} dias"
+    return MOTIVOS[motivo].format(saldo=qtd(s.saldo), parado=dias(s.dias_parado), dias=dias(s.dias_sem_contar or 0),
+                                  diferenca=("+" if s.diferenca > 0 else "") + qtd(s.diferenca))
 
 
 def importancia(valor_dia: float, maior: float) -> float:

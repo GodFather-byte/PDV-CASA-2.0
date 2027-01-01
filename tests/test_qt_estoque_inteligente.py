@@ -216,6 +216,28 @@ class TesteRaioXNaTela(BaseJanela):
         self.assertTrue(p.tabela.isHidden())
 
 
+class TestePrateleiraDividida(BaseJanela):
+    def test_conta_pelo_celular_do_dono_e_diz_que_so_ve_uma_parte(self):
+        from src.controllers.estoque_inteligente_controller import CHAVE_PRATELEIRA
+        from src.ui_qt.tema import texto
+        pid = self.produto("CERVEJA", qt=-9)
+        self.historia(pid, 5)
+        self.banco.cfg_set(CHAVE_PRATELEIRA, "CAIXA DE CIMA")
+        j = self.janela("contar")
+        p = j.paginas["contar"]
+        self.assertIn("celular do dono", p.nome.text())
+        self.assertIn("CAIXA DE CIMA", p.motivo.text())
+        for escondido in (p.lado, p.campo, p.pergunta, p.btn_gravar):
+            self.assertTrue(escondido.isHidden())
+        p.avulso(pid)
+        self.assertTrue(p.campo.isHidden())
+        j.abrir("hoje")
+        self.assertTrue(j.paginas["hoje"].btn_contar.isHidden())
+        self.assertTrue(any("divide a prateleira com CAIXA DE CIMA" in w.text() for w in j.findChildren(type(texto("")))))
+        self.banco.cfg_set(CHAVE_PRATELEIRA, "")
+        self.assertFalse(self.janela("contar").paginas["contar"].campo.isHidden())
+
+
 class TestePaginas(BaseJanela):
     def test_todas_abrem_com_loja_cheia_vazia_e_cabem_em_1024(self):
         j = self.janela()

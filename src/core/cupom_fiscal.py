@@ -8,6 +8,7 @@ código do fornecedor nas seguintes (`nfe_vinculos` no caixa, `compra_vinculos` 
 """
 from __future__ import annotations
 
+import logging
 import re
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from html.parser import HTMLParser
@@ -17,12 +18,14 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from src.core.erros import ErroNegocio
 
+log = logging.getLogger("pdv.cupom")
+
 HOST = "www.nfce.fazenda.sp.gov.br"
 CONSULTAS = (f"https://{HOST}/NFCeConsultaPublica/Paginas/ConsultaQRCode.aspx?p=", f"https://{HOST}/qrcode?p=")
 LIMITE_PAGINA = 3 * 1024 * 1024
 LIMITE_ITENS = 400
 PRAZO_S = 15
-_PARAMETRO = re.compile(r"^\d{44}(\|[0-9A-Za-z.,+/=-]{0,80}){0,8}$")
+_PARAMETRO = re.compile(r"^\d{44}(\|[0-9A-Za-z.,+/=-]{0,400}){0,8}$")       # cupom feito sem internet leva a assinatura no QR
 
 
 class CupomForaDoAr(ErroNegocio):
@@ -46,7 +49,7 @@ def ler_codigo(texto: str) -> str:
         if not (partes.hostname or "").lower().endswith("fazenda.sp.gov.br"):
             raise ErroNegocio("Este QR Code não é de um cupom fiscal de São Paulo.")
         valores = parse_qs(partes.query).get("p") or parse_qs(partes.query).get("chNFe") or [""]
-        codigo = valores[0].strip()
+        codigo = valores[0].strip().replace(" ", "+")          # o + da assinatura vira espaço ao separar o link
     else:
         codigo = texto if "|" in texto else re.sub(r"\D", "", texto)
     if re.fullmatch(r"\d{44}", codigo):
@@ -90,11 +93,15 @@ def consultar(codigo: str, abrir=None) -> dict:
     for base in CONSULTAS:
         try:
             pagina = abrir(base + quote(codigo, safe=""))          # com a barra vertical crua a Fazenda recusa o pedido
-        except (HTTPError, URLError, OSError, ValueError, LookupError):
+        except (HTTPError, URLError, OSError, ValueError, LookupError) as erro:
+            # Sem a chave do cupom no registro: ela abre a compra inteira de alguém.
+            log.warning("Cupom: %s não abriu (%s %s).", urlsplit(base).path, type(erro).__name__, getattr(erro, "code", "") or getattr(erro, "reason", ""))
             continue
         if "tabResult" in pagina:
             return ler_pagina(pagina, codigo[:44])
-        recusou = recusou or "request rejected" in pagina.lower()
+        recusada = "request rejected" in pagina.lower()
+        log.warning("Cupom: %s respondeu sem os itens (%d letras%s).", urlsplit(base).path, len(pagina), ", pedido recusado" if recusada else "")
+        recusou = recusou or recusada
     raise CupomForaDoAr("A Fazenda recusou a consulta agora. Tente de novo em alguns minutos." if recusou else
                         "A Fazenda não devolveu este cupom. Compra de poucos minutos atrás demora a aparecer: tente de novo daqui a "
                         "pouco, ou mande a foto.")
@@ -242,7 +249,10 @@ def unidades_na_embalagem(nome: str, unidade: str = "") -> int:
         achado = re.search(padrao, texto)
         if achado and 2 <= int(achado.group(1)) <= 200:
             return int(achado.group(1))
-    return 12 if unidade.upper() == "DZ" else 1
+    junto = re.fullmatch(r"(?:CX|FD|FDO|PC|PCT|PK|PACK|DP|CJ|KIT|EMB)0*(\d{1,3})", (unidade or "").upper())      # CX12, FD06
+    if junto and 2 <= int(junto.group(1)) <= 200:
+        return int(junto.group(1))
+    return 12 if (unidade or "").upper() == "DZ" else 1
 
 
 def vem_fechado(unidade: str) -> bool:

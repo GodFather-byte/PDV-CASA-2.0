@@ -2,12 +2,11 @@
 import base64
 import json
 import unittest
-from datetime import datetime, timedelta
+from datetime import timedelta
 from unittest import mock
 
 from src.controllers.estoque_controller import EstoqueController
 from src.core import cupom_fiscal as cf
-from src.core import formatacao as fmt
 from src.sync import retaguarda
 from tests.test_cupom_fiscal import CHAVE, linha, pagina
 from tests.test_notas_dono import _Ponte
@@ -26,10 +25,18 @@ COMPRA = pagina([linha(1, "CERV SKOL LT 269ML", "1001", "4", "UN", "3,00", "12,0
                  linha(4, "DETERGENTE NEUTRO 500ML", "1004", "1", "UN", "2,50", "2,50")])
 
 
+def mesma_hora(teste):
+    """A nuvem no mesmo relógio do caixa de teste."""
+    relogio = mock.patch.object(estoque_loja, "_agora", lambda: teste._hora["t"])
+    relogio.start()
+    teste.addCleanup(relogio.stop)
+
+
 @unittest.skipIf(TestClient is None or estoque_loja is None, "fastapi/httpx não instalados")
 class BaseCelular(BaseNuvem):
     def setUp(self):
         super().setUp()
+        mesma_hora(self)
         with nuvem.SessionLocal() as db:
             for modelo in (nuvem_retaguarda.RetaguardaEspelho, nuvem_retaguarda.RetaguardaComando, estoque_loja.CompraVinculo,
                            estoque_loja.CompraLancada):
@@ -152,6 +159,15 @@ class TesteCompraPeloCupom(BaseCelular):
             db.commit()
         self.assertIn("Atualize o programa", self.pedir("POST", "/compra", bom, 409)["detail"])
 
+    def test_avisa_quando_o_cupom_ja_entrou_em_outra_loja_da_rede(self):
+        with nuvem.SessionLocal() as db:
+            db.add(estoque_loja.CompraLancada(chave_loja="ADEGA-2", chave=CHAVE, comando_id=1, criado_em="2026-12-31 10:00:00"))
+            db.commit()
+            compra = cf.ler_pagina(COMPRA, CHAVE)
+            self.assertEqual(estoque_loja.casar(db, "ADEGA-1", dict(compra), ["ADEGA-2"])["lancada_em"],
+                             [db.query(nuvem.Loja).filter_by(chave_loja="ADEGA-2").one().nome])
+            self.assertEqual(estoque_loja.casar(db, "ADEGA-1", dict(compra))["lancada_em"], [])
+
     def test_erros_do_cupom_chegam_com_a_explicacao(self):
         self.assertIn("São Paulo", self.pedir("POST", "/compra/cupom", {"codigo": "https://exemplo.com/?p=1"}, 422)["detail"])
         self.assertIn("recusou", self.cupom("Request Rejected", 502)["detail"])
@@ -205,6 +221,66 @@ class TesteEstoqueNoCelular(BaseCelular):
         self.assertTrue(la["loja"])
         self.pedir("GET", "/estoque/compra?dias=0", status=422)
 
+    def test_a_ia_responde_o_que_falta_e_o_que_comprar(self):
+        from backend import copiloto
+        self.historia(self.lata, 6)
+        self.banco.executar("UPDATE produtos SET ult_preco_cent = 300, custo_medio_cent = 300 WHERE id = ?", (self.lata,))
+        self.pedir("POST", "/estoque/contar", {"itens": [{"produto_id": self.lata, "quantidade": 9}]})
+        self.rodada()
+        nomes = [f["name"] for f in copiloto._ferramentas(False)]
+        self.assertIn("estoque_inteligente", nomes)
+        with nuvem.SessionLocal() as db:
+            loja = copiloto.Loja(db, "ADEGA-1", "Adega")
+
+            def perguntar(**entrada):
+                return copiloto._executar(db, "estoque_inteligente", entrada, {}, {}, lambda _c: loja, False)
+            falta = perguntar(ver="faltar")["vai_faltar"]
+            self.assertEqual((falta[0]["nome"], falta[0]["tem"]), ("CERVEJA SKOL 269ML", "9"))
+            compra = perguntar(ver="comprar", dias=5)
+            self.assertEqual([c["nome"] for c in compra["comprar"]], ["CERVEJA SKOL 269ML"])
+            pouco = perguntar(ver="comprar", dias=30, orcamento_cent=10000)
+            self.assertLess(pouco["dias_cobertos"], 30)
+            self.assertIn("contar_hoje", perguntar(ver="contar"))
+            self.assertIn("sumiu_entre_contagens", perguntar(ver="dinheiro"))
+            loja.limites = {"entidades": set(), "config": False, "contas": False}        # operador do caixa sem acesso ao cadastro
+            self.assertIn("não tem acesso", perguntar(ver="comprar")["erro"])
+            self.assertIn("vai_faltar", perguntar(ver="faltar"))
+
+    def test_aviso_da_manha_diz_o_que_acaba_uma_vez_por_dia(self):
+        from backend import avisos_celular
+        self.historia(self.lata, 6)
+        self.pedir("POST", "/estoque/contar", {"itens": [{"produto_id": self.lata, "quantidade": 9}]})
+        self.rodada()
+        with nuvem.SessionLocal() as db:
+            for modelo in (avisos_celular.Aparelho, avisos_celular.Enviado, avisos_celular.ConfigAvisos):
+                db.query(modelo).delete()
+            db.add(avisos_celular.Aparelho(destino="loja:ADEGA-1", endpoint="https://fcm.googleapis.com/x", endereco_hash="x",
+                                           p256dh="p", auth="a", criado_em="2026-10-03 00:00:00"))
+            db.commit()
+            avisos_celular.esquecer()
+            self.addCleanup(avisos_celular.esquecer)
+            with mock.patch.object(avisos_celular, "_entregar", return_value=201) as entregar, \
+                    mock.patch.object(avisos_celular, "_chave", return_value=object()):
+                self.assertEqual(avisos_celular.estoque_de_hoje(db, "2026-10-03"), 1)
+                self.assertEqual(avisos_celular.estoque_de_hoje(db, "2026-10-03"), 0)
+                mensagem = json.loads(entregar.call_args.args[1])
+                self.assertEqual((mensagem["titulo"], mensagem["url"]), ("Acaba até amanhã", "/retaguarda/#estoque"))
+                self.assertTrue(mensagem["texto"].startswith("CERVEJA SKOL 269ML."), mensagem["texto"])
+                self.pedir("POST", "/estoque/contar", {"itens": [{"produto_id": self.lata, "quantidade": 900}]})
+                self.rodada()
+                self.assertEqual(avisos_celular.estoque_de_hoje(db, "2026-10-04"), 0)              # tem de sobra: silêncio
+            db.query(avisos_celular.Aparelho).delete()
+            db.commit()
+
+    def test_de_manha_antes_de_o_caixa_ligar_o_dia_ja_virou(self):
+        self.historia(self.lata, 6)
+        self.rodada()
+        amanha = self._hora["t"] + timedelta(days=1)
+        with mock.patch.object(estoque_loja, "_agora", return_value=amanha.replace(hour=9)), nuvem.SessionLocal() as db:
+            foto = estoque_loja.Foto(db, "ADEGA-1")
+            self.assertEqual((foto.dia, foto.atraso), (amanha.strftime("%Y-%m-%d"), 1))
+            self.assertFalse(estoque_loja.quadro(db, "ADEGA-1", [])["contar_de_hoje"])
+
     def test_loja_sem_controle_de_estoque_ou_caixa_antigo(self):
         self.banco.executar("UPDATE produtos SET controla_estoque = 0")
         self.rodada()
@@ -213,8 +289,7 @@ class TesteEstoqueNoCelular(BaseCelular):
 
     def test_contagem_no_celular_desconta_o_que_vendeu_enquanto_contava(self):
         agora = self._hora["t"]
-        with mock.patch.object(estoque_loja, "_agora", return_value=agora):
-            self.pedir("POST", "/estoque/contar", {"itens": [{"produto_id": self.lata, "quantidade": 9, "ha_segundos": 120}]})
+        self.pedir("POST", "/estoque/contar", {"itens": [{"produto_id": self.lata, "quantidade": 9, "ha_segundos": 120}]})
         self._hora["t"] = agora - timedelta(seconds=60)                 # um minuto depois de contar, saíram duas
         EstoqueController(self.banco, self.operador_adm())._mover(self.lata, -2, "venda", "venda", 1)
         self._hora["t"] = agora + timedelta(seconds=30)
@@ -231,6 +306,7 @@ class TesteDoisCaixasUmaPrateleira(_DoisCaixas):
     """Dois caixas no mesmo endereço: o saldo e a venda somam, e a contagem é dividida sem perder nenhuma unidade."""
     def setUp(self):
         super().setUp()
+        mesma_hora(self)
         for banco, pid, qt, por_dia in ((self.banco, self.skol, 30, 6), (self.outro, self.skol2, -10, 2)):
             banco.executar("UPDATE produtos SET controla_estoque = 1, qt_atual = ? WHERE id = ?", (qt, pid))
             for n in range(20, 0, -1):
@@ -252,7 +328,27 @@ class TesteDoisCaixasUmaPrateleira(_DoisCaixas):
         skol = next(f for f in q["faltar"] if f["nome"] == "SKOL LATA")
         self.assertEqual(skol["saldo"], 20)
         self.assertAlmostEqual(skol["media"], 8, delta=0.3)
-        self.assertTrue(skol["duvidoso"])                                # o outro caixa está negativo
+        self.assertFalse(skol["duvidoso"])               # a compra entrou num caixa e o outro só vende: um negativo, a soma certa
+        self.assertNotIn("negativos", {a["chave"] for a in q["raio_x"]})
+        self.assertNotIn("faltas", q["dinheiro"])
+        self.banco.executar("UPDATE produtos SET qt_atual = 4 WHERE id = ?", (self.skol,))
+        self.sincronizar()
+        q = self.ver()
+        self.assertTrue(next(f for f in q["faltar"] if f["nome"] == "SKOL LATA")["duvidoso"])       # a soma ficou em -6
+        self.assertEqual((q["contar"][0]["nome"], q["contar"][0]["motivo"]), ("SKOL LATA", "O sistema marca -6: saiu mais do que entrou."))
+
+    def test_cada_caixa_fica_sabendo_que_divide_a_prateleira(self):
+        from src.controllers.estoque_inteligente_controller import CHAVE_PRATELEIRA, EstoqueInteligente
+        self.sincronizar()                                               # na primeira vez o segundo caixa ainda não tinha mandado as contas
+        with nuvem.SessionLocal() as db:
+            nomes = {l.chave_loja: l.nome for l in db.query(nuvem.Loja)}
+        self.assertEqual([b.cfg(CHAVE_PRATELEIRA) for b in (self.banco, self.outro)], [nomes["ADEGA-2"], nomes["ADEGA-1"]])
+        self.assertEqual(EstoqueInteligente(self.banco).falta_contar(), 0)
+        with nuvem.SessionLocal() as db:
+            db.query(nuvem.Loja).filter_by(chave_loja="ADEGA-2").update({"unidade": "Loja 9"})
+            db.commit()
+        self.sincronizar()
+        self.assertEqual(self.banco.cfg(CHAVE_PRATELEIRA), "")           # mudou de endereço: volta a contar sozinho
 
     def test_contagem_dividida_pelo_que_cada_um_vende(self):
         r = self.http.post(ROTA + "/estoque/contar", headers=self.nav, json={"itens": [{"produto_id": self.skol, "quantidade": 41}]})
@@ -261,10 +357,18 @@ class TesteDoisCaixasUmaPrateleira(_DoisCaixas):
         partes = [b.valor("SELECT qt_atual FROM produtos WHERE id = ?", (p,)) for b, p in ((self.banco, self.skol), (self.outro, self.skol2))]
         self.assertEqual(sum(partes), 41)
         self.assertEqual(partes, [31, 10])
+        q = self.ver()
+        self.assertEqual((q["conferido"], q["contar"][0]["nome"], q["contar"][0]["situacao"]), (100, "SKOL LATA", "contado"))
+        # Contou de novo e está tudo lá: a sobra de um caixa e a falta do outro se anulam, ninguém levou nada.
+        self.banco.executar("UPDATE produtos SET qt_atual = 41 WHERE id = ?", (self.skol,))
+        self.outro.executar("UPDATE produtos SET qt_atual = 0 WHERE id = ?", (self.skol2,))
+        self.http.post(ROTA + "/estoque/contar", headers=self.nav, json={"itens": [{"produto_id": self.skol, "quantidade": 41}]})
+        self.sincronizar()
+        self.assertEqual(self.ver()["dinheiro"]["sumiu"]["total_cent"], 0)
 
     def test_caixa_sem_noticia_fica_fora_da_soma(self):
         with nuvem.SessionLocal() as db:
-            velho = (datetime.now() - timedelta(days=5)).strftime("%Y-%m-%d %H:%M:%S")
+            velho = (self._hora["t"] - timedelta(days=5)).strftime("%Y-%m-%d %H:%M:%S")
             db.query(nuvem_retaguarda.RetaguardaEspelho).filter_by(chave_loja="ADEGA-2").update({"atualizado_em": velho})
             db.commit()
         q = self.ver()

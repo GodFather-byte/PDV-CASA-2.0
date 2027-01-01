@@ -289,8 +289,9 @@ class TesteFaltaECompra(BaseLoja):
 
     def test_orcamento_encurta_os_dias_de_todos_em_vez_de_cortar_produto(self):
         a, b = self.produto("A", custo=500), self.produto("B", custo=500)
-        self.historia(a, 10, pesos={})
-        self.historia(b, 10, pesos={})
+        for pid in (a, b):
+            self.historia(pid, 10, pesos={})
+            self.esperto().contar(pid, 0)
         cheio = self.esperto().comprar(10)
         metade = self.esperto().comprar(10, orcamento_cent=cheio["total_cent"] // 2)
         self.assertLessEqual(metade["total_cent"], cheio["total_cent"] // 2)
@@ -298,6 +299,11 @@ class TesteFaltaECompra(BaseLoja):
         self.assertEqual([i["nome"] for i in metade["itens"]], ["A", "B"])
         pouco = self.esperto().comprar(10, orcamento_cent=100)
         self.assertEqual(pouco["itens"], [])
+        torto = self.produto("SALDO ERRADO", qt=-50, custo=9000)
+        self.historia(torto, 10, pesos={})
+        com_torto = self.esperto().comprar(10, orcamento_cent=cheio["total_cent"] // 2)
+        self.assertEqual((com_torto["dias"], com_torto["certo_cent"]), (metade["dias"], metade["certo_cent"]))      # não come o dinheiro dos outros
+        self.assertEqual([i["nome"] for i in com_torto["itens"] if i["duvidoso"]], ["SALDO ERRADO"])
         for ruim in ({"dias": 0}, {"dias": 7, "prazo": 99}, {"dias": 7, "movimento": 9}, {"dias": 7, "orcamento_cent": 0}):
             with self.assertRaises(ErroNegocio):
                 self.esperto().comprar(**ruim)
@@ -384,6 +390,25 @@ class TesteRaioX(BaseLoja):
         for ruim in ((dose, dose, 900, 50), (dose, garrafa, 900, 800), (dose, garrafa, 10, 5)):
             with self.assertRaises(ErroNegocio):
                 self.esperto().ligar_dose(*ruim)
+
+    def test_cobranca_nao_se_conta_nem_se_compra(self):
+        taxa, lata = self.produto("PREÇO ADICIONAL REDBULL CEREJA", qt=-14), self.produto("CERVEJA", qt=-3)
+        for pid in (taxa, lata):
+            self.historia(pid, 5)
+        loja = self.esperto()
+        self.assertEqual([c["nome"] for c in loja.contagem_do_dia(5)], ["CERVEJA"])
+        self.assertEqual([i["nome"] for i in loja.comprar(7)["itens"]], ["CERVEJA"])
+        achado = next(a for a in loja.raio_x() if a["chave"] == "servicos")
+        self.assertEqual([p["produto_id"] for p in achado["produtos"]], [taxa])
+        for nome, tem in (("TAXA DE ENTREGA", False), ("ADICIONAL BACON", False), ("ENTRADA FEMININA", False), ("DOSE VODKA", False),
+                          ("COMBO ABSOLUT", False), ("ADES UVA 1L", True), ("CARVAO NARGUILE", True)):
+            self.assertEqual(ei.tem_prateleira(nome), tem, nome)
+
+    def test_garrafa_que_sai_em_dose_nao_esta_parada(self):
+        garrafa, licor = self.produto("VODKA 1L", qt=4, custo=5000), self.produto("LICOR", qt=2, custo=3000)
+        self.vender(garrafa, 0.05, "2026-12-28 22:00:00")
+        self.assertEqual([p["nome"] for p in self.esperto().dinheiro()["parados"]], ["LICOR"])
+        self.assertIsNotNone(licor)
 
     def test_aponta_negativo_combo_sem_custo_e_nunca_entrou(self):
         self.produto("AGUA", qt=-2)

@@ -6,7 +6,6 @@ sozinho: só com uma contagem confirmada, pelas mesmas regras de `EstoqueControl
 """
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
 from functools import cached_property
 
@@ -18,41 +17,18 @@ from src.core import formatacao as fmt
 from src.core.custo_lucro import custo_vigente
 from src.core.erros import ErroNegocio
 from src.core.nomes_parecidos import semelhanca
-from src.database.conexao import normalizar
 
 ACERTO_NEGATIVOS = "Acerto dos negativos"
 # Produto cujo saldo já foi dito por alguém (compra, entrada ou contagem). O acerto dos negativos não conta: ninguém olhou a prateleira.
 JA_ENTROU = f"""SELECT j.produto_id FROM itens_estoque j JOIN lancamentos_estoque k ON k.id = j.lancamento_id
                 WHERE j.aplicado = 1 AND k.tipo IN ('compra','entrada','inicial','contagem')
                   AND COALESCE(k.descricao, '') <> '{ACERTO_NEGATIVOS}'"""
+CHAVE_PRATELEIRA = "prateleira_dividida"      # nome do outro caixa da mesma prateleira, gravado pela sincronização da retaguarda
 MINIMO_PARA_AVISAR = 5                  # loja que controla menos produtos que isto não precisa de contagem do dia
-
-MOTIVOS = {
-    "negativo": "O sistema marca {saldo}: saiu mais do que entrou.",
-    "parou": "Saía quase todo dia e está parado há {parado}. Pode ter acabado na prateleira.",
-    "nunca_entrou": "Vende e nunca teve entrada nem contagem.",
-    "nunca_contado": "Nunca foi contado.",
-    "diferenca": "Na última contagem deu {diferenca}. Confira de novo.",
-    "zerado": "Está zerado no sistema. Confira se acabou mesmo.",
-    "demais": "Pelo sistema dura mais de quatro meses. A quantidade pode ter entrado errada.",
-    "vencido": "Última contagem há {dias}.",
-}
-
-
-# Produto que só existe com outro dentro: sem composição, ele ganha um estoque próprio que ninguém consegue contar nem comprar.
-DOSE, COMBO = r"DOSES?\b", r"(COMBO|COPAO|BALDE|DRINK|CAIPI\w*)\b"
 
 
 def q(valor: float) -> str:
     return fmt.fmt_qtd_curta(valor)
-
-
-def _comeca(nome: str, padrao: str) -> bool:
-    return re.match(padrao, normalizar(nome).upper()) is not None
-
-
-def _dias(n: int) -> str:
-    return "1 dia" if n == 1 else f"{n} dias"
 
 
 @dataclass
@@ -78,15 +54,10 @@ class Produto:
     @property
     def duvidoso(self) -> bool:
         """O saldo não merece confiança agora: negativo, zerado sem nunca ter tido entrada, ou parou de sair com saldo no sistema."""
-        return self.motivo is not None and self.motivo[0] in ("negativo", "nunca_entrou", "parou")
+        return self.motivo is not None and self.motivo[0] in ei.SALDO_ERRADO
 
     def explicar(self) -> str:
-        if self.motivo is None or self.situacao is None:
-            return ""
-        s = self.situacao
-        return MOTIVOS[self.motivo[0]].format(
-            saldo=q(self.saldo), parado=_dias(s.dias_parado), dias=_dias(s.dias_sem_contar or 0),
-            diferenca=("+" if s.diferenca > 0 else "") + q(s.diferenca))
+        return "" if self.motivo is None or self.situacao is None else ei.explicar(self.motivo[0], self.situacao)
 
 
 class EstoqueInteligente:
@@ -120,7 +91,7 @@ class EstoqueInteligente:
                          float(r["qt_atual"] or 0), float(r["estoque_minimo"] or 0),
                          custo_vigente(r["custo_medio_cent"], r["ult_preco_cent"]), int(r["preco_cent"] or 0),
                          bool(r["aceita_decimal"]) or bool(r["tem_dose"]),
-                         not r["composto"] and _comeca(r["nome"], f"({DOSE}|{COMBO})"))
+                         ei.servico(r["nome"]) or (not r["composto"] and not ei.tem_prateleira(r["nome"])))
                  for r in self.banco.todos(
                      """SELECT p.id, p.codigo, p.cbarra, p.nome, p.qt_atual, p.estoque_minimo, p.custo_medio_cent,
                                p.ult_preco_cent, p.preco_cent, p.aceita_decimal, u.abreviatura AS unidade, s.nome AS grupo,
@@ -204,6 +175,11 @@ class EstoqueInteligente:
         """Quanto da venda da loja, em %, sai de produtos com o saldo conferido."""
         return ei.conferido(p.situacao for p in self.mercadorias)
 
+    def prateleira_com(self) -> str:
+        """O outro caixa que vende da mesma prateleira, como a nuvem avisou ("" quando este é o único). Aí a contagem e a compra são
+        pelo celular do dono, que soma os dois: sozinho, este caixa só conhece a parte dele."""
+        return self.banco.cfg(CHAVE_PRATELEIRA) or ""
+
     # ---------------------------------------------------------------- contagem do dia
     def contagem_ligada(self) -> int:
         """Quantos produtos contar por dia (0 desliga)."""
@@ -236,7 +212,7 @@ class EstoqueInteligente:
     def falta_contar(self) -> int:
         """Quantos da lista de hoje ainda esperam, para o aviso do caixa. Loja que quase não controla estoque fica quieta. Com a
         lista do dia já montada é uma consulta só; a conta inteira roda uma vez por dia."""
-        if not self.contagem_ligada() or self.banco.valor(
+        if not self.contagem_ligada() or self.prateleira_com() or self.banco.valor(
                 "SELECT COUNT(*) FROM produtos WHERE controla_estoque = 1 AND ativo = 1", (), 0) < MINIMO_PARA_AVISAR:
             return 0
         r = self.banco.um("SELECT COUNT(*) AS n, SUM(situacao = 'pendente') AS faltam FROM contagem_do_dia WHERE dia = ?", (self.hoje,))
@@ -324,7 +300,7 @@ class EstoqueInteligente:
                                "valor_cent": round(unidades * p.preco_cent)})
         sumiu, apareceu = self._diferencas(desde)
         perdas = [dict(r) for r in self.banco.todos(
-            """SELECT p.nome, SUM(-m.quantidade) AS unidades,
+            """SELECT p.id, p.nome, SUM(-m.quantidade) AS unidades,
                       SUM(-m.quantidade * COALESCE(NULLIF(p.custo_medio_cent, 0), p.ult_preco_cent, 0)) AS valor
                FROM movimentos_estoque m JOIN produtos p ON p.id = m.produto_id
                WHERE m.tipo IN ('descarte','quebra','oxidacao') AND m.criado_em >= ? GROUP BY p.id ORDER BY 3 DESC""",
@@ -334,7 +310,7 @@ class EstoqueInteligente:
         return {"dias": dias, "faltas": faltas, "faltas_cent": sum(f["valor_cent"] for f in faltas),
                 "sumiu": sumiu, "sumiu_cent": sum(s["valor_cent"] for s in sumiu),
                 "apareceu": apareceu, "apareceu_cent": sum(s["valor_cent"] for s in apareceu),
-                "perdas": [{"nome": r["nome"], "unidades": fmt.arred_qtd(r["unidades"]), "valor_cent": round(r["valor"] or 0)}
+                "perdas": [{"produto_id": r["id"], "nome": r["nome"], "unidades": fmt.arred_qtd(r["unidades"]), "valor_cent": round(r["valor"] or 0)}
                            for r in perdas], "perdas_cent": sum(round(r["valor"] or 0) for r in perdas),
                 "parados": quietos, "parados_cent": sum(r["valor_cent"] for r in quietos)}
 
@@ -385,6 +361,13 @@ class EstoqueInteligente:
                 "chave": "combos", "titulo": f"{_plural(len(combos), 'combo não baixa', 'combos não baixam')} o que leva",
                 "texto": "O combo tem um estoque só dele. Monte a composição para a venda tirar a garrafa e o energético.",
                 "produtos": combos, "conserto": "Montar a composição"})
+        servicos = [p for p in self.produtos if ei.servico(p.nome)]
+        if servicos:
+            achados.append({
+                "chave": "servicos", "titulo": f"{_plural(len(servicos), 'cobrança tem', 'cobranças têm')} estoque sem ter prateleira",
+                "texto": "Adicional, taxa e entrada não se contam nem se compram: o saldo só desce. Sem o controle, continuam vendendo igual.",
+                "produtos": [{"produto_id": p.id, "nome": p.nome, "detalhe": q(p.saldo)} for p in servicos],
+                "conserto": "Parar de controlar"})
         nunca = [p for p in self.mercadorias if not p.situacao.ja_entrou and p.ritmo.media > 0 and p.saldo >= 0]
         if nunca:
             achados.append({
@@ -434,17 +417,17 @@ class EstoqueInteligente:
                         WHERE m.produto_id = p.id AND m.ref_tipo = 'venda' AND m.criado_em >= ?) AS vendidas
                FROM produtos p WHERE p.ativo = 1 AND p.controla_estoque = 1
                  AND NOT EXISTS (SELECT 1 FROM composicoes c WHERE c.produto_id = p.id) ORDER BY p.nome""",
-            (fmt.faixa_dia_operacional(ei.somar(self.hoje, -30), self.virada)[0],)) if _comeca(r["nome"], padrao)]
+            (fmt.faixa_dia_operacional(ei.somar(self.hoje, -30), self.virada)[0],)) if ei.comeca(r["nome"], padrao)]
 
     def doses_soltas(self) -> list[dict]:
         """Doses que têm estoque próprio em vez de baixar a garrafa, cada uma com a garrafa mais parecida do cadastro."""
-        doses = self._sem_composicao(DOSE)
+        doses = self._sem_composicao(ei.DOSE)
         if not doses:
             return []
         garrafas = [dict(r) for r in self.banco.todos(
             """SELECT id, nome, qt_atual FROM produtos WHERE ativo = 1 AND casco_produto_id IS NULL
                AND NOT EXISTS (SELECT 1 FROM composicoes c WHERE c.produto_id = produtos.id)""")]
-        garrafas = [g for g in garrafas if not _comeca(g["nome"], rf"({DOSE}|{COMBO}|COPOS?\b)")]
+        garrafas = [g for g in garrafas if not ei.comeca(g["nome"], rf"({ei.DOSE}|{ei.COMBO}|COPOS?\b)")]
         saida = []
         for d in doses:
             # Garrafa repetida no cadastro: ganha a que tem saldo, depois a que diz o volume no nome.
@@ -459,7 +442,7 @@ class EstoqueInteligente:
 
     def combos_soltos(self) -> list[dict]:
         return [{"produto_id": c["id"], "nome": c["nome"], "detalhe": q(c["qt_atual"])}
-                for c in self._sem_composicao(COMBO)]
+                for c in self._sem_composicao(ei.COMBO)]
 
     def ligar_dose(self, dose_id: int, garrafa_id: int, volume_ml: int, dose_ml: int) -> None:
         """A dose deixa de ter estoque próprio e passa a tirar a fração dela da garrafa."""
@@ -489,25 +472,35 @@ class EstoqueInteligente:
                 "raio_x": self.raio_x()}
 
     CAMPOS_NUVEM = ("id", "media", "variancia", "vendido_hoje", "valor_dia_cent", "duvidoso", "a_caminho", "fardo", "por_fardo",
-                    "fornecedor")
+                    "fornecedor", "sem_contar", "parado", "acaso", "entrou", "diferenca", "fracao")
 
     def para_a_nuvem(self) -> dict:
         """O que o celular do dono precisa para mostrar o mesmo que o caixa, e para somar com o outro caixa da loja. Só vai número:
         nome, saldo, custo e mínimo a nuvem já tem no cadastro de produtos."""
-        dinheiro, lista = self.dinheiro(), self.contagem_do_dia()
+        d, lista = self.dinheiro(), self.contagem_do_dia()
         por_id = {p.id: p for p in self.mercadorias}
-        linhas = [[i.produto_id, round(i.media, 3), round(por_id[i.produto_id].ritmo.variancia, 2),
-                   round(por_id[i.produto_id].vendido_hoje, 2), i.valor_dia_cent, int(i.duvidoso), i.a_caminho, i.fardo, i.por_fardo,
-                   i.fornecedor] for i in self.itens if i.media > 0 or i.duvidoso or i.saldo < i.minimo]
-        return {"versao": 1, "hoje": self.hoje, "pesos": [round(p, 3) for p in self.pesos], "conferido": self.conferido(),
+        linhas = []
+        for i in self.itens:
+            if not (i.media > 0 or i.duvidoso or i.saldo or i.saldo < i.minimo):
+                continue
+            p = por_id[i.produto_id]
+            s = p.situacao
+            linhas.append([i.produto_id, round(i.media, 3), round(p.ritmo.variancia, 2), round(p.vendido_hoje, 2), i.valor_dia_cent,
+                           int(i.duvidoso), i.a_caminho, i.fardo, i.por_fardo, i.fornecedor, s.dias_sem_contar, s.dias_parado,
+                           round(s.acaso, 4), int(s.ja_entrou), s.diferenca, int(p.fracao)])
+
+        def pares(bloco: list[dict], sinal: int = 1) -> list[list]:
+            return [[l.get("produto_id", l.get("id")), sinal * l["valor_cent"],
+                     sinal * round(float(l.get("unidades", l.get("qt_atual", 0)) or 0), 1)] for l in bloco]
+
+        return {"versao": 1, "hoje": self.hoje, "virada": self.virada, "pesos": [round(p, 3) for p in self.pesos],
+                "conferido": self.conferido(), "quantas": self.contagem_ligada(),
                 "contar": [{"id": c["produto_id"], "motivo": c["motivo"], "situacao": c["situacao"], "fracao": c["fracao"]}
                            for c in lista],
                 "produtos": {"campos": list(self.CAMPOS_NUVEM), "linhas": linhas},
-                "dinheiro": {"dias": dinheiro["dias"], **{
-                    chave: {"total_cent": dinheiro[f"{chave}_cent"], "maiores": [
-                        {"nome": l["nome"], "valor_cent": l["valor_cent"],
-                         "quanto": round(float(l.get("unidades", l.get("qt_atual", 0)) or 0), 1)} for l in dinheiro[chave][:6]]}
-                    for chave in ("faltas", "sumiu", "perdas", "parados")}},
+                # [produto, valor em centavos, unidades]; em `contagens`, o que sumiu vai negativo e o que apareceu, positivo
+                "dinheiro": {"dias": d["dias"], "faltas": pares(d["faltas"]), "contagens": pares(d["sumiu"], -1) + pares(d["apareceu"]),
+                             "perdas": pares(d["perdas"]), "parados": pares(d["parados"])},
                 "raio_x": [{"chave": a["chave"], "titulo": a["titulo"], "texto": a["texto"],
                             "nomes": [p["nome"] for p in a["produtos"][:6]]} for a in self.raio_x()]}
 

@@ -167,6 +167,7 @@ class PaginaHoje(_Pagina):
                                f"ficam prontos em {dias} {'dia' if dias == 1 else 'dias'}.")
         else:
             self.plano.setText("Os produtos que mais vendem estão em dia.")
+        self.btn_contar.setVisible(not loja.prateleira_com())
         self.btn_contar.setText(f"Contar {faltam} {'produto' if faltam == 1 else 'produtos'} de hoje" if faltam else "Contar um produto")
         compra, dinheiro = loja.comprar(), loja.dinheiro()
         self.numeros["faltar"].setText(str(sum(not f["duvidoso"] for f in loja.vai_faltar())))
@@ -208,7 +209,8 @@ class PaginaContar(_Pagina):
         self.motivo = texto("", "suave")
         coluna.addWidget(self.motivo)
         coluna.addSpacing(8)
-        coluna.addWidget(texto("Quantos tem na prateleira, no freezer e no depósito?", "secao"))
+        self.pergunta = texto("Quantos tem na prateleira, no freezer e no depósito?", "secao")
+        coluna.addWidget(self.pergunta)
         entrada = QHBoxLayout()
         self.campo = QLineEdit()
         self.campo.setMaximumWidth(190)
@@ -233,7 +235,7 @@ class PaginaContar(_Pagina):
         coluna.addLayout(botoes)
         coluna.addStretch(1)
         corpo.addWidget(quadro, 3)
-        lado, coluna = _cartao()
+        self.lado, coluna = _cartao()
         coluna.addWidget(texto("Lista de hoje", "secao"))
         self.lista = QListWidget()
         self.lista.setSpacing(3)
@@ -252,10 +254,20 @@ class PaginaContar(_Pagina):
         self.achados.itemClicked.connect(lambda item: self.avulso(item.data(ID)))
         self.achados.hide()
         coluna.addWidget(self.achados)
-        corpo.addWidget(lado, 2)
+        corpo.addWidget(self.lado, 2)
         self.coluna.addLayout(corpo, 1)
 
     def mostrar(self) -> None:
+        outro = self.loja.prateleira_com()
+        self.lado.setVisible(not outro)
+        if outro:
+            self.itens = []
+            self.nome.setText("Conte pelo celular do dono")
+            self.progresso.clear()
+            self.motivo.setText(f"{outro} vende da mesma prateleira. No celular, em Estoque, a contagem é dividida entre os caixas e a "
+                                "soma fecha.")
+            self._ligar(False)
+            return
         self.itens = self.loja.contagem_do_dia()
         self.lista.clear()
         sinais = {"contado": "✓", "pulado": "–", "pendente": "○"}
@@ -282,9 +294,8 @@ class PaginaContar(_Pagina):
         self._ligar(False)
 
     def _ligar(self, ligado: bool) -> None:
-        for w in (self.campo, self.btn_gravar, self.btn_pular):
+        for w in (self.pergunta, self.campo, self.unidade, self.btn_gravar, self.btn_pular):
             w.setVisible(ligado)
-        self.unidade.setVisible(ligado)
         if ligado:
             self.campo.setFocus()
 
@@ -324,6 +335,8 @@ class PaginaContar(_Pagina):
         self.recado.setText("" if achados else f"Nenhum produto com estoque controlado parecido com \"{termo}\".")
 
     def avulso(self, produto_id: int) -> None:
+        if self.loja.prateleira_com():
+            return
         p = next((p for p in self.loja.produtos if p.id == produto_id), None)
         if p is None:
             return
@@ -701,8 +714,8 @@ class PaginaRaioX(_Pagina):
         self._larguras()
         self.tabela.setRowCount(len(a["produtos"]))
         for i, p in enumerate(a["produtos"]):
-            marca = a["chave"] in ("negativos", "nunca_entrou")
-            self.tabela.setItem(i, 0, _marcavel(p["nome"], p["produto_id"], a["chave"] == "negativos") if marca
+            marca = a["chave"] in ("negativos", "nunca_entrou", "servicos")
+            self.tabela.setItem(i, 0, _marcavel(p["nome"], p["produto_id"], a["chave"] != "nunca_entrou") if marca
                                 else _celula(p["nome"], dado=p["produto_id"]))
             self.tabela.setItem(i, 1, _celula(p["detalhe"], True))
 
@@ -753,7 +766,7 @@ class PaginaRaioX(_Pagina):
         a = self.atual
         if a is not None:
             {"doses": self.ligar_doses, "negativos": self.zerar, "combos": self.compor, "nunca_entrou": self.contar_marcado,
-             "sem_custo": self.informar_custo}[a["chave"]]()
+             "sem_custo": self.informar_custo, "servicos": self.parar_de_controlar}[a["chave"]]()
 
     def _feito(self, recado: str) -> None:
         self.janela.recarregar()
@@ -868,6 +881,10 @@ class JanelaEstoqueInteligente(QDialog):
         topo.addWidget(_botao("Atualizar (F5)", self.atualizar))
         topo.addWidget(_botao("Fechar", self.reject))
         fora.addLayout(topo)
+        outro = self.loja.prateleira_com()
+        if outro and not so_contagem:
+            fora.addWidget(texto(f"Este caixa divide a prateleira com {outro}. Aqui aparece só a parte deste. A soma, a contagem do dia e a "
+                                 "lista de compra ficam no celular do dono, em Estoque.", "aviso"))
         corpo = QHBoxLayout()
         corpo.setSpacing(14)
         self.menu = QListWidget()

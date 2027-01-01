@@ -160,8 +160,9 @@ class TesteAcontecimentos(BaseAvisos):
     def test_limites_pelo_painel(self):
         dono = self.entrar()
         novo = {"fechamento": "todos", "diferenca_cent": 0, "sangria_cent": 100, "cancelamento_cent": 0, "resumo": False}
+        self.http.post("/v1/painel/avisos/config", json={**novo, "estoque": False}, headers=dono)
         r = self.http.post("/v1/painel/avisos/config", json=novo, headers=dono)
-        self.assertEqual(r.json()["config"], novo)
+        self.assertEqual(r.json()["config"], {**novo, "estoque": False})          # painel aberto de antes não liga o que já foi desligado
         for ruim in ({**novo, "fechamento": "x"}, {**novo, "sangria_cent": -1}, {**novo, "sangria_cent": "10"}):
             self.assertEqual(self.http.post("/v1/painel/avisos/config", json=ruim, headers=dono).status_code, 422)
 

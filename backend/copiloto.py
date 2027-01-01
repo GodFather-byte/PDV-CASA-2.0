@@ -239,6 +239,16 @@ def consultar_ncm(termo: str = "", produto: str = "") -> dict:
 contas_a_pagar = cadastros.contas_a_pagar
 
 
+def previsao_do_estoque(loja: Loja, entrada: dict) -> dict:
+    from backend import estoque_loja
+    from backend.rede_produtos import irmas_da_loja
+    ver = str(entrada.get("ver") or "faltar")
+    if ver in ("comprar", "dinheiro") and not cadastros.pode_ver_custo(loja):      # no caixa: custo e perda são do gerente
+        return {"erro": cadastros.SEM_ACESSO.format("custo de mercadoria")}
+    return estoque_loja.para_a_ia(loja.db, loja.chave, irmas_da_loja(loja.db, loja.chave), ver, entrada.get("dias"),
+                                  entrada.get("orcamento_cent"), entrada.get("movimento"))
+
+
 def alteracoes_recentes(loja: Loja) -> dict:
     from backend.retaguarda import historico
     itens = historico(loja.db, loja.chave)["comandos"][:20]
@@ -634,6 +644,16 @@ def _ferramentas(central: bool, completo: bool = True) -> list[dict]:
                                     "esperado, sobra ou falta, formas conferidas) e sangrias (valor, motivo, hora, "
                                     "operador) de um período. Sem datas = últimos 7 dias; guarda cerca de 31 dias. "
                                     "Datas AAAA-MM-DD, 'hoje' ou 'ontem'.", datas),
+        f("estoque_inteligente", "Previsão do estoque, pela venda de cada dia da semana. ver='faltar': o que acaba nos próximos "
+                                 "dias e quando; 'comprar': quanto comprar de cada produto para durar 'dias' (com folga), e com "
+                                 "orcamento_cent quantos dias o dinheiro cobre; 'contar': o que contar hoje na prateleira e por quê; "
+                                 "'dinheiro': venda perdida por falta, o que sumiu entre contagens, perdas e mercadoria parada. Use "
+                                 "para 'o que vai faltar', 'o que eu compro', 'tenho R$ 2.000, compro o quê'.",
+          {"ver": {"type": "string", "enum": ["faltar", "comprar", "contar", "dinheiro"]},
+           "dias": {"type": "integer", "description": "1 a 60 (padrão 7)."},
+           "orcamento_cent": {"type": "integer", "description": "Quanto há para gastar, em centavos."},
+           "movimento": {"type": "number", "description": "1 = normal; 1.5 = 50% mais forte (feriado, evento, sol); 0.7 = mais fraco."}},
+          ["ver"]),
         f("comandas_abertas", "Comandas e mesas abertas agora (bares e restaurantes): total, pago, quanto falta "
                               "pagar, há quanto tempo está aberta e os itens."),
         f("contas_a_pagar", "Contas a pagar em aberto (com o id de cada uma) e quem deve na caderneta. Traz também as "
@@ -769,7 +789,8 @@ def _sistema(nome: str, central: bool, origem: str, dia_da_loja: str = "", forma
         "por hora, na ordem recebida: a hora, quantas vendas e o total, e embaixo cada produto com a quantidade e o "
         "valor; feche com o total do período e a hora mais forte. O que vendeu, produto por produto: "
         "produtos_vendidos. Uma venda, um cupom, um cancelamento ou um desconto: listar_vendas. Dinheiro no caixa, "
-        "turno e operador de agora: situacao_caixas. Fechamento, sobra, falta e sangria: fechamentos_e_sangrias. "
+        "turno e operador de agora: situacao_caixas. Fechamento, sobra, falta e sangria: fechamentos_e_sangrias. O que vai "
+        "faltar, o que comprar e quanto, o que contar: estoque_inteligente (não calcule compra de cabeça). "
         "Comandas e mesas abertas: comandas_abertas. Diga sempre o período consultado e, quando a ferramenta "
         "informar, até que horas a nuvem está em dia. Se a ferramenta avisar que encurtou uma lista, diga o que ficou "
         "de fora e como pedir. Pergunta simples continua com resposta curta.\n"
@@ -848,6 +869,8 @@ def _executar(db: Session, nome: str, entrada: dict, lojas: dict, propostas: dic
             return caixa.situacao_caixas(loja, origem)
         if nome == "fechamentos_e_sangrias":
             return caixa.fechamentos_e_sangrias(loja, de, ate)
+        if nome == "estoque_inteligente":
+            return previsao_do_estoque(loja, entrada)
         if nome == "comandas_abertas":
             return caixa.comandas_abertas(loja)
         if nome == "contas_a_pagar":

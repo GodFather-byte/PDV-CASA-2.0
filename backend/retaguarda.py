@@ -818,6 +818,7 @@ def _rotas_de_leitura_e_escrita(router: APIRouter, prefixo: str, loja_da_sessao,
 
 def instalar(app: FastAPI, Loja, autenticar) -> APIRouter:
     """Rotas do dono e do caixa. As do fornecedor entram por `instalar_fornecedor`, chamada pela central."""
+    from backend import estoque_loja                  # traz as tabelas da compra antes do create_all
     from backend.painel import PainelSessao, lojas_do_dono, sessao_do_dono
     Base.metadata.create_all(bind=engine)
     garantir_colunas()
@@ -872,7 +873,10 @@ def instalar(app: FastAPI, Loja, autenticar) -> APIRouter:
             linha.digital = str(corpo.get("digital") or "")[:64]
             linha.atualizado_em = _agora()
         db.commit()
-        return {"guardada": True, "retaguarda_pendentes": pendentes(db, chave_loja)}
+        resposta = {"guardada": True, "retaguarda_pendentes": pendentes(db, chave_loja)}
+        if nome == "estoque":                            # o caixa precisa saber se divide a prateleira com outro
+            resposta["prateleira"] = estoque_loja.vizinhos(db, chave_loja)
+        return resposta
 
     @router.get("/v1/retaguarda/comandos")
     def buscar(chave_loja: str = Depends(loja_do_caixa), db: Session = Depends(get_db)):

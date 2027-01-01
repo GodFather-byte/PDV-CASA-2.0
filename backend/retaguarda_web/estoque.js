@@ -83,7 +83,8 @@ window.EstoqueWill = function (w) {
     const feitos = q.contar.filter((c) => c.situacao === "contado").length;
     const s = secao("Contar hoje", pendentes.length ? "Conte sem olhar o saldo. Pode ser com a loja vendendo: o que sair depois é descontado." : "");
     if (!pendentes.length) {
-      s.append(el("p", feitos ? "Contagem de hoje pronta: " + plural(feitos, "produto.", "produtos.") : "Nada para contar hoje. Os que mais vendem estão em dia."));
+      s.append(el("p", !q.contar_de_hoje ? "A lista de hoje sai quando o caixa ligar."
+        : feitos ? "Contagem de hoje pronta: " + plural(feitos, "produto.", "produtos.") : "Nada para contar hoje. Os que mais vendem estão em dia."));
       return s;
     }
     const contados = new Map();
@@ -116,7 +117,7 @@ window.EstoqueWill = function (w) {
         await api("/estoque/contar", "POST", { descricao: "Contagem do dia", itens: [...contados].map(([id, c]) => (
           { produto_id: id, quantidade: c.quantidade, ha_segundos: Math.min(Math.round((agora - c.quando) / 1000), 86400) })) });
         const n = contados.size;
-        limpar(s).append(el("h2", "Contar hoje"), el("p", plural(n, "contagem enviada.", "contagens enviadas.") + " O caixa ajusta o saldo em segundos."));
+        limpar(s).append(el("h2", "Contar hoje"), el("p", plural(n, "contagem enviada.", "contagens enviadas.") + " O saldo muda assim que o caixa receber."));
       } catch (erro) {
         aviso.textContent = erro.message;
         enviar.disabled = false;
@@ -244,6 +245,7 @@ window.EstoqueWill = function (w) {
       const li = el("li");
       const textos = el("div");
       textos.append(el("strong", a.titulo), el("span", a.texto, "suave"));
+      if (a.nomes && a.nomes.length) textos.append(el("span", a.nomes.join(", "), "suave"));
       li.append(textos);
       ul.append(li);
     });
@@ -420,6 +422,8 @@ window.EstoqueWill = function (w) {
         if (compra.desconto_cent) cabeca.append(el("p", "O desconto de " + dinheiro(compra.desconto_cent) + " já saiu do custo de cada item.", "suave"));
       }
       if (compra.ja_lancada) cabeca.append(el("p", "Este cupom já foi lançado nesta loja.", "aviso"));
+      else if (compra.lancada_em && compra.lancada_em.length) cabeca.append(el("p", "Este cupom já entrou em " + compra.lancada_em.join(" e ") +
+        ". Lance aqui só o que veio para esta loja e marque o resto como \"Não é mercadoria\".", "aviso"));
       const lista = el("div", null, "compra-itens");
       const rodape = el("div", null, "compra-rodape");
       const conta = el("p");

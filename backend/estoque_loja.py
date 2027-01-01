@@ -8,8 +8,10 @@ Nada muda direto no caixa: contagem e compra viram comando da retaguarda, confer
 """
 from __future__ import annotations
 
+import math
 import re
 from datetime import datetime, timedelta
+from typing import NamedTuple
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from sqlalchemy import Column, Float, Integer, String, UniqueConstraint
@@ -22,9 +24,7 @@ from src.core.erros import ErroNegocio
 
 DIAS_PARADO = 3                     # caixa que não manda notícia há mais que isto fica fora da soma: o saldo dele é velho
 LIMITE_ITENS = 250
-LIMITE_CONTAGEM = 250
 NAO_LANCAR = 0                      # produto_id de um item que a loja disse que não é mercadoria (detergente, sacola)
-FORA_DA_COMPRA = re.compile(r"(DOSES?|COMBO|COPAO|BALDE|DRINK|CAIPI\w*)\b")
 
 
 class CompraVinculo(Base):
@@ -85,6 +85,10 @@ class Foto:
         self.contas = self.contas if isinstance(self.contas, dict) else {}
         bloco = self.contas.get("produtos") or {}
         self.linhas = {l[0]: dict(zip(bloco.get("campos") or [], l)) for l in bloco.get("linhas") or [] if l}
+        # O dia da loja agora: o caixa que mandou as contas ontem à noite ainda não sabe que o dia virou.
+        self.hoje = str(self.contas.get("hoje") or "")
+        self.dia = max(self.hoje, (_agora() - timedelta(hours=min(_int(self.contas.get("virada")), 23))).strftime("%Y-%m-%d"))
+        self.atraso = ei.entre(self.hoje, self.dia) if self.hoje else 0          # dias que se passaram desde as contas
         pesos = self.contas.get("pesos") or []
         self.pesos = tuple(_num(p) for p in pesos) if len(pesos) == 7 else (1.0,) * 7
         self._por_barras, self._por_nome = {}, {}
@@ -111,7 +115,8 @@ class Foto:
 
     def vendedor(self, produto_id: int) -> ei.Vendedor:
         l = self.linhas.get(produto_id) or {}
-        return ei.Vendedor(ei.Ritmo(_num(l.get("media")), _num(l.get("variancia")), 0), self.pesos, _num(l.get("vendido_hoje")))
+        return ei.Vendedor(ei.Ritmo(_num(l.get("media")), _num(l.get("variancia")), 0), self.pesos,
+                           _num(l.get("vendido_hoje")) if self.hoje == self.dia else 0.0)
 
 
 def fotos_da_loja(db: Session, chave: str, irmas: list[str]) -> tuple[Foto, list[Foto], list[dict]]:
@@ -135,30 +140,112 @@ def fotos_da_loja(db: Session, chave: str, irmas: list[str]) -> tuple[Foto, list
     return principal, juntos, fora
 
 
-def itens(principal: Foto, juntos: list[Foto]) -> list[ei.Item]:
-    """Os produtos deste caixa com o saldo e a venda dos outros caixas da loja somados."""
-    saida = []
+class Conta(NamedTuple):
+    item: ei.Item
+    situacao: ei.Situacao
+    fracao: bool
+
+    @property
+    def motivo(self) -> tuple[str, int] | None:
+        return ei.por_que_contar(self.situacao)
+
+
+def contas(principal: Foto, juntos: list[Foto]) -> list[Conta]:
+    """Os produtos deste caixa com o saldo e a venda dos outros caixas da loja somados. Sozinho, vale o que o caixa disse do saldo;
+    somado, a dúvida é refeita: a compra entra num caixa e o outro só vende, então um fica negativo sem nada estar errado."""
+    brutas = []
     for p in principal.ativos():
-        if not p.get("controla_estoque") or FORA_DA_COMPRA.match(nomes_parecidos.sem_acento(p.get("nome"))):
+        if not p.get("controla_estoque") or not ei.tem_prateleira(str(p.get("nome") or "")):
             continue
-        conta = principal.linhas.get(p["id"]) or {}
-        saldo, duvidoso, valor = _num(p.get("qt_atual")), bool(conta.get("duvidoso")), _int(conta.get("valor_dia_cent"))
-        vendedores = [principal.vendedor(p["id"])]
+        partes = [(principal, p)]
         for outro in juntos:
             la = outro.achar(p)
-            if la is None or not la.get("controla_estoque"):
-                continue
-            conta_la = outro.linhas.get(la["id"]) or {}
-            saldo += _num(la.get("qt_atual"))
-            duvidoso = duvidoso or bool(conta_la.get("duvidoso"))
-            valor += _int(conta_la.get("valor_dia_cent"))
-            vendedores.append(outro.vendedor(la["id"]))
-        saida.append(ei.Item(
-            p["id"], str(p.get("nome") or ""), round(saldo, 3), vendedores, "UN", str(p.get("codigo") or ""),
-            _num(p.get("estoque_minimo")), _int(p.get("custo_medio_cent")) or _int(p.get("ult_preco_cent")), valor,
-            duvidoso or saldo < 0, _num(conta.get("a_caminho")), str(conta.get("fardo") or ""), _int(conta.get("por_fardo")), None,
-            str(conta.get("fornecedor") or "")))
+            if la is not None and la.get("controla_estoque"):
+                partes.append((outro, la))
+        brutas.append((p, partes, [(f, f.linhas[q["id"]]) for f, q in partes if q["id"] in f.linhas]))
+    classes = ei.classes_abc({p["id"]: sum(_int(l.get("valor_dia_cent")) for _, l in linhas) for p, _, linhas in brutas})
+    saida = []
+    for p, partes, linhas in brutas:
+        conta = principal.linhas.get(p["id"]) or {}
+        saldo = round(sum(_num(q.get("qt_atual")) for _, q in partes), 3)
+        sem_contar = [None if l.get("sem_contar") is None else _int(l["sem_contar"]) + f.atraso for f, l in linhas]
+        vendem = [l for _, l in linhas if _num(l.get("media")) > 0]
+        parado = min((_int(l.get("parado")) for l in vendem), default=0)
+        s = ei.Situacao(
+            saldo, sum(_num(l.get("media")) for l in vendem), sum(_int(l.get("valor_dia_cent")) for _, l in linhas), classes[p["id"]],
+            None if not sem_contar or None in sem_contar else max(sem_contar), round(sum(_num(l.get("diferenca")) for _, l in linhas), 3),
+            parado, math.prod(_num(l.get("acaso", 1)) for l in vendem) if parado else 1.0, any(l.get("entrou") for _, l in linhas))
+        motivo = ei.por_que_contar(s)
+        duvidoso = motivo is not None and motivo[0] in ei.SALDO_ERRADO if juntos else bool(conta.get("duvidoso")) or saldo < 0
+        saida.append(Conta(ei.Item(
+            p["id"], str(p.get("nome") or ""), saldo, [f.vendedor(q["id"]) for f, q in partes], "UN", str(p.get("codigo") or ""),
+            _num(p.get("estoque_minimo")), _int(p.get("custo_medio_cent")) or _int(p.get("ult_preco_cent")), s.valor_dia, duvidoso,
+            _num(conta.get("a_caminho")), str(conta.get("fardo") or ""), _int(conta.get("por_fardo")), None,
+            str(conta.get("fornecedor") or "")), s, bool(conta.get("fracao"))))
     return saida
+
+
+def vizinhos(db: Session, chave: str) -> list[str]:
+    """Os outros caixas da mesma prateleira que estão em dia, para o caixa saber que sozinho ele só vê uma parte."""
+    from backend.main import Loja
+    from backend.rede_produtos import irmas_da_loja, norma
+    esta = db.query(Loja).filter_by(chave_loja=chave).first()
+    if esta is None or not esta.grupo_id or not norma(esta.unidade):
+        return []
+    from backend.retaguarda import RetaguardaEspelho
+    desde = _texto(_agora() - timedelta(days=DIAS_PARADO))
+    em_dia = {c for (c,) in db.query(RetaguardaEspelho.chave_loja).filter(
+        RetaguardaEspelho.chave_loja.in_(irmas_da_loja(db, chave)), RetaguardaEspelho.secao == "estoque",
+        RetaguardaEspelho.atualizado_em >= desde)}
+    return [l.nome or l.chave_loja for l in db.query(Loja).filter(Loja.chave_loja.in_(em_dia)).order_by(Loja.nome)
+            if norma(l.unidade) == norma(esta.unidade)] if em_dia else []
+
+
+def itens(principal: Foto, juntos: list[Foto]) -> list[ei.Item]:
+    return [c.item for c in contas(principal, juntos)]
+
+
+def contar_hoje(principal: Foto, juntos: list[Foto], lista: list[Conta]) -> list[dict]:
+    """A lista de contagem do dia. De um caixa só, é a que ele montou. De dois na mesma prateleira, sai daqui com o saldo somado."""
+    if not juntos:
+        return [{"produto_id": c.get("id"), "nome": (principal.produtos.get(c.get("id")) or {}).get("nome") or "produto",
+                 "motivo": str(c.get("motivo") or ""), "situacao": c.get("situacao"), "fracao": bool(c.get("fracao"))}
+                for c in principal.contas.get("contar") or [] if isinstance(c, dict)]
+    feitas = [c for c in lista if c.situacao.dias_sem_contar == 0]
+    maior = max((c.situacao.valor_dia for c in lista), default=0)
+    fila = sorted((c for c in lista if c.motivo is not None),
+                  key=lambda c: (-c.motivo[1] * ei.importancia(c.situacao.valor_dia, maior), c.item.nome))
+    faltam = fila[:max(_int(principal.contas.get("quantas")) - len(feitas), 0)]
+    return [{"produto_id": c.item.produto_id, "nome": c.item.nome, "motivo": ei.explicar(c.motivo[0], c.situacao) if c in faltam else "",
+             "situacao": "pendente" if c in faltam else "contado", "fracao": c.fracao} for c in feitas + faltam]
+
+
+def dinheiro(principal: Foto, juntos: list[Foto]) -> dict:
+    """O que o estoque custou no mês. Com dois caixas na prateleira: a diferença da contagem é a soma das partes, produto parado é o
+    que não sai em nenhum, e a venda perdida por falta fica de fora, porque um caixa zerado não quer dizer prateleira vazia."""
+    somas: dict[str, dict[int, list[float]]] = {}
+    for foto in [principal, *juntos]:
+        de_la = {} if foto is principal else {la["id"]: p["id"] for p in principal.ativos() if (la := foto.achar(p)) is not None}
+        for bloco, linhas in (foto.contas.get("dinheiro") or {}).items():
+            for l in linhas if isinstance(linhas, list) else []:
+                ident = l[0] if foto is principal else de_la.get(l[0])
+                if ident is not None:
+                    soma = somas.setdefault(bloco, {}).setdefault(ident, [0, 0.0])
+                    soma[0] += _int(l[1])
+                    soma[1] += _num(l[2])
+    custo = {i: _num(p.get("custo_medio_cent")) or _num(p.get("ult_preco_cent")) for i, p in principal.produtos.items()}
+    # Somando, quem se anula são as unidades: cada caixa pode ter um custo diferente para o mesmo produto.
+    sumiu = {i: [round(-q * custo.get(i, 0)) if juntos else -v, -q] for i, (v, q) in somas.pop("contagens", {}).items() if q < 0}
+    blocos = {"faltas": somas.get("faltas", {}), "sumiu": sumiu, "perdas": somas.get("perdas", {}), "parados": somas.get("parados", {})}
+    if juntos:
+        blocos.pop("faltas")
+        vendem = {c.item.produto_id for c in contas(principal, juntos) if c.situacao.media > 0}
+        blocos["parados"] = {i: v for i, v in blocos["parados"].items() if i not in vendem}
+    nome = {i: str(p.get("nome") or "") for i, p in principal.produtos.items()}
+    return {"dias": _int((principal.contas.get("dinheiro") or {}).get("dias")) or 30, **{
+        bloco: {"total_cent": sum(v for v, _ in linhas.values()), "maiores": [
+            {"nome": nome.get(i, "produto"), "valor_cent": v, "quanto": round(q, 1)}
+            for i, (v, q) in sorted(linhas.items(), key=lambda par: -par[1][0])[:6]]} for bloco, linhas in blocos.items()}}
 
 
 def quadro(db: Session, chave: str, irmas: list[str]) -> dict:
@@ -166,16 +253,16 @@ def quadro(db: Session, chave: str, irmas: list[str]) -> dict:
     principal, juntos, fora = fotos_da_loja(db, chave, irmas)
     if not principal.contas:
         return {"pronto": False}
-    lista = itens(principal, juntos)
-    hoje = str(principal.contas.get("hoje") or _agora().strftime("%Y-%m-%d"))
-    compra = ei.montar_compra(lista, hoje)
-    contar = [{"produto_id": c.get("id"), "nome": (principal.produtos.get(c.get("id")) or {}).get("nome") or "produto",
-               "motivo": str(c.get("motivo") or ""), "situacao": c.get("situacao"), "fracao": bool(c.get("fracao"))}
-              for c in principal.contas.get("contar") or [] if isinstance(c, dict)]
-    return {"pronto": True, "atualizado_em": principal.contas_em, "hoje": hoje, "conferido": _int(principal.contas.get("conferido")),
-            "contar": contar, "faltar": ei.vai_faltar(lista, hoje), "comprar_cent": compra["certo_cent"],
-            "comprar_duvidosos": compra["duvidosos"], "dinheiro": principal.contas.get("dinheiro") or {},
-            "raio_x": principal.contas.get("raio_x") or [],
+    lista = contas(principal, juntos)
+    hoje = principal.dia
+    compra = ei.montar_compra([c.item for c in lista], hoje)
+    # Somando dois caixas, saldo negativo e produto sem entrada já foram julgados pela soma: a lista de um só assustaria à toa.
+    raio_x = [a for a in principal.contas.get("raio_x") or [] if not juntos or a.get("chave") not in ("negativos", "nunca_entrou")]
+    return {"pronto": True, "atualizado_em": principal.contas_em, "hoje": hoje,
+            "conferido": ei.conferido(c.situacao for c in lista) if juntos else _int(principal.contas.get("conferido")),
+            "contar": contar_hoje(principal, juntos, lista), "contar_de_hoje": bool(juntos) or principal.hoje == hoje,
+            "faltar": ei.vai_faltar([c.item for c in lista], hoje), "comprar_cent": compra["certo_cent"],
+            "comprar_duvidosos": compra["duvidosos"], "dinheiro": dinheiro(principal, juntos), "raio_x": raio_x,
             "caixas": [principal.nome, *(f.nome for f in juntos)], "fora": fora}
 
 
@@ -184,11 +271,65 @@ def lista_de_compra(db: Session, chave: str, irmas: list[str], **opcoes) -> dict
     if not principal.contas:
         raise HTTPException(status_code=409, detail="O caixa desta loja ainda não manda as contas do estoque. Atualize o programa "
                                                     "da loja e abra o caixa uma vez.")
-    hoje = str(principal.contas.get("hoje") or _agora().strftime("%Y-%m-%d"))
     try:
-        return {**ei.montar_compra(itens(principal, juntos), hoje, **opcoes), "loja": principal.nome}
+        return {**ei.montar_compra(itens(principal, juntos), principal.dia, **opcoes), "loja": principal.nome}
     except ErroNegocio as erro:
         raise HTTPException(status_code=422, detail=str(erro)) from None
+
+
+def acabando(db: Session, chave: str, irmas: list[str], ate: int = 1) -> list[str]:
+    """Os que mais vendem, têm saldo confiável e acabam até `ate` dias (1 = amanhã): vira aviso no celular. Quem já está em zero
+    não entra, senão o mesmo aviso voltaria todo dia."""
+    principal, juntos, _ = fotos_da_loja(db, chave, irmas)
+    if not principal.recente(_agora()):
+        return []
+    lista = itens(principal, juntos)
+    classes = ei.classes_abc({i.produto_id: i.valor_dia_cent for i in lista})
+    return [f["nome"] for f in ei.vai_faltar(lista, principal.dia, ate)
+            if not f["duvidoso"] and f["saldo"] > 0 and f["acaba"] is not None and f["acaba"] <= ate
+            and classes.get(f["produto_id"]) in ("A", "B")]
+
+
+def para_a_ia(db: Session, chave: str, irmas: list[str], ver: str, dias=7, orcamento_cent=None, movimento=1) -> dict:
+    """As mesmas contas em poucas linhas, para o copiloto responder "o que eu compro com R$ 2.000?"."""
+    from backend.copiloto_caixa import reais
+    principal, juntos, fora = fotos_da_loja(db, chave, irmas)
+    if not principal.contas:
+        return {"erro": "O caixa desta loja ainda não manda as contas do estoque: o programa precisa atualizar, ou nenhum produto "
+                        "está com \"Controla estoque\" marcado."}
+    feitas = contas(principal, juntos)
+    lista, hoje, n = [c.item for c in feitas], principal.dia, ei.qtd
+    saida = {"calculado_em": principal.contas_em,
+             "saldo_conferido_pct": ei.conferido(c.situacao for c in feitas) if juntos else _int(principal.contas.get("conferido")),
+             "caixas_somados": [principal.nome, *(f.nome for f in juntos)]}
+    if fora:
+        saida["fora_da_soma"] = [f"{f['nome']}, sem notícia desde {f['desde'] or 'nunca'}" for f in fora]
+    dias = min(max(_int(dias) or 7, 1), 60)
+    movimento = min(max(_num(movimento) or 1, 0.2), 5)
+    if ver == "comprar":
+        r = ei.montar_compra(lista, hoje, dias=dias, movimento=movimento, orcamento_cent=_int(orcamento_cent) or None)
+        certos = [i for i in r["itens"] if not i["duvidoso"]]
+        return {**saida, "dias_cobertos": r["dias"], "dias_pedidos": r["pedidos"], "total": reais(r["certo_cent"]),
+                "comprar": [{"produto_id": i["produto_id"], "nome": i["nome"], "tem": n(i["saldo"]), "deve_vender": n(i["previsto"]),
+                             "comprar": n(i["comprar"]) + (f" ({i['fardos']} x {i['fardo']})" if i["fardos"] else ""),
+                             "custo": reais(i["total_cent"]) if i["total_cent"] else "sem custo cadastrado",
+                             **({"fornecedor": i["fornecedor"]} if i["fornecedor"] else {})} for i in certos[:60]],
+                "contar_antes_porque_o_saldo_esta_errado": [i["nome"] for i in r["itens"] if i["duvidoso"]][:40],
+                "itens_fora_da_lista": max(len(certos) - 60, 0)}
+    if ver == "contar":
+        return {**saida, "contar_hoje": [{c: linha[c] for c in ("nome", "motivo", "situacao")} for linha in contar_hoje(principal, juntos, feitas)]}
+    if ver == "dinheiro":
+        d = dinheiro(principal, juntos)
+        nomes = {"faltas": "deixou_de_vender_por_falta", "sumiu": "sumiu_entre_contagens", "perdas": "perda_lancada",
+                 "parados": "parado_na_prateleira"}
+        return {**saida, "dias": d["dias"], **{nome: {"total": reais(d[c]["total_cent"]), "maiores": [
+            f"{m['nome']}: {reais(m['valor_cent'])}" for m in d[c]["maiores"]]} for c, nome in nomes.items() if c in d}}
+    faltar = ei.vai_faltar(lista, hoje, dias, movimento)
+    certos = [f for f in faltar if not f["duvidoso"]]
+    return {**saida, "vai_faltar": [{"produto_id": f["produto_id"], "nome": f["nome"], "tem": n(f["saldo"]),
+                                     "sai_por_dia": n(round(f["media"], 1)), "quando": ", ".join(filter(None, (f["quando"], f["talvez"])))}
+                                    for f in certos[:60]],
+            "saldo_errado_contar_antes": [f["nome"] for f in faltar if f["duvidoso"]][:40]}
 
 
 # ---------------------------------------------------------------- contagem pelo celular
@@ -197,8 +338,8 @@ def contar(db: Session, chave: str, irmas: list[str], corpo: dict, autor: str, a
     mesma prateleira: o total contado é dividido entre eles pelo quanto cada um vende, e a soma continua certa."""
     from backend import retaguarda
     pedidos = corpo.get("itens")
-    if not isinstance(pedidos, list) or not 0 < len(pedidos) <= LIMITE_CONTAGEM:
-        raise HTTPException(status_code=422, detail=f"Envie de 1 a {LIMITE_CONTAGEM} produtos contados por vez.")
+    if not isinstance(pedidos, list) or not 0 < len(pedidos) <= retaguarda.LIMITE_CONTAGEM:
+        raise HTTPException(status_code=422, detail=f"Envie de 1 a {retaguarda.LIMITE_CONTAGEM} produtos contados por vez.")
     descricao = (re.sub(r"\s+", " ", str(corpo.get("descricao") or "")).strip() or "Contagem pelo celular")[:80]
     vistos, prontos, agora = set(), [], _agora()
     for item in pedidos:
@@ -253,13 +394,13 @@ def dividir(principal: Foto, juntos: list[Foto], produto_id: int, quantidade: fl
 
 # ---------------------------------------------------------------- compra
 def _mercadorias(db: Session, chave: str) -> dict[int, dict]:
-    """O que pode receber uma compra: fora dose, combo e o que é montado com outros produtos."""
+    """O que pode receber uma compra: fora dose, combo, cobrança (taxa, adicional) e o que é montado com outros produtos."""
     from backend import retaguarda
     foto = Foto(db, chave)
     combos, _ = retaguarda.secao(db, chave, "combos")
     montados = {c.get("id") for c in (combos or {}).get("linhas") or [] if isinstance(c, dict)}
     return {i: p for i, p in foto.produtos.items()
-            if p.get("ativo", 1) and i not in montados and not FORA_DA_COMPRA.match(nomes_parecidos.sem_acento(p.get("nome")))}
+            if p.get("ativo", 1) and i not in montados and ei.tem_prateleira(str(p.get("nome") or ""))}
 
 
 def _chave_do_item(item: dict) -> str:
@@ -267,7 +408,7 @@ def _chave_do_item(item: dict) -> str:
     return (re.sub(r"[^\w.-]", "", str(item.get("codigo") or "")) or " ".join(nomes_parecidos.sem_acento(item.get("nome")).split()))[:50]
 
 
-def casar(db: Session, chave: str, compra: dict) -> dict:
+def casar(db: Session, chave: str, compra: dict, irmas: list[str] = ()) -> dict:
     """Põe em cada item o produto da loja: o que ela já respondeu antes, o código de barras ou o nome parecido. Palpite fica para a
     pessoa confirmar; só vem marcado o que tem certeza."""
     produtos = _mercadorias(db, chave)
@@ -296,12 +437,20 @@ def casar(db: Session, chave: str, compra: dict) -> dict:
         elif candidatos and candidatos[0][1] >= nomes_parecidos.CERTEZA:
             item["produto_id"], item["certeza"] = candidatos[0][0], "nome"
         item["sugestoes"] = [{"id": i, "nome": nomes[i]} for i, _ in candidatos]
-    compra["ja_lancada"] = bool(compra.get("chave")) and db.query(CompraLancada.id).filter_by(
-        chave_loja=chave, chave=compra["chave"]).first() is not None
+    onde = {c for (c,) in db.query(CompraLancada.chave_loja).filter(
+        CompraLancada.chave == compra["chave"], CompraLancada.chave_loja.in_([chave, *irmas]))} if compra.get("chave") else set()
+    compra["ja_lancada"] = chave in onde
+    # Noutro caixa da rede só avisa: dá para dividir uma compra entre duas lojas marcando o que não é desta.
+    compra["lancada_em"] = [] if compra["ja_lancada"] or not onde else _nomes(db, onde)
     return compra
 
 
-def ler_cupom(db: Session, chave: str, corpo: dict, consultar=None) -> dict:
+def _nomes(db: Session, chaves) -> list[str]:
+    from backend.main import Loja
+    return [l.nome or l.chave_loja for l in db.query(Loja).filter(Loja.chave_loja.in_(list(chaves))).order_by(Loja.nome)]
+
+
+def ler_cupom(db: Session, chave: str, corpo: dict, irmas: list[str] = (), consultar=None) -> dict:
     try:
         codigo = cupom_fiscal.ler_codigo(str(corpo.get("codigo") or "")[:600])
         soltar(db)                                       # a Fazenda pode demorar: a conexão não espera por ela
@@ -310,7 +459,7 @@ def ler_cupom(db: Session, chave: str, corpo: dict, consultar=None) -> dict:
         raise HTTPException(status_code=502, detail=str(erro)) from None
     except ErroNegocio as erro:
         raise HTTPException(status_code=422, detail=str(erro)) from None
-    return casar(db, chave, compra)
+    return casar(db, chave, compra, irmas)
 
 
 def ler_foto(db: Session, chave: str, corpo: dict) -> dict:
@@ -422,8 +571,9 @@ def rotas(router: APIRouter, prefixo: str, loja_da_sessao, autor: str, ao_criar=
                                   _mercadorias(db, chave_loja).items(), key=lambda par: str(par[1].get("nome") or ""))]}
 
     @router.post(prefixo + "/compra/cupom")
-    def cupom(corpo: dict = Body(...), chave_loja: str = Depends(loja_da_sessao), db: Session = Depends(get_db)):
-        return ler_cupom(db, chave_loja, corpo)
+    def cupom(corpo: dict = Body(...), chave_loja: str = Depends(loja_da_sessao), outras: list = Depends(irmas),
+              db: Session = Depends(get_db)):
+        return ler_cupom(db, chave_loja, corpo, outras)
 
     @router.post(prefixo + "/compra/foto")
     def foto(corpo: dict = Body(...), chave_loja: str = Depends(loja_da_sessao), db: Session = Depends(get_db)):
