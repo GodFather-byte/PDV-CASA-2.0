@@ -259,7 +259,7 @@ class TesteFaltaECompra(BaseLoja):
         self.historia(pid, 10)                                                         # quinta 10, sexta 20, sábado 30
         item = self.esperto().vai_faltar()[0]
         self.assertEqual((item["nome"], item["acaba"]), ("CERVEJA", 2))
-        self.assertTrue(item["quando"].startswith("acaba no sábado"), item["quando"])
+        self.assertEqual((item["quando"], item["talvez"]), ("acaba no sábado", ""))
         self.banco.executar("UPDATE produtos SET qt_atual = 0 WHERE id = ?", (pid,))
         self.assertEqual(self.esperto().vai_faltar()[0]["quando"], "já acabou")
         self.banco.executar("UPDATE produtos SET qt_atual = 5000 WHERE id = ?", (pid,))

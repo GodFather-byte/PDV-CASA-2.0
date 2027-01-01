@@ -299,3 +299,58 @@ th .ordenar:hover, th .ordenar:focus-visible { text-decoration: underline; }
   .config-menu button:hover { background: var(--superficie); }
   .config-menu button.desligado { border-color: transparent; }
 }
+
+/* Estoque e compra (estoque.js) */
+.estoque { display: grid; gap: .9rem; max-width: 46rem; padding-bottom: calc(1rem + env(safe-area-inset-bottom, 0px)); }
+.estoque h1 { margin-bottom: 0; }
+.estoque > p { margin: 0; }
+.estoque-bloco { padding: 1rem; display: grid; gap: .7rem; min-width: 0; }
+.estoque-bloco h2 { margin: 0; font-size: 1.05rem; }
+.estoque-bloco p { margin: 0; }
+.estoque-bloco > .botao { justify-self: start; }
+.estoque-acoes { display: flex; flex-wrap: wrap; gap: .5rem; }
+.estoque-acoes .botao { flex: 1 1 10rem; min-height: 46px; }
+.estoque-nota { padding: 1rem; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .5rem .9rem; align-items: center; }
+.estoque-nota strong { font-size: 2.4rem; line-height: 1; font-variant-numeric: tabular-nums; }
+.estoque-nota p { margin: 0; }
+.estoque-barra { grid-column: 1 / -1; height: 10px; border-radius: 99px; background: var(--verde-claro); overflow: hidden; }
+.estoque-barra span { display: block; height: 100%; border-radius: 99px; background: var(--verde-medio); }
+.estoque-lista { list-style: none; margin: 0; padding: 0; }
+.estoque-lista li { display: flex; gap: .8rem; align-items: center; justify-content: space-between; padding: .6rem 0; border-top: 1px solid var(--borda); }
+.estoque-lista li:first-child { border-top: 0; }
+.estoque-lista li > div, .estoque-marca > div, .compra-linha > div { min-width: 0; display: grid; gap: .1rem; }
+.estoque-lista strong, .compra-linha strong { overflow-wrap: anywhere; }
+.estoque-lista input[type="text"] { flex: 0 0 5.2rem; width: 5.2rem; min-height: 46px; text-align: center; font: inherit; font-size: 1.15rem; font-weight: 700;
+  border: 1px solid var(--borda); border-radius: .6rem; background: var(--fundo); color: var(--texto); }
+.estoque-lista input.errado { border-color: var(--vermelho); }
+.estoque-lista li > .estoque-quando { flex: 0 0 auto; max-width: 48%; text-align: right; font-size: .92rem; }
+.estoque-quando.urgente strong { color: var(--vermelho); }
+.estoque-quanto { text-align: right; flex: 0 0 auto; }
+.estoque-marca { display: flex; gap: .7rem; align-items: center; min-width: 0; cursor: pointer; }
+.estoque-marca input { width: 22px; height: 22px; flex: 0 0 auto; accent-color: var(--verde-medio); }
+.estoque-total { display: block; font-size: 1.15rem; margin-bottom: .2rem; }
+.estoque-opcoes { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: .6rem; }
+.estoque-opcao { display: grid; gap: .25rem; font-size: .85rem; color: var(--texto-suave); min-width: 0; }
+.estoque-opcao select, .estoque-opcao input, .estoque-bloco > input, .compra-colar input, .compra-busca input, .compra-linha input {
+  width: 100%; min-height: 46px; padding: .5rem .7rem; font: inherit; font-size: 1rem; color: var(--texto); background: var(--superficie);
+  border: 1px solid var(--borda); border-radius: .6rem; }
+.compra-camera video { width: 100%; max-height: 55vh; object-fit: cover; border-radius: var(--raio); background: #000; display: block; }
+.compra-colar { display: flex; gap: .5rem; }
+.compra-colar input { flex: 1 1 auto; min-width: 0; }
+.compra-itens { display: grid; gap: .7rem; }
+.compra-item { padding: .8rem 1rem; display: grid; gap: .5rem; min-width: 0; border-left: 4px solid var(--verde-medio); }
+.compra-item[data-estado="falta"] { border-left-color: var(--ambar); }
+.compra-item[data-estado="fora"] { border-left-color: var(--borda); }
+.compra-item[data-estado="fora"] .compra-topo { color: var(--texto-suave); }
+.compra-item p { margin: 0; }
+.compra-topo, .compra-linha { display: flex; gap: .7rem; align-items: center; justify-content: space-between; min-width: 0; }
+.compra-topo strong { overflow-wrap: anywhere; }
+.compra-topo .valor { white-space: nowrap; }
+.compra-linha input { flex: 0 0 5.5rem; width: 5.5rem; text-align: center; }
+.compra-busca, .compra-achados { display: grid; gap: .4rem; }
+.compra-achados .botao { text-align: left; justify-content: flex-start; white-space: normal; }
+.botao.discreto { background: transparent; color: var(--verde-medio); border-color: transparent; padding-inline: 0; min-height: 36px;
+  font-size: .9rem; }
+.compra-rodape { position: sticky; bottom: 0; padding: .8rem 0 calc(.8rem + env(safe-area-inset-bottom, 0px)); background: var(--fundo);
+  border-top: 1px solid var(--borda); display: grid; gap: .5rem; }
+.compra-rodape p { margin: 0; }

@@ -219,14 +219,13 @@ def _no_dia(hoje: str, dias: int) -> str:
     return nome if nome in ("hoje", "amanhã") else f"{'em' if '/' in nome else 'no' if nome in DIAS[5:] else 'na'} {nome}"
 
 
-def quando_acaba(hoje: str, saldo: float, acaba: int | None, pode: int | None) -> str:
-    """'acaba no sábado, e pode ser já na sexta'."""
+def quando_acaba(hoje: str, saldo: float, acaba: int | None, pode: int | None) -> tuple[str, str]:
+    """('acaba no sábado', 'pode ser já na sexta'): a data mais provável e a de uma venda forte."""
     if saldo <= 0:
-        return "já acabou"
+        return "já acabou", ""
     if acaba is None:
-        return f"pode acabar {_no_dia(hoje, pode or 0)} se a venda for forte"
-    cedo = f", e pode ser já {_no_dia(hoje, pode)}" if pode is not None and pode < acaba else ""
-    return f"acaba {_no_dia(hoje, acaba)}{cedo}"
+        return f"pode acabar {_no_dia(hoje, pode or 0)}", "se a venda for forte"
+    return f"acaba {_no_dia(hoje, acaba)}", f"pode ser já {_no_dia(hoje, pode)}" if pode is not None and pode < acaba else ""
 
 
 def vai_faltar(itens: Iterable[Item], hoje: str, ate: int = 7, movimento: float = 1.0) -> list[dict]:
@@ -239,9 +238,10 @@ def vai_faltar(itens: Iterable[Item], hoje: str, ate: int = 7, movimento: float 
         acaba, pode = acaba_em(i.saldo, dias), acaba_em(i.saldo, dias, folga=True)
         if acaba is None and pode is None:
             continue
+        quando, talvez = quando_acaba(hoje, i.saldo, acaba, pode)
         saida.append({"produto_id": i.produto_id, "nome": i.nome, "unidade": i.unidade, "saldo": i.saldo,
                       "media": round(i.media, 2), "acaba": acaba, "pode": pode, "duvidoso": i.duvidoso,
-                      "quando": quando_acaba(hoje, i.saldo, acaba, pode), "valor_dia_cent": i.valor_dia_cent})
+                      "quando": quando, "talvez": talvez, "valor_dia_cent": i.valor_dia_cent})
     return sorted(saida, key=lambda x: (x["duvidoso"], x["acaba"] if x["acaba"] is not None else 99, x["pode"],
                                         -x["valor_dia_cent"]))
 

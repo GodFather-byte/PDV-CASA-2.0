@@ -60,7 +60,7 @@ class TesteContagemPeloCelular(BaseNuvem):
 
     def test_contagem_confirmada_vira_o_estoque_no_caixa(self):
         r = self.enviar([{"produto_id": self.skol, "quantidade": 7, "nome": "ITAIPAVA"}], descricao="Contagem de teste")
-        self.assertEqual((r.status_code, r.json()), (200, {"enviados": 1}), r.text)
+        self.assertEqual((r.status_code, r.json()), (200, {"enviados": 1, "caixas": 1}), r.text)
         self.assertEqual(self.estoque(), 10)                                   # nada muda até o caixa aplicar
         fila = self.http.get("/v1/painel/retaguarda/comandos", headers=self.dono).json()["comandos"]
         self.assertEqual([(c["tipo"], c["situacao"], c["resumo"]) for c in fila],

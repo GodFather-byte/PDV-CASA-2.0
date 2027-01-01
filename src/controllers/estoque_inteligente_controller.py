@@ -482,11 +482,34 @@ class EstoqueInteligente:
 
     # ---------------------------------------------------------------- para a nuvem
     def resumo(self) -> dict:
-        """O que o caixa mostra na primeira tela e manda para o celular do dono."""
-        compra, dinheiro = self.comprar(), self.dinheiro()
-        faltando = self.vai_faltar()
-        return {"conferido": self.conferido(), "contar": self.contagem_do_dia(), "faltar": faltando,
-                "comprar_cent": compra["total_cent"], "comprar": compra["itens"], "dinheiro": dinheiro, "raio_x": self.raio_x()}
+        """Tudo de uma vez, como a primeira tela mostra."""
+        compra = self.comprar()
+        return {"conferido": self.conferido(), "contar": self.contagem_do_dia(), "faltar": self.vai_faltar(),
+                "comprar_cent": compra["total_cent"], "comprar": compra["itens"], "dinheiro": self.dinheiro(),
+                "raio_x": self.raio_x()}
+
+    CAMPOS_NUVEM = ("id", "media", "variancia", "vendido_hoje", "valor_dia_cent", "duvidoso", "a_caminho", "fardo", "por_fardo",
+                    "fornecedor")
+
+    def para_a_nuvem(self) -> dict:
+        """O que o celular do dono precisa para mostrar o mesmo que o caixa, e para somar com o outro caixa da loja. Só vai número:
+        nome, saldo, custo e mínimo a nuvem já tem no cadastro de produtos."""
+        dinheiro, lista = self.dinheiro(), self.contagem_do_dia()
+        por_id = {p.id: p for p in self.mercadorias}
+        linhas = [[i.produto_id, round(i.media, 3), round(por_id[i.produto_id].ritmo.variancia, 2),
+                   round(por_id[i.produto_id].vendido_hoje, 2), i.valor_dia_cent, int(i.duvidoso), i.a_caminho, i.fardo, i.por_fardo,
+                   i.fornecedor] for i in self.itens if i.media > 0 or i.duvidoso or i.saldo < i.minimo]
+        return {"versao": 1, "hoje": self.hoje, "pesos": [round(p, 3) for p in self.pesos], "conferido": self.conferido(),
+                "contar": [{"id": c["produto_id"], "motivo": c["motivo"], "situacao": c["situacao"], "fracao": c["fracao"]}
+                           for c in lista],
+                "produtos": {"campos": list(self.CAMPOS_NUVEM), "linhas": linhas},
+                "dinheiro": {"dias": dinheiro["dias"], **{
+                    chave: {"total_cent": dinheiro[f"{chave}_cent"], "maiores": [
+                        {"nome": l["nome"], "valor_cent": l["valor_cent"],
+                         "quanto": round(float(l.get("unidades", l.get("qt_atual", 0)) or 0), 1)} for l in dinheiro[chave][:6]]}
+                    for chave in ("faltas", "sumiu", "perdas", "parados")}},
+                "raio_x": [{"chave": a["chave"], "titulo": a["titulo"], "texto": a["texto"],
+                            "nomes": [p["nome"] for p in a["produtos"][:6]]} for a in self.raio_x()]}
 
 
 def _plural(n: int, um: str, varios: str) -> str:

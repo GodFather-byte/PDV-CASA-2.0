@@ -19,14 +19,16 @@ _DETALHES = {"PURO", "PURA", "TRADICIONAL"}
 # Como os cupons abreviam.
 _POR_EXTENSO = {
     "CERV": "CERVEJA", "CERVEJ": "CERVEJA", "REFRIG": "REFRIGERANTE", "REFRI": "REFRIGERANTE", "REF": "REFRIGERANTE", "LT": "LATA",
-    "LTA": "LATA", "GF": "GARRAFA", "GFA": "GARRAFA", "GRF": "GARRAFA", "LN": "LONGNECK", "ENERG": "ENERGETICO", "ENER": "ENERGETICO",
+    "LTA": "LATA", "GF": "GARRAFA", "GFA": "GARRAFA", "GRF": "GARRAFA", "LN": "LONGNECK", "LONG": "LONGNECK", "ENERG": "ENERGETICO", "ENER": "ENERGETICO",
     "AG": "AGUA", "MIN": "MINERAL", "WHISK": "WHISKY", "WHISKEY": "WHISKY", "UISQUE": "WHISKY", "CHOC": "CHOCOLATE", "BISC": "BISCOITO",
     "SALG": "SALGADINHO", "CIG": "CIGARRO", "TRAD": "TRADICIONAL", "MAR": "MARACUJA", "MARAC": "MARACUJA", "MELANC": "MELANCIA",
     "MORANG": "MORANGO", "TROP": "TROPICAL", "PESS": "PESSEGO", "COCACOLA": "COCA", "RETORN": "RETORNAVEL"}
 _JUNTAS = ((r"\bLONG\s+NECK\b", "LONGNECK"), (r"\bCOCA[\s-]*COLA\b", "COCA"), (r"\bRED\s*BULL\b", "REDBULL"), (r"\bS/\s*G(AS)?\b", "SEMGAS"),
-           (r"\bC/\s*G(AS)?\b", "COMGAS"), (r"\bSEM\s+GAS\b", "SEMGAS"), (r"\bCOM\s+GAS\b", "COMGAS"))
+           (r"\bJ\.?\s*W(ALKER)?\b", "JOHNNIE WALKER"), (r"\bC/\s*G(AS)?\b", "COMGAS"), (r"\bSEM\s+GAS\b", "SEMGAS"), (r"\bCOM\s+GAS\b", "COMGAS"))
 _GENERICAS = {"CERVEJA", "REFRIGERANTE", "LATA", "GARRAFA", "LONGNECK", "ENERGETICO", "MINERAL", "WHISKY", "GIN", "VODKA", "CHOCOLATE",
               "BISCOITO", "SALGADINHO", "CIGARRO", "TRADICIONAL", "PET", "VIDRO", "PILSEN", "PURO", "PURA", "BEBIDA", "DRINK"}
+# Lata e long neck da mesma marca são produtos diferentes. Só a lata dá para supor quando o cadastro não diz.
+_RECIPIENTES = {"LATA", "GARRAFA", "LONGNECK", "PET", "RETORNAVEL", "BARRIL"}
 _RUIDO = {"DE", "DO", "DA", "COM", "C", "UN", "UND", "UNID", "CX", "FD", "FARDO", "CAIXA", "PCT", "PACK", "PK", "E", "A", "O", "ML", "L"}
 
 
@@ -74,7 +76,7 @@ def volume(nome: str) -> tuple[float, str] | None:
 
 @lru_cache(maxsize=8192)
 def _marcas(nome: str) -> tuple[tuple[str, float], ...]:
-    """As palavras do nome com o peso de cada uma: marca e sabor 1, tipo de produto 0,25."""
+    """As palavras do nome com o peso de cada uma: marca e sabor 1, tipo de produto 0,1."""
     texto = re.sub(r"\b\d{1,3}\s*X\s*(?=\d)", " ", sem_acento(nome))
     texto = _VOLUME.sub(" ", texto)
     for padrao, junta in _JUNTAS:
@@ -85,7 +87,7 @@ def _marcas(nome: str) -> tuple[tuple[str, float], ...]:
         p = _POR_EXTENSO.get(p, p)
         if p in _RUIDO or len(p) < 2:
             continue
-        saida[p] = 0.25 if p in _GENERICAS else 1.0
+        saida[p] = 0.1 if p in _GENERICAS else 1.0
     return tuple(saida.items())
 
 
@@ -109,6 +111,11 @@ def mesmo_produto(nota: str, cadastro: str) -> float:
             return round(nota_final * 0.5, 3)
     elif va or vb:
         nota_final *= 0.95
+    ra, rb = ({p for p, _ in m} & _RECIPIENTES for m in (a, b))
+    if ra and rb and not ra & rb:
+        nota_final *= 0.6
+    elif (ra | rb) - {"LATA"} and ra != rb:
+        nota_final *= 0.9
     return round(nota_final, 3)
 
 

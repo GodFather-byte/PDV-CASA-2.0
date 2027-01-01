@@ -177,7 +177,8 @@
     montarMenu();
     montarCopiloto();
     const existe = estado.secao && (estado.secao.indexOf("cadastro:") !== 0 || entidade(estado.secao.slice(9)));
-    const pedida = !estado.secao && location.hash === "#caixa" ? "caixa" : "";       // link direto do painel e da central
+    const direto = location.hash.slice(1);                                            // link direto do painel e da central
+    const pedida = !estado.secao && ["caixa", "estoque", "compra"].includes(direto) ? direto : "";
     await abrir(existe ? estado.secao : pedida || "cadastro:produtos", true);
   }
 
@@ -211,6 +212,8 @@
     };
     abrirGrupo("Agora");
     botao("caixa", "Caixa ao vivo");
+    botao("estoque", "Estoque");
+    if (estado.esquema.compra) botao("compra", "Lançar uma compra");
     GRUPOS.forEach(([grupo, titulo]) => {
       const itens = estado.esquema.entidades.filter((e) => e.grupo === grupo);
       const extras = grupo === "financeiro" && (estado.esquema.contas || estado.esquema.caderneta);
@@ -260,6 +263,8 @@
       else if (secao === "fichas") no = await telaFichas();
       else if (secao === "ia") no = await telaIa();
       else if (secao === "contagem") no = await telaContagem();
+      else if (secao === "estoque") no = await doEstoque().telaEstoque();
+      else if (secao === "compra") no = await doEstoque().telaCompra();
       else if (secao === "impressora") no = await telaImpressora();
       else if (secao === "config") no = telaConfig();
       else if (secao === "planilha") no = telaPlanilha();
@@ -274,6 +279,12 @@
     }
   }
   function recarregar() { return abrir(estado.secao, true); }
+  let telasDoEstoque = null;                 // estoque.js
+  function doEstoque() {
+    telasDoEstoque = telasDoEstoque || window.EstoqueWill({ api, el, limpar, dinheiro, reais, numero, quando, recado, paraCentavos, paraNumero,
+      estado, abrir, sinalDeLeitura });
+    return telasDoEstoque;
+  }
 
   // ---------------------------------------------------------------- cadastros
   function valorDaCelula(campo, valor) {
@@ -3610,7 +3621,8 @@
   setInterval(() => {
     if (document.hidden || $("dialogo").open || !estado.visao || !estado.visao.pendentes || $("tela-app").hidden) return;
     if (document.activeElement && document.activeElement.tagName === "INPUT") return;
-    if (estado.secao === "contagem") return;              // redesenhar a tela desligaria a câmera no meio da contagem
+    // Redesenhar a tela desligaria a câmera e apagaria o que a pessoa está digitando.
+    if (["contagem", "compra", "estoque"].includes(estado.secao)) return;
     if (estado.secao === "alteracoes") {
       atualizarContador().then(recarregar);
       return;

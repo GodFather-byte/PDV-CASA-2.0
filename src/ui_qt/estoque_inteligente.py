@@ -407,7 +407,8 @@ class PaginaFaltar(_Pagina):
             self.tabela.setItem(i, 0, _celula(f["nome"], dado=f["produto_id"]))
             self.tabela.setItem(i, 1, _celula(f"{q(f['saldo'])} {f['unidade'].lower()}", True))
             self.tabela.setItem(i, 2, _celula(f"{f['media']:.1f}".replace(".", ","), True))
-            self.tabela.setItem(i, 3, _celula("saldo errado: conte primeiro" if f["duvidoso"] else f["quando"]))
+            quando = f["quando"] + (f", {f['talvez']}" if f["talvez"] else "")
+            self.tabela.setItem(i, 3, _celula("saldo errado: conte primeiro" if f["duvidoso"] else quando))
             self.tabela.setItem(i, 4, _celula(fmt.fmt_brl(f["valor_dia_cent"]), True))
         duvidosos = sum(f["duvidoso"] for f in linhas)
         self.recado.setText("Nenhum produto acaba nesse prazo." if not linhas else
