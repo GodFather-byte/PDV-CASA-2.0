@@ -1,4 +1,14 @@
-# Handoff: estoque inteligente (branch `estoque-inteligente`) e versão 1.15.1
+# Handoff: 1.17.0, maquininhas da Casa Verde (branch `maquininha-duas-contas`)
+
+Dono, 02/01 11:05 a 11:09: a Casa Verde é a **piloto das maquininhas**. São duas Point Smart 2, uma só para o Pix e outra só para débito e
+crédito, em contas diferentes do Mercado Pago. Guia em `docs/MAQUININHA.md`. Substitui o PR 304.
+
+- Gerar **só a edição willpdv**: as E&A são willadega e seguem na 1.16.0. Nasce desligada.
+- O dono cola os dois Access Tokens no caixa. Falta a prova com cartão e Pix de verdade, e a devolução.
+- A busca de cobrança por referência só é garantida pela documentação para vendas de internet; se não achar, quem responde é o operador.
+- A 1.16.0 saiu como piloto em 01/01 23:17. O celular (PR 313) passa a ser a 1.18, e depois dele o servidor da loja (PR 314).
+
+# Estoque inteligente (branch `estoque-inteligente`) e versão 1.15.1
 
 ## Estoque inteligente (versão 1.16.0, PR 309): pronto na branch, fora das lojas
 

@@ -29,8 +29,8 @@ from src.core.erros import ErroEstoqueInsuficiente, ErroNegocio
 
 ABERTAS = ("aberta", "conta_enviada")
 # O que pertence à conta e vai junto quando ela é somada a outra. Tabela nova ligada à venda entra aqui.
-DA_CONTA = ("itens_venda", "pagamentos_venda", "repiques", "pix_cobrancas", "totem_pedidos", "pedidos_mesa_importados",
-            "quartos_vendas")
+DA_CONTA = ("itens_venda", "pagamentos_venda", "repiques", "pix_cobrancas", "point_cobrancas", "totem_pedidos",
+            "pedidos_mesa_importados", "quartos_vendas")
 NUM_COMANDAS_PADRAO = 10000
 LIMITE_PARTES_DIVISAO = 30   # dividir a conta entre mais que isso é quase certo erro de digitação
 # Teto de quantidade por item (config qtd_maxima_item; 0 = sem limite): barra o código de barras bipado
@@ -1289,12 +1289,15 @@ class CaixaController(DivisaoContaMixin):
         notificacoes.avisar(self.banco, "cancelamento", "venda_cancelada", venda_id)
 
     def _nada_preso(self, venda_id: int) -> bool:
-        """Conta vazia some do banco, e a tentativa de Pix que não foi paga sai com ela. Com Pix pago ou pedido do totem ela
-        fica como venda cancelada: o dinheiro e o pedido não perdem a história."""
+        """Conta vazia some do banco, e a tentativa de Pix ou de cartão que não foi paga sai com ela. Com dinheiro recebido, cobrança
+        ainda aberta ou pedido do totem ela fica como venda cancelada: nada disso perde a história."""
         if self.banco.um("SELECT 1 FROM pix_cobrancas WHERE venda_id = ? AND situacao IN ('pendente','aprovado') "
-                         "UNION ALL SELECT 1 FROM totem_pedidos WHERE venda_id = ? LIMIT 1", (venda_id, venda_id)):
+                         "UNION ALL SELECT 1 FROM point_cobrancas WHERE venda_id = ? "
+                         "AND situacao NOT IN ('recusado','cancelado','vencida','erro') "
+                         "UNION ALL SELECT 1 FROM totem_pedidos WHERE venda_id = ? LIMIT 1", (venda_id,) * 3):
             return False
-        self.banco.executar("DELETE FROM pix_cobrancas WHERE venda_id = ?", (venda_id,))
+        for tabela in ("pix_cobrancas", "point_cobrancas"):
+            self.banco.executar(f"DELETE FROM {tabela} WHERE venda_id = ?", (venda_id,))
         return True
 
     def marcar_aviso_online(self, venda_id: int, situacao: str) -> None:

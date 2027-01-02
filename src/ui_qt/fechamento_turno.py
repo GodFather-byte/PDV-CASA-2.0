@@ -60,8 +60,17 @@ class DialogoMaquininha(QDialog):
         grade.addWidget(total, fim + 1, 2)
         grade.setColumnStretch(0, 1)
         raiz.addLayout(grade)
-        self.tabela = Grade(0, 4)
-        self.tabela.setHorizontalHeaderLabels(["Forma", "Hora", "Cupom / posição", "Valor (R$)"])
+        confirmados = [l for l in lancamentos or [] if l.get("confirmado")]
+        if confirmados:                              # maquininha ligada ao caixa ou Pix integrado: sobra conferir o que foi à mão
+            a_mao = [l for l in lancamentos or [] if not l.get("confirmado")]
+            resumo = QLabel(f"{fmt.fmt_brl(sum(l['valor'] for l in confirmados))} já vieram confirmados pelo Mercado Pago. " + (
+                "Não há nada lançado à mão para conferir." if not a_mao else
+                f"Confira com o comprovante só o que foi lançado à mão: {fmt.fmt_brl(sum(l['valor'] for l in a_mao))}."))
+            resumo.setWordWrap(True)
+            resumo.setObjectName("aviso")
+            raiz.addWidget(resumo)
+        self.tabela = Grade(0, 5 if confirmados else 4)
+        self.tabela.setHorizontalHeaderLabels(["Forma", "Hora", "Cupom / posição", "Valor (R$)", "Quem lançou"][:5 if confirmados else 4])
         self.tabela.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.tabela.setSelectionMode(QAbstractItemView.NoSelection)
         self.tabela.verticalHeader().hide()
@@ -76,7 +85,10 @@ class DialogoMaquininha(QDialog):
                 if col == 3:
                     celula.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
                 self.tabela.setItem(linha, col, celula)
+            if confirmados:
+                self.tabela.setItem(linha, 4, QTableWidgetItem("Mercado Pago" if lanc.get("confirmado") else "À mão"))
         self.tabela.setMinimumHeight(150)
+        self.tabela.resizeColumnsToContents()
         self.tabela.setVisible(bool(lancamentos))
         raiz.addWidget(self.tabela)
         aviso = QLabel("Compare cada forma (e cada lançamento) com o comprovante da maquininha. Se algum valor não bate, "
@@ -94,7 +106,7 @@ class DialogoMaquininha(QDialog):
         self.btn_continuar.clicked.connect(self.accept)
         botoes.addWidget(self.btn_continuar)
         raiz.addLayout(botoes)
-        self.setMinimumWidth(520)
+        self.setMinimumWidth(600 if confirmados else 520)
 
 
 def dados_do_turno(ctx, res: dict) -> list[tuple[str, str]]:

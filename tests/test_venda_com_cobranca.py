@@ -21,6 +21,11 @@ class BaseLigada(BaseCaixa):
             "venda_id": vid, "valor_cent": 800, "referencia": f"ref-{vid}-{situacao}", "situacao": situacao,
             "criada_em": fmt.agora()})
 
+    def cartao(self, vid, situacao="recusado"):
+        return self.banco.inserir("point_cobrancas", {
+            "venda_id": vid, "tipo_pagamento_id": self.tipo("Cartão Crédito"), "valor_cent": 800, "terminal_id": "T",
+            "referencia": f"point-{vid}-{situacao}", "situacao": situacao, "criada_em": fmt.agora()})
+
     def totem(self, vid, cobranca=None):
         return self.banco.inserir("totem_pedidos", {
             "senha": 7, "venda_id": vid, "origem": "autoatendimento", "situacao": "aberto", "cobranca_id": cobranca,
@@ -34,12 +39,13 @@ class BaseLigada(BaseCaixa):
 
 
 class TesteJuntarComandas(BaseLigada):
-    def test_a_tentativa_de_pix_vai_com_a_conta(self):
+    def test_a_tentativa_de_pix_e_a_de_cartao_vao_com_a_conta(self):
         origem, destino = self.comanda(12, (self.skol, 1)), self.comanda(15, (self.agua, 1))
         self.pix(origem)
+        self.cartao(origem)
         self.assertEqual(self.caixa.transferir_mesa((True, 12), (True, 15)), destino)
         self.assertFalse(self.existe(origem))
-        self.assertEqual(self.de("pix_cobrancas"), [destino])
+        self.assertEqual((self.de("pix_cobrancas"), self.de("point_cobrancas")), ([destino], [destino]))
 
     def test_o_pedido_do_totem_e_o_do_celular_continuam_ligados(self):
         origem, destino = self.comanda(12, (self.skol, 1)), self.comanda(15, (self.agua, 1))
@@ -54,21 +60,25 @@ class TesteContaVazia(BaseLigada):
     def esvaziar(self, origem):
         self.caixa.transferir_item(self.caixa.itens(origem)[0]["id"], (True, 15), 1)
 
-    def test_some_com_a_tentativa_de_pix_que_nao_foi_paga(self):
+    def test_some_com_a_tentativa_que_nao_foi_paga(self):
         origem = self.comanda(12, (self.skol, 1))
         self.pix(origem)
+        self.cartao(origem)
         self.esvaziar(origem)
         self.caixa.cancelar_venda(origem, "mesa vazia descartada")
         self.assertFalse(self.existe(origem))
-        self.assertEqual(self.de("pix_cobrancas"), [])
+        self.assertEqual((self.de("pix_cobrancas"), self.de("point_cobrancas")), ([], []))
 
-    def test_com_pix_pago_vira_venda_cancelada_e_o_registro_fica(self):
-        origem = self.comanda(12, (self.skol, 1))
-        self.pix(origem, "aprovado")
-        self.esvaziar(origem)
-        self.caixa.cancelar_venda(origem, "mesa vazia descartada")
-        self.assertEqual(self.banco.valor("SELECT status FROM vendas WHERE id = ?", (origem,)), "cancelada")
-        self.assertEqual(self.de("pix_cobrancas"), [origem])
+    def test_com_dinheiro_recebido_vira_venda_cancelada_e_o_registro_fica(self):
+        for registro, situacao, tabela in ((self.pix, "aprovado", "pix_cobrancas"), (self.cartao, "aprovado", "point_cobrancas"),
+                                           (self.cartao, "na_maquininha", "point_cobrancas")):
+            with self.subTest(tabela, situacao=situacao):
+                origem = self.comanda(12, (self.skol, 1))
+                registro(origem, situacao)
+                self.esvaziar(origem)
+                self.caixa.cancelar_venda(origem, "mesa vazia descartada")
+                self.assertEqual(self.banco.valor("SELECT status FROM vendas WHERE id = ?", (origem,)), "cancelada")
+                self.assertIn(origem, self.de(tabela))
 
 
 class TesteLimpeza(BaseLigada):
@@ -95,6 +105,7 @@ class TesteLimpeza(BaseLigada):
     def test_limpa_venda_com_pix_totem_e_quarto_e_guarda_a_que_tem_nota(self):
         com_pix, do_totem, de_quarto, nota_com_erro, com_nota = self.vendas
         self.pix(com_pix, "aprovado")
+        self.cartao(com_pix, "aprovado")
         self.totem(do_totem, self.pix(do_totem, "aprovado"))
         self.banco.inserir("quartos_vendas", {"venda_id": de_quarto, "garota": 101, "blocos": 1, "situacao": "somado",
                                               "criado_em": fmt.agora()})
@@ -130,8 +141,8 @@ class TesteTabelasLigadas(BaseLigada):
     # Tabela que aponta para a venda ou para o turno e não apaga em cascata: quem cria uma nova decide aqui o que acontece ao juntar
     # contas (caixa_controller.DA_CONTA), ao descartar conta vazia (_nada_preso) e na limpeza (limpar_movimento).
     CONHECIDAS = {
-        "vendas": {"devolucoes", "devolucoes_trocas", "nfce_notas", "pix_cobrancas", "totem_pedidos", "repiques", "caderneta",
-                   "quartos_vendas"},
+        "vendas": {"devolucoes", "devolucoes_trocas", "nfce_notas", "pix_cobrancas", "point_cobrancas", "totem_pedidos",
+                   "repiques", "caderneta", "quartos_vendas"},
         "turnos": {"devolucoes", "vendas", "pagamentos_venda", "movimentos_caixa", "repiques", "comissoes_garotas",
                    "acertos_garotas", "consumos_garotas"},
     }

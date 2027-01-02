@@ -348,6 +348,40 @@ TABELAS = [
         aprovada_em TEXT
     )""",
     "CREATE INDEX IF NOT EXISTS ix_pix_venda ON pix_cobrancas(venda_id)",
+    # Maquininha Point ligada ao caixa: cada cobrança mandada para ela. Tabela só nova, sem subir VERSAO_ESQUEMA: a versão anterior do
+    # programa ainda abre este banco, se a loja precisar voltar. `enviando` = ainda sem resposta do Mercado Pago (a
+    # `referencia` é a chave de idempotência: repetir não cobra duas vezes). `conferir` = a maquininha não disse se aprovou e o
+    # operador olha nela. Aprovada com `pagamento_id` vazio é dinheiro na conta que não entrou em venda nenhuma.
+    """CREATE TABLE IF NOT EXISTS point_cobrancas (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        venda_id INTEGER NOT NULL REFERENCES vendas(id),
+        tipo_pagamento_id INTEGER NOT NULL REFERENCES tipos_pagamento(id),
+        valor_cent INTEGER NOT NULL CHECK (valor_cent > 0),
+        referencia TEXT NOT NULL UNIQUE,
+        terminal_id TEXT NOT NULL,
+        conta TEXT NOT NULL DEFAULT 'principal' CHECK (conta IN ('principal','cartao')),
+        descricao TEXT NOT NULL DEFAULT '',
+        imprimir INTEGER NOT NULL DEFAULT 0,
+        envios INTEGER NOT NULL DEFAULT 0,
+        order_id TEXT,
+        situacao TEXT NOT NULL DEFAULT 'enviando' CHECK (situacao IN ('enviando','enviada','na_maquininha','conferir',
+            'aprovado','recusado','cancelado','vencida','devolvido','erro')),
+        mensagem TEXT NOT NULL DEFAULT '',
+        tipo TEXT NOT NULL DEFAULT '',
+        bandeira TEXT NOT NULL DEFAULT '',
+        parcelas INTEGER NOT NULL DEFAULT 0,
+        pagamento_mp TEXT NOT NULL DEFAULT '',
+        desistiu INTEGER NOT NULL DEFAULT 0,
+        pagamento_id INTEGER REFERENCES pagamentos_venda(id) ON DELETE SET NULL,
+        operador_id INTEGER,
+        confirmada_por INTEGER,
+        criada_em TEXT NOT NULL,
+        enviada_em TEXT,
+        aprovada_em TEXT,
+        devolvida_em TEXT
+    )""",
+    "CREATE INDEX IF NOT EXISTS ix_point_venda ON point_cobrancas(venda_id)",
+    "CREATE INDEX IF NOT EXISTS ix_point_situacao ON point_cobrancas(situacao, criada_em)",
     # Autoatendimento (v64): cada pedido do totem ou do atendente vira uma comanda normal. `segredo` só o
     # aparelho que criou o Pix conhece (não vai para o papel nem para a lista do funcionário). `ticket` é o
     # texto que saiu na cozinha, para reimprimir igual. `impresso` (v65) diz se a térmica aceitou: NULL ainda
