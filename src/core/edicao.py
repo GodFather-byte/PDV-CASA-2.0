@@ -51,7 +51,7 @@ CHAVES_PEDIDO_ONLINE = frozenset({"pedido_online", "pedido_online_whatsapp", "pe
 
 
 # Botões dos mais vendidos: só no caixa da adega, onde se usa muito o mouse.
-CHAVES_ADEGA = frozenset({"mais_vendidos_caixa"})
+CHAVES_ADEGA = frozenset({"mais_vendidos_caixa", "loja_papel", "loja_senha", "loja_nome", "loja_endereco"})
 
 
 @dataclass(frozen=True)

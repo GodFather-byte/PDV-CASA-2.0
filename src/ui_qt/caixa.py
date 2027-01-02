@@ -35,6 +35,7 @@ from src.controllers.produto_controller import ProdutoController
 from src.controllers import ficha_sangria
 from src.controllers.comissao_controller import LIMITE_CONFIRMAR_CENT
 from src.core.erros import ErroNegocio
+from src.loja.estoque import EstoqueDaLoja
 from src.core.posicao import exemplos, parece_posicao, rotulo_do_campo
 from src.core.posicao import nome as nome_posicao
 from src.hardware.impressora_termica import ErroImpressao
@@ -2294,7 +2295,7 @@ class JanelaCaixa(QMainWindow):
             qtd = fmt.para_qtd(self.ent_qtd.text() or "1")
         except ValueError:
             qtd = None
-        estoque = f"   ·   estoque: {_fmt_qtd(p['qt_atual'])}" if p.get("controla_estoque") else ""
+        estoque = f"   ·   estoque: {EstoqueDaLoja(self.ctx.banco).frase(p)}" if p.get("controla_estoque") else ""
         conta = (f"{_fmt_qtd(qtd)} × {fmt.fmt_brl(preco)} = {fmt.fmt_brl(round(qtd * preco))}" if qtd and qtd > 0
                  else fmt.fmt_brl(preco))
         import html
@@ -2949,7 +2950,8 @@ class JanelaCaixa(QMainWindow):
                 self._documento_operacao("Comprovante de ficha",
                     lambda: self.ctx.impressao.comprovante_ficha(mov["valor_cent"], comanda, self.ctx.operador.nome, item_id),
                     f"ficha_{item_id}", "sangria", abrir_gaveta=True)
-        self.avisar(f"{_fmt_qtd(fmt.arred_qtd(qtd))} x {p['nome']} lançado.")
+        no_fim = self._aviso_da_loja(p["id"], qtd)
+        self.avisar(f"{_fmt_qtd(fmt.arred_qtd(qtd))} x {p['nome']} lançado. {no_fim}".strip(), *([AMBAR] if no_fim else []))
         self.ent_codigo.clear()
         self.ent_qtd.setText("1")
         self._esconder_produtos()
@@ -2971,6 +2973,19 @@ class JanelaCaixa(QMainWindow):
         if not self._cozinha_espera_pagar():
             self._enviar_remoto([item_id])
         return item_id
+
+    def _aviso_da_loja(self, produto_id: int, qtd: float) -> str:
+        """Com o servidor da loja: a última unidade, ou o outro caixa vendendo a mesma agora. Só avisa. Lê o banco daqui, não a rede."""
+        loja = EstoqueDaLoja(self.ctx.banco)
+        if not loja.ligada or self.venda_id is None:
+            return ""
+        estoque = self.ctx.caixa.estoque
+        na_venda = estoque._consumos_venda(self.venda_id)
+        for alvo, _quanto in self.ctx.produtos.consumos(produto_id, qtd):
+            aviso = loja.aviso_da_venda(self.ctx.produtos.por_id(alvo), na_venda.get(alvo, 0))
+            if aviso:
+                return aviso
+        return ""
 
     def _cozinha_espera_pagar(self) -> bool:
         """Balcão que cobra antes de preparar (`cozinha_ao_pagar`): o pedido só vai para a cozinha quando a venda fecha,

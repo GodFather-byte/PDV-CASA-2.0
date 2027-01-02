@@ -804,11 +804,13 @@ class RetaguardaController:
         if tipo == "contagem":
             # `contado_em`: a hora em que a pessoa olhou a prateleira. O que vendeu de lá para cá é descontado.
             from src.controllers.estoque_inteligente_controller import EstoqueInteligente
+            from src.loja.estoque import contagem_repartida
             contado_em = str(dados.get("contado_em") or "")[:19]
             if contado_em and not re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}", contado_em):
                 raise ErroNegocio("Hora da contagem inválida.")
-            r = EstoqueInteligente(self.banco, self._gerente()).contar(
-                _inteiro(dados.get("produto_id"), "Produto"), float(quantidade), contado_em or None, descricao)
+            with contagem_repartida(self.banco):
+                r = EstoqueInteligente(self.banco, self._gerente()).contar(
+                    _inteiro(dados.get("produto_id"), "Produto"), float(quantidade), contado_em or None, descricao)
             self.ultimo_detalhe = f"Ficou com {fmt.fmt_qtd_curta(r['ficou'])}"
             if r["diferenca"] and not r["primeira"]:
                 self.ultimo_detalhe += f" ({'sobraram' if r['diferenca'] > 0 else 'faltaram'} {fmt.fmt_qtd_curta(abs(r['diferenca']))})"

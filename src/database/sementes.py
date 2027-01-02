@@ -150,6 +150,7 @@ CONFIG_PADRAO = {
     "cozinha_web_ativo": "N", "cozinha_web_porta": "8766",
     "cozinha_web_pin_hash": "", "cozinha_web_operador_id": "",
     # Autoatendimento na rede do caixa (só Will Restaurante liga). A impressora vazia usa a do cupom.
+    "loja_papel": "", "loja_senha": "", "loja_nome": "", "loja_endereco": "",
     "movel_ativo": "N", "movel_porta": "8768",
     "totem_ativo": "N", "totem_porta": "8767", "totem_operador_id": "", "totem_impressora": "",
     "cardapio_digital": "N", "pedido_online": "N", "pedido_online_whatsapp": "", "pedido_online_minimo": "0",

@@ -12,6 +12,7 @@ from src.controllers.estoque_inteligente_controller import EstoqueInteligente
 from src.controllers.produto_controller import ProdutoController
 from src.core import formatacao as fmt
 from src.core.erros import ErroNegocio
+from src.loja.estoque import EstoqueDaLoja, ligada
 
 MAIOR_PRECO_CENT = 10_000_000
 
@@ -28,7 +29,7 @@ class Gerencia:
     def inicio(self) -> dict:
         self._exigir("lanc_contagem")
         inteligente = EstoqueInteligente(self.banco, self.operador_id)
-        dividida = inteligente.prateleira_com()
+        dividida = "" if ligada(self.banco) else inteligente.prateleira_com()     # com o servidor da loja, conta a loja toda
         lista = [] if dividida else inteligente.contagem_do_dia()
         return {"prateleira_com": dividida,
                 "contar_hoje": [{"id": c["produto_id"], "nome": c["nome"], "motivo": c["motivo"]}
@@ -43,9 +44,9 @@ class Gerencia:
             p = self.produtos.buscar_codigo(str(dados.get("codigo") or "")[:40], apenas_venda=False)
         if p is None:
             raise ErroNegocio("Produto não encontrado.")
-        fardo = self.produtos.embalagem(p["id"])
+        fardo, loja = self.produtos.embalagem(p["id"]), EstoqueDaLoja(self.banco)
         return {"id": p["id"], "nome": p["nome"], "preco_cent": int(p["preco_cent"]), "gelada_cent": int(p["preco_gelada_cent"] or 0),
-                "barras": p["cbarra"] or "", "controla": bool(p["controla_estoque"]), "saldo": p["qt_atual"],
+                "barras": p["cbarra"] or "", "controla": bool(p["controla_estoque"]), "saldo": loja.total(p), "saldo_texto": loja.frase(p),
                 "decimal": bool(p["aceita_decimal"]),
                 "fardo": {"id": fardo["unitario_id"], "nome": fardo["unitario"], "quantidade": fardo["quantidade"]} if fardo else None}
 
@@ -72,7 +73,7 @@ class Gerencia:
         EstoqueController(self.banco, self.operador_id).registrar_rapido(produto_id, tipo, quantidade, "Pelo celular")
         fardo = self.produtos.embalagem(produto_id)
         p = self.produtos.por_id(fardo["unitario_id"] if fardo else produto_id)
-        return {"nome": p["nome"], "ficou": p["qt_atual"]}
+        return {"nome": p["nome"], "ficou": EstoqueDaLoja(self.banco).total(p)}
 
     def preco(self, dados: dict) -> dict:
         self._exigir("cad_produtos")

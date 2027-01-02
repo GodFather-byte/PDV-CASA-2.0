@@ -13,6 +13,7 @@ import math
 import re
 
 from src.core.erros import ErroEstoqueInsuficiente, ErroPermissao
+from src.loja.estoque import EstoqueDaLoja, ligada
 from src.controllers import notificacoes
 from src.controllers.produto_controller import ProdutoController
 from src.core import formatacao as fmt
@@ -148,6 +149,7 @@ class EstoqueController:
                 self.banco.registrar_auditoria(
                     "vendas", self.banco.valor("SELECT uuid FROM vendas WHERE id=?", (venda_id,)), "venda_sem_estoque",
                     depois={"resultado": "permitida", "faltas": faltas}, operador_id=self.operador_id)
+            permitir = permitir or ligada(self.banco)        # sem falta na loja, o saldo só deste caixa pode ficar negativo
             antes: dict[int, float] = {}
             for produto_id, quantidade in consumos.items():
                 antes[produto_id] = self.banco.valor("SELECT qt_atual FROM produtos WHERE id = ?", (produto_id,), 0)
@@ -175,20 +177,23 @@ class EstoqueController:
                 if self.produtos.por_id(pid) is not None]
 
     def _faltas_estoque(self, consumos: dict[int, float]) -> list[dict]:
-        faltas = []
+        faltas, loja = [], EstoqueDaLoja(self.banco)
         for produto_id, necessario in consumos.items():
             produto = self.produtos.por_id(produto_id)
             if produto and produto["controla_estoque"] and produto["qt_atual"] < necessario:
-                faltas.append({"produto_id": produto_id, "nome": produto["nome"],
-                               "disponivel": produto["qt_atual"], "necessario": necessario})
+                tem = loja.total(produto)                    # a prateleira é uma só: conta o que os outros caixas têm
+                if tem < necessario:
+                    faltas.append({"produto_id": produto_id, "nome": produto["nome"], "disponivel": tem, "necessario": necessario})
         return faltas
 
     def _avisar_cruzamentos(self, antes: dict[int, float]) -> None:
         """Avisa o dono (Telegram) dos produtos que, por causa desta baixa, ACABARAM ou entraram no ponto de pedido.
         Só quando o produto cruza o limite (não a cada venda de um produto que já estava zerado)."""
-        alertas = []
+        alertas, loja = [], EstoqueDaLoja(self.banco)
         for pid, qt_antes in antes.items():
             p = self.produtos.por_id(pid)
+            outros = loja.nos_outros(pid)
+            p, qt_antes = {**p, "qt_atual": p["qt_atual"] + outros}, qt_antes + outros
             depois = self.produtos.situacao_estoque(p)
             antes_sit = self.produtos.situacao_estoque({**p, "qt_atual": qt_antes})
             if depois != "normal" and depois != antes_sit:
@@ -350,8 +355,9 @@ class EstoqueController:
             self._mover(pid, qtd, "entrada", "item_estoque", item_id)
         elif tipo in ("saida", "descarte", "quebra", "oxidacao", "devolucao"):
             self._mover(pid, -qtd, tipo, "item_estoque", item_id,
-                        observacao if tipo in ("quebra", "oxidacao", "devolucao") else None)
+                        observacao if tipo in ("quebra", "oxidacao", "devolucao") else None, permitir_negativo=ligada(self.banco))
         elif tipo == "contagem":
+            qtd = EstoqueDaLoja(self.banco).repartir_contagem(pid, qtd)      # contou a prateleira da loja, não só a parte deste caixa
             self._mover(pid, qtd - antes, "contagem", "item_estoque", item_id)
         elif tipo == "desc_acabados":
             for consumo_id, q in self.produtos.consumos(pid, qtd):
@@ -462,7 +468,8 @@ class EstoqueController:
     # ----------------------------------------------------- listas de apoio
     def itens_para_contagem(self) -> list[dict]:
         """Base do formulário de contagem física."""
-        return [dict(r) for r in self.banco.todos(
+        loja = EstoqueDaLoja(self.banco)
+        return [{**dict(r), "qt_atual": loja.total(r)} for r in self.banco.todos(
             """SELECT p.id, p.codigo, p.nome, p.qt_atual, u.abreviatura AS unidade FROM produtos p
                JOIN unidades u ON u.id = p.unidade_id
                WHERE p.controla_estoque = 1 AND p.ativo = 1 ORDER BY p.nome""")]
@@ -837,8 +844,8 @@ class EstoqueController:
             produto_id, quantidade = emb["unitario_id"], fmt.arred_qtd(quantidade * emb["quantidade"])
             p = self.produtos.por_id(produto_id)
         if tipo in ("saida", "descarte", "quebra", "oxidacao", "devolucao") \
-                and fmt.arred_qtd(quantidade) > max(p["qt_atual"], 0) and p["controla_estoque"]:
-            raise ErroNegocio(f"Só há {fmt.fmt_qtd(p['qt_atual'])} de '{p['nome']}' em estoque; não dá para tirar {fmt.fmt_qtd(quantidade)}.")
+                and fmt.arred_qtd(quantidade) > max(tem := EstoqueDaLoja(self.banco).total(p), 0) and p["controla_estoque"]:
+            raise ErroNegocio(f"Só há {fmt.fmt_qtd(tem)} de '{p['nome']}' em estoque; não dá para tirar {fmt.fmt_qtd(quantidade)}.")
         with self.banco.transacao():
             lanc = self.criar_lancamento(tipo, descricao=descricao or f"{TIPOS[tipo]} rápida - {p['nome']}")
             self.adicionar_item(lanc, produto_id, quantidade,

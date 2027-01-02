@@ -25,6 +25,7 @@ from src.controllers import ficha_sangria
 from src.core import formatacao as fmt
 from src.core import setor_venda
 from src.core.erros import ErroEstoqueInsuficiente, ErroNegocio
+from src.loja.estoque import EstoqueDaLoja
 from src.porteiro.servico import png_qr
 from src.totem.pedidos import forma_pix
 
@@ -52,7 +53,7 @@ class VendasMovel:
     def catalogo(self) -> dict:
         opcoes = OpcoesProdutoController(self.banco)
         campeoes = {p["id"]: n for n, p in enumerate(MaisVendidosController(self.banco).lista())}
-        nomes_casco = {}
+        nomes_casco, loja = {}, EstoqueDaLoja(self.banco)
         produtos = []
         for r in self.banco.todos(
                 """SELECT p.*, s.nome AS grupo, s.impressora_remota AS da_cozinha, f.sha256 AS foto FROM produtos p JOIN subgrupos s ON s.id = p.subgrupo_id
@@ -79,7 +80,7 @@ class VendasMovel:
             if p["aceita_decimal"]:
                 item["decimal"] = True
             if p["controla_estoque"]:
-                item["estoque"] = p["qt_atual"]
+                item["estoque"] = loja.total(p)
             if p["id"] in campeoes:
                 item["campeao"] = campeoes[p["id"]]
             if p["casco_produto_id"]:

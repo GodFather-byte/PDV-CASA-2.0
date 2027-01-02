@@ -26,6 +26,7 @@ from src.database import rede
 from src.database.conexao import BancoDados, caminho_padrao
 from src.porteiro.servico import ServicoPorteiro, descrever as descrever_porteiro
 from src.cozinha.servico import ServicoCozinha
+from src.loja.servico import ServicoDaLoja
 from src.movel.servico import ServicoMovel
 from src.totem.servico import ServicoTotem
 from src.atualizacao.servico import ServicoAtualizacao
@@ -39,7 +40,7 @@ from src.ui_qt.login import JanelaLogin
 from src.versao import VERSAO
 
 
-SO_NA_EDICAO = {"totem": "willrestaurante", "movel": "willadega"}      # o botão do menu só existe nesta edição
+SO_NA_EDICAO = {"totem": "willrestaurante", "movel": "willadega", "servidor_loja": "willadega"}      # o botão do menu só existe nesta edição
 MINUTOS_MODO_ADM = 5                                  # ADM no caixa sem mexer: volta sozinho ao operador
 
 class JanelaBackupExterno(QDialog):
@@ -287,6 +288,7 @@ class JanelaPrincipal(QMainWindow):
             ("cozinha", "Cozinha / Bar", self.abrir_cozinha),
             ("totem", "Autoatendimento", self.abrir_totem),
             ("movel", "Celular e tablet", self.abrir_movel),
+            ("servidor_loja", "Servidor da loja", self.abrir_servidor_loja),
             ("quartos", "Quartos (tempo)", self.abrir_quartos),
             ("relatorio_vendas", "Vendas • relatório", self.abrir_relatorio_vendas),
             ("relatorios", "Mais relatórios", self.abrir_relatorios),
@@ -945,6 +947,10 @@ class JanelaPrincipal(QMainWindow):
         return self._abrir_painel_operacional(
             "cozinha", lambda: JanelaCozinha(self.ctx, self))
 
+    def abrir_servidor_loja(self):
+        from src.ui_qt.servidor_loja import DialogoServidorLoja
+        DialogoServidorLoja(self.ctx, self).exec()
+
     def abrir_movel(self):
         from src.ui_qt.movel import DialogoMovel
         DialogoMovel(self.ctx, self).exec()
@@ -1461,7 +1467,7 @@ class _VigiaDeUso(QObject):
 
 
 # Telas que mexem no arquivo do banco, no backup, na nuvem ou na atualização: num caixa adicional ficam desligadas.
-SO_NO_PRINCIPAL = ("estoque_inteligente", "movel", "utilitarios", "atualizacoes", "backup", "restaurar", "verificar_backup",
+SO_NO_PRINCIPAL = ("estoque_inteligente", "movel", "servidor_loja", "utilitarios", "atualizacoes", "backup", "restaurar", "verificar_backup",
                     "porteiro")
 
 
@@ -1525,6 +1531,7 @@ class App:
                            (ServicoCozinha, "Cozinha web"),
                            (ServicoTotem, "Autoatendimento"),
                            (ServicoMovel, "Venda no celular"),
+                           (ServicoDaLoja, "Servidor da loja"),
                            (ServicoAtualizacao, "Atualização do programa"),
                            (ServicoFiscal, "NFC-e (cupom fiscal)"),
                            (ServicoSincronizacao, "Sincronização da nuvem"),

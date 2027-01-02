@@ -194,10 +194,11 @@ class ServidorMovel(ServidorTotem):
         venda_id = dados.get("venda_id")
         if type(venda_id) is not int:
             raise ErroNegocio("Pedido não encontrado.")
+        caixa = str(dados.get("caixa") or "")[:80]           # vazio: vendido neste caixa
         if acao == "marcar":
-            return resposta(200, cozinha.marcar(venda_id, str(dados.get("situacao"))))
+            return resposta(200, cozinha.marcar(venda_id, str(dados.get("situacao")), caixa))
         if acao == "comanda":
-            return resposta(200, cozinha.comanda(venda_id, dados.get("de_novo") is True))
+            return resposta(200, cozinha.comanda(venda_id, dados.get("de_novo") is True, caixa))
         return resposta(404, {"erro": "Não encontrado."})
 
     def _do_supervisor(self, acao, dados, banco, operador):
