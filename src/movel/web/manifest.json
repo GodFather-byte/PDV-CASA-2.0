@@ -1,0 +1,2 @@
+{"name": "Vender", "short_name": "Vender", "start_url": "/vender/", "scope": "/vender/", "display": "standalone", "lang": "pt-BR",
+ "icons": [{"src": "logo.png", "sizes": "any", "type": "image/png"}]}

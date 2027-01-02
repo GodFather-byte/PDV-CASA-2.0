@@ -57,6 +57,8 @@ class _HTTP(ThreadingHTTPServer):
 
 
 class ServidorTotem:
+    SCRIPTS = "'self'"                                    # o que a página pode executar (Content-Security-Policy)
+
     def __init__(self, caminho_banco, porta=8767, host="0.0.0.0", provedor=None, enviador=None):
         self.caminho, self.porta, self.host = caminho_banco, porta, host
         self.provedor, self.enviador = provedor, enviador
@@ -286,7 +288,7 @@ def handler(servidor: ServidorTotem):
             self.send_header("Referrer-Policy", "no-referrer")
             self.send_header(
                 "Content-Security-Policy",
-                "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; "
+                f"default-src 'self'; style-src 'self'; script-src {servidor.SCRIPTS}; img-src 'self' data:; "
                 "connect-src 'self'; manifest-src 'self'; frame-ancestors 'none'")
             for nome, valor in cabecalhos:
                 self.send_header(nome, valor)

@@ -24,7 +24,7 @@ class TesteMenusMelhoriasQt(BaseQt):
         # é de outra edição (o hotel é só do Will Hotel; o totem é só do Will Restaurante). "Caixas da loja" só aparece
         # em quem já ligou um caixa ao outro: cada caixa agora trabalha separado e se junta no painel do dono.
         escondidos = {chave for chave, botao in janela.botoes.items() if botao.isHidden()}
-        self.assertLessEqual(escondidos, {"tutorial_cliente", "hotel", "totem", "caixas_loja"})
+        self.assertLessEqual(escondidos, {"tutorial_cliente", "hotel", "totem", "caixas_loja", "movel"})
         janela.busca_modulos.setText("promocoes")
         self.assertFalse(janela.botoes["promocoes"].isHidden())
         self.assertTrue(janela.botoes["estoque"].isHidden())

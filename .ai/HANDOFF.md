@@ -1,4 +1,15 @@
-# Handoff: estoque inteligente (branch `estoque-inteligente`) e versão 1.15.1
+# Handoff: venda no celular (branch `venda-no-celular`, em cima de `estoque-inteligente`)
+
+Dono, 01/01 13:54: outro caixa entra pelo tablet ou celular, a venda vai para o caixa central, dinheiro só no central e Pix por QR Code
+no aparelho. Etapa 1 (Wi-Fi) pronta na branch: `src/movel/`, guia em `docs/CELULAR.md`. Nasce desligada.
+
+- **Não juntar antes de a 1.16.0 (PR 309) sair.** Sai como 1.17.0: falta subir `src/versao.py` e escrever `core/novidades.py`.
+- Falta a prova na loja: celular de verdade no Wi-Fi, firewall do Windows e um Pix real (a E&A ainda não tem o Access Token).
+- Também prontos (pedido de 14:07): leitor pela câmera, supervisor mexendo em estoque e produto, cozinha de cima com comanda. Falta provar
+  em impressora térmica de verdade e saber se o computador de cima está na mesma rede do caixa (se não, a comanda vai pela nuvem).
+- Etapa 2: aplicativo Android (venda guardada com o computador desligado). Etapa 3: comprovante, fiado, ranking.
+
+# Estoque inteligente (branch `estoque-inteligente`) e versão 1.15.1
 
 ## Estoque inteligente (versão 1.16.0, PR 309): pronto na branch, fora das lojas
 

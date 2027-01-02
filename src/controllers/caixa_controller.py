@@ -10,7 +10,7 @@ Regras principais:
 from __future__ import annotations
 
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 from uuid import uuid4
 
 from src.controllers import notificacoes, ficha_sangria
@@ -36,6 +36,10 @@ LIMITE_PARTES_DIVISAO = 30   # dividir a conta entre mais que isso é quase cert
 # Teto de quantidade por item (config qtd_maxima_item; 0 = sem limite): barra o código de barras bipado
 # no campo Quantidade, que viraria uma venda de bilhões.
 QTD_MAXIMA_ITEM = 99_999
+
+
+# A venda que está com um celular ou esperando na fila dele não é a do balcão (src/movel/).
+_FORA_DO_CELULAR = "AND id NOT IN (SELECT venda_id FROM movel_vendas WHERE situacao IN ('aguardando_pix','no_caixa')) "
 
 
 class CaixaController(DivisaoContaMixin):
@@ -110,7 +114,7 @@ class CaixaController(DivisaoContaMixin):
         guardadas = [e["id"] for e in self._espera()]
         fora = f"AND id NOT IN ({','.join('?' * len(guardadas))}) " if guardadas else ""
         r = self.banco.um(
-            "SELECT * FROM vendas WHERE modalidade = 'balcao' AND status = 'aberta' AND terminal = ? " + fora +
+            "SELECT * FROM vendas WHERE modalidade = 'balcao' AND status = 'aberta' AND terminal = ? " + fora + _FORA_DO_CELULAR +
             "ORDER BY id DESC LIMIT 1", (self.turnos.terminal, *guardadas))
         return dict(r) if r else None
 
@@ -140,6 +144,25 @@ class CaixaController(DivisaoContaMixin):
                           "resumo": (nomes[0] if nomes else "sem itens") + (f" +{len(nomes) - 1}" if len(nomes) > 1 else "")})
         return saida
 
+    def do_celular(self) -> list[dict]:
+        """O que os celulares mandaram receber aqui, do mais antigo para o mais novo. O Pix que passou da hora sem resposta do
+        banco entra também: sem internet, só o caixa pode resolver."""
+        corte = (fmt.agora_dt() - timedelta(minutes=max(1, self.banco.cfg_int("pix_expira_min", 15)))).strftime("%Y-%m-%d %H:%M:%S")
+        saida = []
+        for r in self.banco.todos(
+                """SELECT m.venda_id, m.cliente, m.criado_em, m.situacao, v.total_cent, o.nome AS operador FROM movel_vendas m
+                   JOIN vendas v ON v.id = m.venda_id LEFT JOIN operadores o ON o.id = m.operador_id
+                   WHERE v.status = 'aberta' AND (m.situacao = 'no_caixa' OR (m.situacao = 'aguardando_pix' AND m.criado_em < ?))
+                   ORDER BY m.id""", (corte,)):
+            nomes = [i["nome"] for i in self.itens(r["venda_id"])]
+            quem = " · ".join(x for x in (r["operador"], r["cliente"]) if x)
+            saida.append({"id": r["venda_id"], "em": r["criado_em"], "total_cent": int(r["total_cent"]), "quem": quem,
+                          "pix_sem_resposta": r["situacao"] == "aguardando_pix",
+                          "resumo": f"{quem}: " + (nomes[0] if nomes else "sem itens")
+                                    + (f" +{len(nomes) - 1}" if len(nomes) > 1 else "")
+                                    + (" · PIX SEM RESPOSTA, confira no banco" if r["situacao"] == "aguardando_pix" else "")})
+        return saida
+
     def por_em_espera(self, venda_id: int) -> None:
         with self.banco.transacao():
             v = self._aberta(venda_id)
@@ -160,6 +183,8 @@ class CaixaController(DivisaoContaMixin):
             self._aberta(venda_id)
             restantes = [e for e in self._espera() if e["id"] != venda_id]
             self.banco.cfg_set(self._chave_espera(), json.dumps(restantes))
+            self.banco.executar("UPDATE movel_vendas SET situacao = 'assumida' WHERE venda_id = ? "
+                                "AND situacao IN ('no_caixa','aguardando_pix')", (venda_id,))
         return venda_id
 
     def abrir_balcao(self) -> int:

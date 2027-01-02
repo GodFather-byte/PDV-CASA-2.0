@@ -26,6 +26,8 @@ MODULOS = [
     "src.cozinha.servidor", "src.cozinha.servico", "src.ui_qt.cozinha_web",
     "src.totem.servidor", "src.totem.servico", "src.totem.pedidos", "src.totem.comanda", "src.totem.impressao",
     "src.ui_qt.totem",
+    "src.movel.vendas", "src.movel.gerencia", "src.movel.cozinha", "src.movel.tls",
+    "src.movel.servidor", "src.movel.servico", "src.ui_qt.movel",
     "src.controllers.pedido_mesa_controller", "src.controllers.vendas_teste_controller", "src.sync.ia", "src.sync.copiloto", "src.ui_qt.copiloto", "src.ui_qt.copiloto_texto", "src.sync.backup_nuvem", "src.ui_qt.backup_nuvem", "src.ui_qt.vendas_teste",
     "src.core.opcoes_produto", "src.controllers.opcoes_produto_controller", "src.ui_qt.opcoes_produto",
     "src.ui_qt.ficha_produto",
