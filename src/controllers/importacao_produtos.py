@@ -1148,6 +1148,7 @@ class PreviaNFe:
     arquivo: str
     itens: list[ItemNFe]
     serie: str = ""
+    origem: str = ""            # como a compra chegou, quando não foi pelo XML: vai para a descrição do lançamento
 
 
 class ImportacaoNFe:
@@ -1328,7 +1329,7 @@ class ImportacaoNFe:
             fornecedor_id = fornecedor["id"] if fornecedor else self.banco.inserir(
                 "fornecedores", {"nome": previa.emitente, "cnpj": previa.cnpj or None})
             lancamento = self.estoque.criar_lancamento(
-                "compra", data=previa.data, descricao=f"Entrada NF-e {previa.numero}",
+                "compra", data=previa.data, descricao=previa.origem or f"Entrada NF-e {previa.numero}",
                 documento=previa.chave, nota_fiscal=previa.numero, fornecedor_id=fornecedor_id)
             importacao_id = self.banco.inserir("importacoes_nfe", {
                 "chave": previa.chave, "arquivo": previa.arquivo, "numero": previa.numero,
@@ -1360,7 +1361,8 @@ class ImportacaoNFe:
                 fator = item.fator if item.fator and item.fator > 0 else 1
                 qtd = fmt.para_qtd(str(Decimal(str(item.quantidade)) * Decimal(str(fator))))
                 self.estoque.adicionar_item(lancamento, produto_id, qtd, item.custo_total_cent,
-                                            ligar_controle=True, observacao=f"Importação NF-e {previa.numero}")
+                                            ligar_controle=True,
+                                            observacao=previa.origem or f"Importação NF-e {previa.numero}")
                 if item.codigo:
                     self.banco.executar(
                         """INSERT INTO nfe_vinculos (fornecedor_id, codigo_fornecedor, produto_id, fator)

@@ -824,6 +824,7 @@ class JanelaCaixa(QMainWindow):
                 ("reducao_z", "Redução Z (fechamento do dia - gerencial)", self.reducao_z),
                 ("fila", "Fila de impressão (ver, reenviar, cancelar)", self.abrir_fila),
                 ("devolucoes", "Devoluções e trocas por cupom", self.abrir_devolucoes),
+                ("contagem", "Contagem do dia", self.contagem_do_dia),
                 ("consultar_comanda", "Consultar comanda", self.consultar_comanda),
                 ("porteiro", "Porteiro no celular", self.abrir_porteiro),
                 ("rodizio", "Rodízio da mesa (Ctrl+R)", self.rodizio),
@@ -832,6 +833,8 @@ class JanelaCaixa(QMainWindow):
             self.acoes[chave] = menu.addAction(titulo)
             self.acoes[chave].triggered.connect(acao)
         self.btn_operacoes.setMenu(menu)
+        self.acoes["contagem"].setVisible(False)
+        menu.aboutToShow.connect(self._avisar_contagem)
         if not self.com_mesas:
             for chave in ("servico", "transferir_mesa", "transferir_varias", "transferir_item",
                           "repique", "consultar_comanda", "porteiro", "rodizio", "recarga", "nomear"):
@@ -1513,7 +1516,9 @@ class JanelaCaixa(QMainWindow):
             return
         ok, _ = self._executar(self.ctx.turnos.abrir, self.ctx.operador_id, numero, valor)
         if ok:
-            self.avisar(f"Turno {numero} aberto com {fmt.fmt_brl(valor)}.")
+            faltam = self._avisar_contagem()
+            self.avisar(f"Turno {numero} aberto com {fmt.fmt_brl(valor)}." + (
+                f" Hoje tem {faltam} {'produto' if faltam == 1 else 'produtos'} para contar, em Operações." if faltam else ""))
             self.recarregar_tudo()
             self.ent_codigo.setFocus()
     # ========================================================= itens
@@ -2096,6 +2101,28 @@ class JanelaCaixa(QMainWindow):
             self.dialogos.aviso("Fila de impressão", str(e))
             return
         self.janela_fila.show()
+
+    def _avisar_contagem(self) -> int:
+        """Mostra a contagem do dia em Operações enquanto faltar produto. O caixa adicional não conta: o estoque é do principal."""
+        faltam = 0
+        if not getattr(self.ctx.banco, "remoto", False):
+            from src.controllers.estoque_inteligente_controller import EstoqueInteligente
+            ok, faltam = self._executar(EstoqueInteligente(self.ctx.banco, self.ctx.operador_id).falta_contar)
+            faltam = faltam if ok else 0
+        self.acoes["contagem"].setText(f"Contagem do dia ({faltam})")
+        self.acoes["contagem"].setVisible(faltam > 0)
+        return faltam
+
+    def contagem_do_dia(self) -> None:
+        if not self._pode_operar():
+            return
+        from src.ui_qt.estoque_inteligente import JanelaEstoqueInteligente
+        ok, janela = self._executar(lambda: JanelaEstoqueInteligente(self.ctx, self, "contar", so_contagem=True))
+        if not ok:
+            return
+        janela.exec()
+        self._avisar_contagem()
+        self.ent_codigo.setFocus()
 
     def abrir_devolucoes(self) -> None:
         if not self._pode_operar():

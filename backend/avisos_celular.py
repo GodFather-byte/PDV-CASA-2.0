@@ -35,7 +35,7 @@ JANELA_H = 3                      # acontecimento mais velho que isso não é no
 DIAS_GUARDAR = 30
 TTL_DESTINOS_SEG = 5 * 60
 PADRAO = {"fechamento": "diferenca", "diferenca_cent": 1000, "sangria_cent": 50000, "cancelamento_cent": 10000,
-          "resumo": True}
+          "resumo": True, "estoque": True}
 FECHAMENTOS = ("diferenca", "todos", "nao")
 LIMITE_CENT = 100_000_000
 # Só os serviços de entrega dos navegadores: o endereço vem do aparelho e o servidor vai chamá-lo.
@@ -232,7 +232,9 @@ def salvar_config(db: Session, destino: str, corpo: dict) -> dict:
         if type(valor) is not int or not 0 <= valor <= LIMITE_CENT:
             raise HTTPException(status_code=422, detail="Informe os valores em reais (0 desliga aquele aviso).")
         novo[campo] = valor
-    novo["resumo"] = bool(corpo.get("resumo", config(db, destino)["resumo"]))
+    atual = config(db, destino)
+    for campo in ("resumo", "estoque"):                 # página antiga não manda o campo novo: fica como estava
+        novo[campo] = bool(corpo.get(campo, atual[campo]))
     db.merge(ConfigAvisos(destino=destino, dados=json.dumps(novo)))
     db.commit()
     return config(db, destino)
@@ -378,6 +380,34 @@ def resumo_de_ontem(db: Session, dia: str) -> int:
     return enviados
 
 
+def estoque_de_hoje(db: Session, dia: str) -> int:
+    """De manhã: o que mais vende e acaba até amanhã, loja por loja. Loja em dia, ou sem saldo confiável, não recebe nada."""
+    from backend import estoque_loja
+    from backend.main import Loja
+    from backend.rede_produtos import norma
+    enviados = 0
+    for destino in sorted(destinos_com_aparelho(db)):
+        tipo, _, quem = destino.partition(":")
+        if tipo not in ("loja", "rede") or (tipo == "loja" and not config(db, destino)["estoque"]):
+            continue
+        filtro = Loja.chave_loja == quem if tipo == "loja" else Loja.grupo_id == (int(quem) if quem.isdigit() else -1)
+        lojas = db.query(Loja).filter(filtro, Loja.ativa.is_(True)).order_by(Loja.chave_loja).all()
+        lugares: dict[str, list] = {}
+        for loja in lojas:
+            lugares.setdefault(norma(loja.unidade) or loja.chave_loja, []).append(loja)
+        partes = []
+        for caixas in lugares.values():
+            # Dois caixas na mesma prateleira: a soma sai de qualquer um deles; vale o primeiro que tiver as contas.
+            nomes = next((n for n in (estoque_loja.acabando(db, c.chave_loja) for c in caixas) if n), [])
+            if nomes:
+                lista = ", ".join(nomes[:3]) + (f" e mais {len(nomes) - 3}" if len(nomes) > 3 else "")
+                partes.append(lista if len(lugares) == 1 else f"{caixas[0].unidade or caixas[0].nome}: {lista}")
+        if partes:
+            enviados += bool(mandar(db, [destino], "Acaba até amanhã", ". ".join(partes) + ". Toque para ver o que comprar.",
+                                    "/retaguarda/#estoque" if tipo == "loja" else "/painel/", f"estoque|{destino}|{dia}"))
+    return enviados
+
+
 _trava_resumo = threading.Lock()
 _resumo_feito: str | None = None
 
@@ -394,10 +424,12 @@ def disparar_resumo(agora: datetime | None = None) -> bool:
         global _resumo_feito
         try:
             from backend.database import SessionLocal
-            with SessionLocal() as db:
-                resumo_de_ontem(db, dia)
-        except Exception:  # noqa: BLE001
-            log.exception("Resumo do dia no celular falhou.")
+            for tarefa in (resumo_de_ontem, estoque_de_hoje):
+                try:
+                    with SessionLocal() as db:
+                        tarefa(db, dia)
+                except Exception:  # noqa: BLE001 - um aviso com erro não segura o outro
+                    log.exception("Aviso da manhã no celular falhou: %s.", tarefa.__name__)
         finally:
             _resumo_feito = dia                      # com erro, só amanhã: aviso repetido incomoda mais do que falta
             _trava_resumo.release()

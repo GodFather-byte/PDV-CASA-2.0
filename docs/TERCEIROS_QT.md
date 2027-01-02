@@ -55,3 +55,9 @@ cffi, PySide6 Essentials e Shiboken6 para junto do programa.
 A importação de imagens usa Pillow sob licença MIT-CMU, conforme os metadados distribuídos.
 O build inclui seus avisos e os das bibliotecas de imagem fornecidas no pacote em
 `licencas/pacotes/Pillow`. Fontes e licenças: <https://github.com/python-pillow/Pillow>.
+
+## jsQR (página da retaguarda)
+
+Copyright Cosmo Wolfe. Licença Apache-2.0. Arquivo `backend/retaguarda_web/jsqr.js`, versão 1.4.0 só minificada, servido pela nuvem e
+carregado só quando o navegador não tem leitor próprio de QR Code (iPhone). Não vai no programa do caixa.
+Fonte: https://github.com/cozmo/jsQR.

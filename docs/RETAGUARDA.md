@@ -56,6 +56,12 @@ não é apagado: no máximo fica inativo.
 
 A mesma prévia vale para o **Importar planilha** do painel do dono. Lá, coluna vazia também não apaga mais.
 
+### Estoque e lançar uma compra
+
+**Agora > Estoque** mostra o que contar hoje, o que vai faltar, o que comprar e quanto o estoque custou no mês. **Lançar uma
+compra** lê o QR do cupom (São Paulo), a foto da nota ou a lista na mão e manda o caixa dar a entrada com o custo. O guia é o
+[ESTOQUE_INTELIGENTE.md](ESTOQUE_INTELIGENTE.md).
+
 ### Contagem pelo celular
 
 Em **Produtos e estoque > Contagem pelo celular**, abra a retaguarda no Chrome do celular, toque em **Ligar a câmera**

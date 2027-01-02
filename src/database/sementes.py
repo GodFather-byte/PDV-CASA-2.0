@@ -128,7 +128,7 @@ CONFIG_PADRAO = {
     # Mesas e comandas no caixa: desligado, o caixa vende só no balcão (adega, comércio). Nasce ligado, como sempre foi.
     "usar_mesas": "S",
     "agrupar_itens_balcao": "N",
-    "margem_minima_pct": "0",
+    "margem_minima_pct": "0", "contagem_dia_qtd": "5",
     "api_url": "", "api_token": "", "sync_intervalo_seg": "60",
     "instab_url": "", "instab_token": "",     # Insta-BDelivery: vitrine de delivery ligada ao caixa (src/sync/insta_bdelivery.py)
     "sync_quase_tempo_real": "N",

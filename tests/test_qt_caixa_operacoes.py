@@ -567,6 +567,15 @@ class TestOperacoesQt(BaseCaixaQt):
             self.j.abrir_devolucoes()
             janela.assert_not_called()
 
+    def test_contagem_do_dia_nao_abre_por_cima_de_uma_gravacao(self):
+        with patch("src.ui_qt.estoque_inteligente.JanelaEstoqueInteligente") as janela:
+            self.j._ocupado = True
+            self.j.contagem_do_dia()
+            janela.assert_not_called()
+            self.j._ocupado = False
+            self.j.contagem_do_dia()
+            janela.assert_called_once()
+
     def test_operacoes_nao_executam_sem_turno_ou_durante_gravacao(self):
         self.j._ocupado = True
         for chave in self.j.acoes:

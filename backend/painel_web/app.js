@@ -1522,6 +1522,7 @@
           $("avisos-sangria").value = reaisSimples(dados.config.sangria_cent);
           $("avisos-cancelamento").value = reaisSimples(dados.config.cancelamento_cent);
           $("avisos-resumo").checked = dados.config.resumo !== false;
+          $("avisos-estoque").checked = dados.config.estoque !== false;
         } });
     } catch (e) { $("avisos-situacao").textContent = e.message || "Não consegui carregar os avisos."; }
   }
@@ -1533,7 +1534,7 @@
       await chamarApi("/avisos/config", { metodo: "POST", corpo: {
         fechamento: $("avisos-fechamento").value, diferenca_cent: centavosDoCampo("avisos-diferenca"),
         sangria_cent: centavosDoCampo("avisos-sangria"), cancelamento_cent: centavosDoCampo("avisos-cancelamento"),
-        resumo: $("avisos-resumo").checked } });
+        resumo: $("avisos-resumo").checked, estoque: $("avisos-estoque").checked } });
       $("avisos-status").textContent = "Limites salvos.";
     } catch (e) { $("avisos-status").textContent = e.message || "Não consegui salvar."; }
     botao.disabled = false;

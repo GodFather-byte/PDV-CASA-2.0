@@ -184,6 +184,12 @@ class JanelaEstoque(QDialog):
         layout = QVBoxLayout(self)
         acoes = tema.LinhaFluida(preencher=False)
         acoes.addWidget(texto("Estoque", "titulo", False), 1)
+        self.btn_inteligente = QPushButton("Estoque inteligente")
+        self.btn_inteligente.setObjectName("primario")
+        self.btn_inteligente.setToolTip("O que contar hoje, o que vai faltar, o que comprar e o que está errado no cadastro")
+        self.btn_inteligente.clicked.connect(self.abrir_inteligente)
+        self.btn_inteligente.setEnabled(not getattr(ctx.banco, "remoto", False))
+        acoes.addWidget(self.btn_inteligente)
         self.btn_pedido = QPushButton("Gerar pedido do que falta")
         self.btn_pedido.clicked.connect(self.gerar_pedido)
         acoes.addWidget(self.btn_pedido)
@@ -612,6 +618,15 @@ class JanelaEstoque(QDialog):
             "O estoque só muda quando a entrega for confirmada.")
         self.abrir_lancamentos(lancamento_id)
         return True
+
+    def abrir_inteligente(self):
+        from src.ui_qt.estoque_inteligente import JanelaEstoqueInteligente
+        try:
+            JanelaEstoqueInteligente(self.ctx, self).exec()
+        except ErroNegocio as erro:
+            self._tratar_erro(erro)
+            return
+        self.atualizar(preservar_produto=True)
 
     def abrir_lancamentos(self, lancamento_id=None):
         try:

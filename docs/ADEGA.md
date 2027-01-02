@@ -144,6 +144,11 @@ da categoria). A nuvem precisa estar atualizada para aceitar as miniaturas.
 
 ## Depois da instalação
 
+- **Estoque inteligente:** ligue **Controla estoque** nos 20 produtos que mais vendem (fazem mais da metade da venda), deixe o sistema
+  pedir a contagem de 5 por dia e lance as compras pelo QR do cupom no celular. Em duas semanas a lista **Vai faltar** já
+  merece confiança. Dose precisa baixar a garrafa: **Raio-x** liga todas de uma vez. Ver
+  [ESTOQUE_INTELIGENTE.md](ESTOQUE_INTELIGENTE.md).
+
 - **Reposição pelo giro** (Estoque > Reposição pelo giro): escolha o caixa, o período de vendas (7, 14 ou 30 dias),
   o prazo de entrega do fornecedor e quantos dias o estoque deve durar depois da entrega. A conta aparece em cada
   produto: `média/dia × (prazo + cobertura) − tem − a caminho → comprar`. Desconta pedidos não entregues dos últimos
