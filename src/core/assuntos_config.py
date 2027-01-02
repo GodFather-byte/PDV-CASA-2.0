@@ -58,11 +58,13 @@ ASSUNTOS = (
     Assunto("impressao", "Cupom e impressão", "Quando o cupom sai e como ele fica no papel.", (
         Cartao("Cupom da venda", ("imprimir_cupom", "mensagem_rodape")),
         Cartao("Economia de papel", ("papel_economico", "papel_linhas_juntas"))), palavras="impressora papel recibo rodapé"),
-    Assunto("aparencia", "Aparência", "Cores e tamanho das telas.", (
-        Cartao("Telas", ("tema_visual", "caixa_tela_cheia", "caixa_papel_de_parede")),),
-            palavras="modo escuro claro tema cor logo fundo"),
-    Assunto("estoque", "Estoque e custo", "Avisos sobre o custo e a margem dos produtos.", (
-        Cartao("Margem", ("margem_minima_pct",)),), palavras="lucro preço"),
+    Assunto("aparencia", "Aparência", "A cor da loja, o fundo e o tamanho das telas.", (
+        Cartao("A cara da loja", ("cor_da_casa", "tema_visual", "caixa_papel_de_parede")),
+        Cartao("Tela de venda", ("caixa_tela_cheia",))),
+            palavras="modo escuro claro tema cor logo fundo visual verde azul roxo rosa vermelho laranja dourado"),
+    Assunto("estoque", "Estoque e custo", "A contagem do dia e os avisos sobre o custo dos produtos.", (
+        Cartao("Contagem do dia", ("contagem_dia_qtd",)),
+        Cartao("Margem", ("margem_minima_pct",)),), palavras="lucro preço contar inventário saldo"),
     Assunto("mesas", "Mesas e comandas", "Para quem consome no local e paga na saída.", (
         Cartao("Usar mesas", ("usar_mesas", "num_mesas", "num_comandas", "posicao_padrao")),
         Cartao("No caixa", ("painel_mesas_fixo", "painel_mostra_garotas", "pergunta_pessoas", "tempo_inatividade_min",
@@ -87,7 +89,8 @@ ASSUNTOS = (
         Cartao("Ajustes do QR Code", ("pix_expira_min", "pix_email_pagador"), avancado=True)),
             liga="pix_integrado", palavras="mercado pago qr code"),
     Assunto("maquininha", "Maquininha de cartão", "O valor vai do caixa para a maquininha e volta aprovado.", (
-        Cartao("Mercado Pago Point", ("point_ativa", "point_terminal_id", "point_imprimir", "point_pix")),),
+        Cartao("Mercado Pago Point", ("point_ativa", "point_terminal_id", "point_imprimir", "point_pix")),
+        Cartao("Duas máquinas: uma para o Pix e outra para o cartão", ("point_pix_terminal_id", "point_mp_token"))),
             liga="point_ativa", palavras="cartão crédito débito mercado pago point tef terminal"),
     Assunto("fiscal", "Nota fiscal (NFC-e)", "Cupom fiscal eletrônico. Confirme com o contador antes de mudar.", (
         Cartao("Emissão", ("nfce_emissao", "nfce_provedor", "nfce_regime_tributario", "nfce_imprimir", "nfce_pedir_cpf")),
@@ -189,10 +192,12 @@ TEXTOS = {
     "papel_economico": ("Cupom compacto", "Tira molduras e linhas em branco. O conteúdo é o mesmo."),
     "papel_linhas_juntas": ("Linhas mais juntas", "Economiza cerca de 13% do papel na impressora térmica."),
     # aparência
-    "tema_visual": ("Cores do programa", ""),
+    "cor_da_casa": ("Cor do caixa", "Pinta os botões, o total e a entrada. A logo é a de Dados da loja."),
+    "tema_visual": ("Fundo das telas", ""),
     "caixa_tela_cheia": ("Abrir o caixa em tela cheia", "Ctrl+F entra e sai."),
     "caixa_papel_de_parede": ("Logotipo no fundo do caixa", "Bem claro, atrás da venda."),
     # estoque
+    "contagem_dia_qtd": ("Produtos para contar por dia", "O sistema escolhe os mais suspeitos. 5 levam uns 2 minutos. 0 desliga."),
     "margem_minima_pct": ("Avisar quando a margem ficar abaixo de (%)", "Aparece depois de atualizar o custo. 0 desliga."),
     # mesas
     "usar_mesas": ("Usar mesas e comandas", "Desligado, o caixa vende só no balcão."),
@@ -238,6 +243,10 @@ TEXTOS = {
     "point_ativa": ("Ligar a maquininha ao caixa", "Ao receber no cartão, o caixa pergunta: mandar para a maquininha ou só lançar "
                                                    "no sistema."),
     "point_terminal_id": ("Maquininha deste caixa", "Use Escolher a maquininha. O Access Token é o mesmo do Pix no caixa."),
+    "point_pix_terminal_id": ("Máquina só para o Pix", "Use Escolher a máquina do Pix. Ela recebe na conta do Access Token que está em Pix no "
+                                                       "caixa. Com ela escolhida, todo Pix do balcão vai para ela, e não para a tela."),
+    "point_mp_token": ("Access Token da conta do cartão", "Só se a máquina do cartão é de outra conta do Mercado Pago. Vazio: a mesma conta "
+                                                          "do Pix."),
     "point_imprimir": ("Imprimir o comprovante na maquininha", "Só nos modelos com impressora."),
     "point_pix": ("Receber também o Pix nela", "O QR Code aparece na maquininha, só nos modelos Smart. Com o Pix no caixa ligado, vale a "
                                               "tela do caixa."),

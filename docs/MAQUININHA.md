@@ -22,6 +22,24 @@ O Pix também pode passar nela (opção no mesmo lugar, modelos Smart). Com o Pi
 
 Modelos que o Mercado Pago lista para isso: Point Smart 1, Point Smart 2, Point Pro 2 e Point Pro 3.
 
+## Duas máquinas: uma para o Pix e outra para o cartão
+
+Cada uma pode ser de uma conta do Mercado Pago. O caixa escolhe pela forma de pagamento, e o botão diz qual pegar: **Mandar para a máquina
+do Pix** ou **do cartão**. As duas trabalham ao mesmo tempo. Cancelar e devolver falam sempre com a conta em que o dinheiro entrou.
+
+| Campo | O que vai nele |
+|---|---|
+| Pix no caixa > Access Token do Mercado Pago | o da **conta do Pix** |
+| Maquininha de cartão > Access Token da conta do cartão | o da **conta do cartão** (vazio se for a mesma) |
+
+1. Cole os dois Access Tokens nos lugares da tabela e **salve**.
+2. **Escolher a máquina do Pix…** e depois **Escolher a maquininha…**. Cada lista só mostra as máquinas da conta dela. Salve.
+3. Desligue e ligue as duas máquinas.
+4. Teste um Pix, um débito e um crédito pequenos, e devolva os três em **Operações > Maquininha**.
+
+Com a máquina do Pix escolhida, todo Pix do balcão vai para ela, mesmo com o QR Code da tela ligado. A do Pix precisa ser Point Smart 1 ou
+2: as Pro não mostram QR Code pelo caixa. Trocar as contas depois não perde cobrança antiga: cada uma guarda de onde é.
+
 ## No dia a dia
 
 | Situação | O que fazer |

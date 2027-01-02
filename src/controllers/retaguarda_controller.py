@@ -15,6 +15,7 @@ Vale a alteração que chega por último, na retaguarda ou no caixa.
 from __future__ import annotations
 
 import re
+import time
 from contextlib import contextmanager
 
 import hashlib
@@ -53,9 +54,14 @@ CAMPOS_LOTE = ("codigo", "nome", "preco", "custo", "comissao", "comissao_pct", "
                "preco_atacado", "ncm", "ativo")
 TIPOS_COMANDO = ("cadastro.salvar", "cadastro.excluir", "estoque.movimento", "config.salvar", "produtos.importar",
                  "produtos.desfazer", "conta.incluir", "conta.alterar", "conta.quitar", "conta.desfazer", "conta.excluir",
-                 "caixa.parcial")
+                 "caixa.parcial", "loja.logotipo", "compra.lancar", "cupom.ler")
+LIMITE_ITENS_COMPRA = 300
 TIPO_PARCIAL = "caixa.parcial"               # não altera nada: a folha vai junto com o resultado (sync/retaguarda.py)
 LIMITE_PARCIAL = 60_000
+TIPO_CUPOM = "cupom.ler"                     # também não altera nada: a compra lida vai junto com o resultado
+ESTOQUE_VALE_SEG = 600
+ESTOQUE_FEITO: dict[str, tuple] = {}         # {banco: (marca, quando, seção)}
+CUPONS_LIDOS: dict[int, str] = {}            # {comando: compra} à espera do envio. Só memória: se o programa fechar, o dono pede de novo
 
 
 def _campo_publico(c) -> dict:
@@ -155,9 +161,24 @@ class RetaguardaController:
         return {"versao": VERSAO_ESPELHO, "edicao": getattr(ed, "chave", ""), "programa": ed.nome,
                 "loja": ConfigController(self.banco).nome_loja(), "entidades": entidades, "lookups": lookups,
                 "config": {"campos": config, "valores": {c["chave"]: self.banco.cfg(c["chave"]) for c in config}},
+                "logo": self._logo_publica(),
+                "compra": 1,                     # este caixa dá entrada numa compra inteira (`compra.lancar`)
+                "cupom": 1,                      # e consulta o cupom na Fazenda pela internet da loja (`cupom.ler`)
                 "estoque_tipos": list(TIPOS_ESTOQUE),
                 "contas": self.banco.cfg_bool("usar_contas", False),
                 "caderneta": self.banco.cfg_bool("usar_caderneta", False)}
+
+    def _logo_publica(self) -> dict:
+        """A logo em miniatura, para a página mostrar qual está valendo. A chave existir já diz que este caixa sabe trocar."""
+        import base64
+        from src.core import identidade_visual as identidade
+        try:
+            logo = identidade.logo_da_loja(self.banco)
+            miniatura = identidade.miniatura(logo.png) if logo is not None else b""
+        except Exception:  # noqa: BLE001 - a miniatura não segura o espelho da loja
+            log.exception("Retaguarda: a miniatura da logo não pôde ser feita.")
+            miniatura = b""
+        return {"miniatura": "data:image/png;base64," + base64.b64encode(miniatura).decode("ascii") if miniatura else ""}
 
     def linhas(self, chave: str) -> dict:
         """Todas as linhas de um cadastro, só com os campos da tela (senha não sobe)."""
@@ -194,7 +215,31 @@ class RetaguardaController:
                   "fichas": {"linhas": self.fichas()}, "impressora": self.impressora()}
         for ent in self.entidades():
             secoes[f"cadastro:{ent.chave}"] = self.linhas(ent.chave)
+        estoque = self.estoque_inteligente()
+        if estoque:
+            secoes["estoque"] = estoque
         return secoes
+
+    def estoque_inteligente(self) -> dict:
+        """Contagem do dia, previsão e raio-x (`estoque_inteligente_controller.py`), para quem controla estoque."""
+        if not self.banco.um("SELECT 1 FROM produtos WHERE controla_estoque = 1 AND ativo = 1 LIMIT 1"):
+            return {}
+        from src.controllers.estoque_inteligente_controller import EstoqueInteligente
+        try:
+            loja = EstoqueInteligente(self.banco, self._gerente())
+            # A previsão não muda a cada cerveja vendida: refaz a cada 10 minutos, ou na hora em que entra compra ou contagem.
+            marca = (loja.hoje, loja.contagem_ligada(), self.banco.valor("SELECT COALESCE(MAX(id), 0) FROM lancamentos_estoque"),
+                     self.banco.valor("SELECT COUNT(*) FROM contagem_do_dia WHERE dia = ? AND situacao <> 'pendente'", (loja.hoje,)))
+            feita = ESTOQUE_FEITO.get(self.banco.caminho)
+            if feita and feita[0] == marca and time.monotonic() - feita[1] < ESTOQUE_VALE_SEG:
+                return feita[2]
+            dados = loja.para_a_nuvem()
+            if self.banco.caminho != ":memory:":
+                ESTOQUE_FEITO[self.banco.caminho] = (marca, time.monotonic(), dados)
+            return dados
+        except Exception:  # noqa: BLE001 - a conta do estoque não segura o resto do espelho
+            log.exception("Retaguarda: o resumo do estoque não pôde ser montado.")
+            return {}
 
     def impressora(self) -> dict:
         """Impressora de cupom do caixa principal (onde a retaguarda chega): papel, letra e colunas."""
@@ -291,6 +336,10 @@ class RetaguardaController:
             return None
         if tipo == "estoque.movimento":
             return self._movimento_estoque(dados)
+        if tipo == "compra.lancar":
+            return self._compra(dados)
+        if tipo == TIPO_CUPOM:
+            return self._ler_cupom(dados)
         if tipo == "config.salvar":
             return self._salvar_config(dados)
         if tipo.startswith("conta."):
@@ -301,6 +350,8 @@ class RetaguardaController:
             return self._desfazer_produtos(dados)
         if tipo == "produto.foto":
             return self._foto_produto(dados)
+        if tipo == "loja.logotipo":
+            return self._logotipo(dados)
         if tipo == "produto.combo":
             return self._criar_combo(dados)
         if tipo == "produto.ficha":
@@ -528,6 +579,24 @@ class RetaguardaController:
             raise ErroNegocio(f"Produto {codigo} não encontrado no caixa.")
         return int(achado)
 
+    def _logotipo(self, dados: dict) -> None:
+        """A logo da loja enviada do celular ou da central, ou retirada. Vale para as telas, o cupom e o cardápio."""
+        import base64
+        import binascii
+        controle = ConfigController(self.banco)
+        if dados.get("origem") == "remover":
+            controle.trocar_logotipo(None)
+            self.ultimo_detalhe = "Logo retirada."
+            return
+        if dados.get("origem") != "arquivo":
+            raise ErroNegocio("Pedido de logo inválido.")
+        try:
+            imagem = base64.b64decode(str(dados.get("imagem_b64") or ""), validate=True)
+        except (binascii.Error, ValueError):
+            raise ErroNegocio("A imagem da logo chegou estragada. Envie de novo.") from None
+        controle.trocar_logotipo(imagem)
+        self.ultimo_detalhe = "Logo trocada nas telas do caixa."
+
     def _foto_produto(self, dados: dict):
         """Foto do produto pedida pela retaguarda: buscada pelo código de barras na base pública (o caixa baixa), enviada
         do celular (JPEG pequeno em base64) ou removida. A imagem passa pelas mesmas regras da foto escolhida no caixa."""
@@ -732,8 +801,80 @@ class RetaguardaController:
         if isinstance(quantidade, bool) or not isinstance(quantidade, (int, float)):
             raise ErroNegocio("Quantidade inválida.")
         descricao = (str(dados.get("descricao") or "").strip() or "Ajuste pela retaguarda")[:80]
+        if tipo == "contagem":
+            # `contado_em`: a hora em que a pessoa olhou a prateleira. O que vendeu de lá para cá é descontado.
+            from src.controllers.estoque_inteligente_controller import EstoqueInteligente
+            contado_em = str(dados.get("contado_em") or "")[:19]
+            if contado_em and not re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}", contado_em):
+                raise ErroNegocio("Hora da contagem inválida.")
+            r = EstoqueInteligente(self.banco, self._gerente()).contar(
+                _inteiro(dados.get("produto_id"), "Produto"), float(quantidade), contado_em or None, descricao)
+            self.ultimo_detalhe = f"Ficou com {fmt.fmt_qtd_curta(r['ficou'])}"
+            if r["diferenca"] and not r["primeira"]:
+                self.ultimo_detalhe += f" ({'sobraram' if r['diferenca'] > 0 else 'faltaram'} {fmt.fmt_qtd_curta(abs(r['diferenca']))})"
+            return r["lancamento_id"]
         return EstoqueController(self.banco, self._gerente()).registrar_rapido(
             _inteiro(dados.get("produto_id"), "Produto"), tipo, float(quantidade), descricao)
+
+    def _compra(self, dados: dict) -> int:
+        """Entrada de uma compra conferida no celular: vira um lançamento de compra, com o custo, e ensina ao caixa qual produto é
+        cada código deste fornecedor. Tudo ou nada; cupom já lançado é recusado."""
+        from decimal import Decimal
+        from uuid import uuid4
+        from src.controllers.importacao_produtos import ImportacaoNFe, ItemNFe, PreviaNFe
+        from src.core import edicao
+        itens = dados.get("itens")
+        if not isinstance(itens, list) or not 0 < len(itens) <= LIMITE_ITENS_COMPRA or not all(isinstance(i, dict) for i in itens):
+            raise ErroNegocio(f"A compra precisa ter de 1 a {LIMITE_ITENS_COMPRA} itens.")
+        data = str(dados.get("data") or "")[:10] or fmt.hoje()
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", data):
+            raise ErroNegocio("Data da compra inválida.")
+        chave = re.sub(r"\D", "", str(dados.get("chave") or "")) or f"CELULAR-{uuid4().hex}"
+        numero = str(dados.get("numero") or "")[:20]
+        previa = PreviaNFe(chave, numero, " ".join(str(dados.get("fornecedor") or "").split())[:80] or "COMPRA SEM NOTA",
+                           re.sub(r"\D", "", str(dados.get("cnpj") or ""))[:14], data, "celular", [], "",
+                           origem=f"Compra pelo celular{f', cupom {numero}' if numero else ''}")
+        precos = {}
+        for n, i in enumerate(itens, start=1):
+            quantidade, fator, total = i.get("quantidade"), i.get("fator") or 1, _inteiro(i.get("total_cent"), "Valor do item")
+            if (isinstance(quantidade, bool) or not isinstance(quantidade, (int, float)) or not 0 < quantidade <= 100_000
+                    or isinstance(fator, bool) or not isinstance(fator, (int, float)) or not 0 < fator <= 1000 or total < 0):
+                raise ErroNegocio(f"Item {n} da compra com quantidade ou valor inválido.")
+            produto_id = i.get("produto_id")
+            nome = " ".join(str(i.get("nome") or "").split())[:50]
+            if produto_id is None and not nome:
+                raise ErroNegocio(f"Item {n} da compra sem produto.")
+            unidades = fmt.para_qtd(str(Decimal(str(quantidade)) * Decimal(str(fator))))
+            previa.itens.append(ItemNFe(
+                n, str(i.get("codigo") or "")[:60], nome, str(i.get("unidade") or "UN").upper()[:6], float(quantidade),
+                fmt.dividir_cent(total, unidades), total, "", _inteiro(produto_id, "Produto") if produto_id is not None else None,
+                [], "", float(fator)))
+            if produto_id is None:
+                precos[n] = _inteiro(i.get("preco_cent") or 0, "Preço de venda")
+        grupo = "ADEGA" if edicao.atual().chave == "willadega" else "BAR"
+        with self.banco.transacao():
+            if dados.get("do_zero") is True:
+                self._zerar_antes_da_compra([i.produto_id for i in previa.itens if i.produto_id is not None])
+            r = ImportacaoNFe(self.banco, self._gerente()).importar(previa, grupo, precos_venda=precos)
+        n, novos = len(r["itens"]), r["criados"]
+        self.ultimo_detalhe = ("Entrou 1 item" if n == 1 else f"Entraram {n} itens") + (
+            f", {novos} {'novo' if novos == 1 else 'novos'} no cadastro" if novos else "")
+        return self.banco.valor("SELECT lancamento_id FROM importacoes_nfe WHERE chave = ?", (chave,))
+
+    def _ler_cupom(self, dados: dict) -> None:
+        """A Fazenda recusou a nuvem (servidor fora do Brasil): o caixa pergunta pela internet da loja."""
+        from src.core import cupom_fiscal
+        compra = cupom_fiscal.consultar(cupom_fiscal.ler_codigo(str(dados.get("codigo") or "")))
+        CUPONS_LIDOS[self._comando_id] = json.dumps(compra, ensure_ascii=False, separators=(",", ":"))
+
+    def _zerar_antes_da_compra(self, ids: list[int]) -> None:
+        """Saldo negativo é compra antiga que ninguém lançou. Somada em cima, a mercadoria de hoje sumiria dentro do buraco."""
+        from src.controllers.estoque_inteligente_controller import EstoqueInteligente
+        negativos = [i for i in dict.fromkeys(ids) if float(self.banco.valor(
+            "SELECT qt_atual FROM produtos WHERE id = ? AND controla_estoque = 1 AND ativo = 1", (i,), 0) or 0) < 0]
+        loja = EstoqueInteligente(self.banco, self._gerente())
+        if negativos and not loja.prateleira_com():            # com dois caixas, o negativo de um é coberto pelo outro
+            loja.zerar_negativos(negativos)
 
     def _salvar_config(self, dados: dict) -> None:
         valores = dados.get("valores")

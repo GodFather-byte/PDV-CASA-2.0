@@ -80,7 +80,8 @@ class ServidorPoint:
                 return self._erro(409, "idempotency_key_already_used")
             return self._responder(200, self.chaves[chave])
         for order in self.orders.values():
-            if order["status"] in ("created", "at_terminal"):
+            if order["status"] in ("created", "at_terminal") \
+                    and order["config"]["point"]["terminal_id"] == corpo["config"]["point"]["terminal_id"]:
                 return self._erro(409, "already_queued_order_on_terminal",
                                   [{"order_id": order["id"], "status": order["status"]}])
         numero = f"{self.prefixo}{len(self.orders) + 1:020d}"

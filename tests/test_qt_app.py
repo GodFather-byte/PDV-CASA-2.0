@@ -15,7 +15,7 @@ from PySide6.QtCore import QCoreApplication, QEvent, Qt, QTimer
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialog, QMainWindow, QMessageBox
 
-from src.core import licenca
+from src.core import licenca, visual_da_casa
 from src.core.erros import ErroNegocio, ErroPermissao
 from src.database.conexao import BancoDados
 from src.sync.licenca_nuvem import ResultadoConsulta
@@ -58,6 +58,7 @@ class BaseQt(unittest.TestCase):
         self.aplicacao.processEvents()
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
         self.banco.fechar()
+        visual_da_casa.despir()
 
     def janela(self, janela):
         self.janelas.append(janela)
@@ -473,12 +474,15 @@ class TestAppQt(BaseQt):
                 self.assertIn("inativo", app.principal.mensagem.text().lower())
 
     def test_aplicativo_aplica_tema_claro_persistido_ao_iniciar(self):
-        self.banco.cfg_set("tema_visual", "claro")
-        app = self.app()
-        app.iniciar(servicos=False)
         from src.ui_qt import tema
+        self.addCleanup(tema.aplicar, self.aplicacao)
+        self.banco.cfg_set("tema_visual", "claro")
+        self.app().iniciar(servicos=False)
+        self.assertIn(f"QMainWindow, QDialog {{ background: {visual_da_casa.cores('tema', 'claro')['fundo']}; }}",
+                      self.aplicacao.styleSheet())
+        self.banco.cfg_set("cor_da_casa", "classica")           # quem prefere as cores de antes tem as de antes, sem tirar nem pôr
+        self.app().iniciar(servicos=False)
         self.assertEqual(self.aplicacao.styleSheet(), tema.ESTILO_CLARO)
-        tema.aplicar(self.aplicacao)
 
     def test_convite_cadastro_loja_adia_sem_gravar_e_nao_reabre_ja_cadastrada(self):
         from src.ui_qt.configuracoes import JanelaCadastroLoja

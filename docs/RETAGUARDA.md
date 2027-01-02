@@ -56,6 +56,12 @@ não é apagado: no máximo fica inativo.
 
 A mesma prévia vale para o **Importar planilha** do painel do dono. Lá, coluna vazia também não apaga mais.
 
+### Estoque e lançar uma compra
+
+**Agora > Estoque** mostra o que contar hoje, o que vai faltar, o que comprar e quanto o estoque custou no mês. **Lançar uma
+compra** lê o QR do cupom (São Paulo), a foto da nota ou a lista na mão e manda o caixa dar a entrada com o custo. O guia é o
+[ESTOQUE_INTELIGENTE.md](ESTOQUE_INTELIGENTE.md).
+
 ### Contagem pelo celular
 
 Em **Produtos e estoque > Contagem pelo celular**, abra a retaguarda no Chrome do celular, toque em **Ligar a câmera**
@@ -64,6 +70,25 @@ código). Código que não está cadastrado vai para a lista **Não cadastrados*
 copiloto abre com o código de barras já escrito, você completa nome e preço e confirma a proposta. No fim, **Conferir a
 contagem** mostra sistema, contado e diferença; o estoque só muda em **Aplicar no estoque** (o caixa aplica na próxima
 sincronização). O que não foi contado fica como está. Fardo e combo não entram: conte a unidade.
+
+### Códigos e catálogo
+
+Para vender tudo no leitor, até o que não tem embalagem (cigarro solto, dose, combo). Feito de longe, pelo dono ou pelo fornecedor:
+
+1. **Dar código**: os produtos sem código aparecem em três grupos, com os sem embalagem já marcados. O código vai ao caixa pela fila
+   da retaguarda, em qualquer versão do programa. Nome, preço e estoque não mudam, e quem já tem código fica como está.
+2. **Imprimir**: a folha só com os marcados, ou o **livro com todos** (índice, uma seção por folha, aba na lateral, margem para furar).
+   Dá para imprimir ou salvar em PDF antes de o caixa receber. Os quadros têm folga em volta, para plastificar.
+
+Dois tipos de código, os dois da faixa de uso interno:
+
+- **sem embalagem**: 13 números começando com 21, no campo Código de barras;
+- **com embalagem, caixa ou fardo**: 8 números começando com 2, no campo **Atalho**. O Código de barras fica livre para o número da
+  embalagem: quando alguém gravar, o caixa aceita os dois. Não apague o atalho: o livro impresso depende dele.
+
+O código sai do nome do produto e é o mesmo em todos os caixas da rede. Se outro caixa já tem o código daquele nome, usa esse. Número
+interno com zeros na frente (0000000000211) não conta como código. O gerador do caixa (Etiquetas) usa o número do produto naquele
+computador e serve só para loja de um caixa.
 
 ### Composição e escolhas
 

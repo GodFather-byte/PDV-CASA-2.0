@@ -20,6 +20,9 @@ TIPO = "caixa.parcial"
 VERSAO_MINIMA = "1.14.70"
 VALIDADE_MIN = 15
 LIMITE_TEXTO = 60_000
+TIPO_CUPOM = "cupom.ler"             # o caixa lê o cupom de compra na Fazenda e devolve a lista (estoque_loja.py)
+LIMITE_CUPOM = 250_000
+COM_RESULTADO = {TIPO: LIMITE_TEXTO, TIPO_CUPOM: LIMITE_CUPOM}
 ULTIMAS = 10
 SEM_CONTATO_MIN = 35                 # mesmo prazo do "online" da central
 
@@ -69,11 +72,13 @@ def caixas(db: Session, chave_loja: str) -> list[dict]:
 
 
 def vencer(db: Session, chave_loja: str) -> None:
-    """Tira da fila a parcial que o caixa não respondeu a tempo."""
+    """Tira da fila a parcial e a leitura de cupom que o caixa não respondeu a tempo."""
     from backend.retaguarda import RetaguardaComando as C
     corte = (datetime.now() - timedelta(minutes=VALIDADE_MIN)).strftime("%Y-%m-%d %H:%M:%S")
-    apagadas = (db.query(C).filter(C.chave_loja == chave_loja, C.tipo == TIPO, C.situacao == "pendente",
+    apagadas = (db.query(C).filter(C.chave_loja == chave_loja, C.tipo.in_(tuple(COM_RESULTADO)), C.situacao == "pendente",
                                    C.criado_em < corte).delete(synchronize_session=False))
+    ontem = (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S")      # cupom lido: a compra já foi conferida ou esquecida
+    apagadas += db.query(C).filter(C.chave_loja == chave_loja, C.tipo == TIPO_CUPOM, C.criado_em < ontem).delete(synchronize_session=False)
     if apagadas:
         db.commit()
 

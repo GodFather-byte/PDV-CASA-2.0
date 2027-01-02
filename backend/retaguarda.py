@@ -33,15 +33,17 @@ PASTA_WEB = Path(__file__).resolve().parent / "retaguarda_web"
 LIMITE_SECAO_BYTES = 6 * 1024 * 1024        # JSON de uma seção do espelho
 LIMITE_SECOES = 60
 LIMITE_COMANDO_BYTES = 64 * 1024
+LIMITE_LOGO_BYTES = 420 * 1024              # a logo precisa ficar nítida na entrada do caixa; sai do banco assim que ele aplica
 LIMITE_PENDENTES = 300                      # comandos esperando o caixa, por loja
 LOTE_ENTREGA = 20
 PAGINA = 100
 DIAS_HISTORICO = 90
-SECAO_VALIDA = re.compile(r"^(esquema|financeiro|combos|fichas|impressora|cadastro:[a-z_]{1,40})$")
+SECAO_VALIDA = re.compile(r"^(esquema|financeiro|combos|fichas|impressora|estoque|cadastro:[a-z_]{1,40})$")
 TIPOS_COMANDO = ("cadastro.salvar", "cadastro.excluir", "estoque.movimento", "config.salvar", "produtos.importar",
                  "produtos.desfazer", "produto.foto", "produto.combo", "impressora.ajustar", "conta.incluir",
                  "conta.alterar", "conta.quitar", "conta.desfazer", "conta.excluir", "vendas.caderno",
-                 "produto.ficha", "produto.dose", "produto.copiar_ficha", "caixa.parcial")
+                 "produto.ficha", "produto.dose", "produto.copiar_ficha", "caixa.parcial", "loja.logotipo", "compra.lancar",
+                 "cupom.ler")
 TIPOS_DA_FICHA = ("produto.ficha", "produto.dose", "produto.copiar_ficha")     # só caixa que manda a seção `fichas`
 SITUACOES_FINAIS = ("aplicado", "recusado")
 SO_FORNECEDOR = ("produtos.importar",)      # pela rota genérica, o lote continua serviço do fornecedor
@@ -176,10 +178,13 @@ def secao(db: Session, chave_loja: str, nome: str):
 
 
 def _sem_senha(dados: dict) -> dict:
-    """Cópia do comando sem a senha digitada (a lista da página e o histórico nunca mostram senha)."""
+    """Cópia do comando sem a senha digitada (a lista da página e o histórico nunca mostram senha) e sem a imagem, que só
+    interessa ao caixa e pesaria no banco por meses."""
     valores = dados.get("valores")
     if isinstance(valores, dict) and "senha" in valores:
         dados = {**dados, "valores": {**valores, "senha": "***"}}
+    if dados.get("imagem_b64"):
+        dados = {**dados, "imagem_b64": ""}
     return dados
 
 
@@ -441,7 +446,8 @@ def financeiro(db: Session, chave_loja: str) -> dict:
 def historico(db: Session, chave_loja: str) -> dict:
     limpar_antigos(db, chave_loja)
     db.commit()
-    comandos = (db.query(RetaguardaComando).filter_by(chave_loja=chave_loja)
+    comandos = (db.query(RetaguardaComando).filter(RetaguardaComando.chave_loja == chave_loja,
+                                                   RetaguardaComando.tipo != caixa_ao_vivo.TIPO_CUPOM)      # consulta, não alteração
                 .order_by(RetaguardaComando.id.desc()).limit(150).all())
     return {"comandos": [publico(c) for c in comandos]}
 
@@ -486,12 +492,31 @@ def criar(db: Session, chave_loja: str, corpo: dict, autor: str, *, liberar_impo
             raise HTTPException(status_code=422, detail="A composição aceita até 40 itens e 12 perguntas.")
         if tipo == "produto.copiar_ficha" and (not isinstance(destinos, list) or not 0 < len(destinos) <= 200):
             raise HTTPException(status_code=422, detail="Escolha de 1 a 200 produtos para receber a cópia.")
+    if tipo == "compra.lancar":
+        from backend import estoque_loja
+        dados = estoque_loja.validar_compra(dados)
+    if tipo == caixa_ao_vivo.TIPO_CUPOM:
+        from src.core import cupom_fiscal
+        from src.core.erros import ErroNegocio
+        try:
+            dados = {"codigo": cupom_fiscal.ler_codigo(str(dados.get("codigo") or "")[:600])}
+        except ErroNegocio as erro:
+            raise HTTPException(status_code=422, detail=str(erro)) from None
     texto = json.dumps(dados, ensure_ascii=False, separators=(",", ":"))
-    if len(texto.encode("utf-8")) > LIMITE_COMANDO_BYTES:
+    if len(texto.encode("utf-8")) > (LIMITE_LOGO_BYTES if tipo == "loja.logotipo" else LIMITE_COMANDO_BYTES):
         raise HTTPException(status_code=413, detail="Alteração grande demais.")
     esquema, _ = secao(db, chave_loja, "esquema")
     if esquema is None:
         raise HTTPException(status_code=409, detail="A loja ainda não ligou a retaguarda no caixa (Configurações > Nuvem).")
+    if (tipo == "compra.lancar" and not esquema.get("compra")) or (tipo == caixa_ao_vivo.TIPO_CUPOM and not esquema.get("cupom")):
+        raise HTTPException(status_code=409, detail="O caixa desta loja ainda não recebe compra pelo celular. Atualize o programa da "
+                                                    "loja e abra o caixa uma vez.")
+    if tipo == "loja.logotipo":
+        if not isinstance(esquema.get("logo"), dict):
+            raise HTTPException(status_code=409, detail="O caixa desta loja ainda não recebe a logo pela retaguarda. "
+                                                        "Atualize o programa da loja e abra o caixa uma vez.")
+        if dados.get("origem") not in ("arquivo", "remover") or (dados["origem"] == "arquivo") != bool(dados.get("imagem_b64")):
+            raise HTTPException(status_code=422, detail="Escolha a imagem da logo.")
     if tipo == "config.salvar" and isinstance(dados.get("valores"), dict):
         # Só o que o esquema da loja mostra: página aberta antes de uma atualização não liga, numa adega, opção de boate.
         conhecidas = {c.get("chave") for c in (esquema.get("config") or {}).get("campos") or [] if isinstance(c, dict)}
@@ -569,12 +594,20 @@ def reenviar(db: Session, chave_loja: str, comando_id: int, autor: str) -> Retag
                  liberar_importacao=comando.tipo == "produtos.importar")
 
 
+def _liberar_cupom(db: Session, comando: RetaguardaComando) -> None:
+    """Compra recusada ou desistida: o mesmo cupom pode ser mandado de novo."""
+    if comando.tipo == "compra.lancar":
+        from backend import estoque_loja
+        estoque_loja.recusada(db, comando.chave_loja, comando.id)
+
+
 def cancelar(db: Session, chave_loja: str, comando_id: int) -> None:
     comando = db.query(RetaguardaComando).filter_by(id=comando_id, chave_loja=chave_loja).first()
     if comando is None:
         raise HTTPException(status_code=404, detail="Alteração não encontrada.")
     if comando.situacao != "pendente":
         raise HTTPException(status_code=409, detail="O caixa já recebeu esta alteração.")
+    _liberar_cupom(db, comando)
     db.delete(comando)
     db.commit()
 
@@ -644,6 +677,8 @@ def _rotas_de_leitura_e_escrita(router: APIRouter, prefixo: str, loja_da_sessao,
                                 irmas=None) -> None:
     """As mesmas rotas para o dono (`/v1/painel/retaguarda`) e o fornecedor (`/v1/fornecedor/lojas/{chave}/retaguarda`).
     `irmas`: dependência com os outros caixas da rede em que esta pessoa pode mexer (rede_produtos.py)."""
+    from backend import estoque_loja                  # import tardio: ele usa este módulo
+    from backend import codigos_proprios              # import tardio: ele usa este módulo
     irmas = irmas or (lambda: [])
 
     @router.get(prefixo)
@@ -746,6 +781,7 @@ def _rotas_de_leitura_e_escrita(router: APIRouter, prefixo: str, loja_da_sessao,
         return lido
 
     caixa_ao_vivo.rotas(router, prefixo, loja_da_sessao)
+    codigos_proprios.rotas(router, prefixo, loja_da_sessao, autor, ao_criar, irmas)
 
     @router.get(prefixo + "/comandos")
     def fila(chave_loja: str = Depends(loja_da_sessao), db: Session = Depends(get_db)):
@@ -767,40 +803,16 @@ def _rotas_de_leitura_e_escrita(router: APIRouter, prefixo: str, loja_da_sessao,
 
     @router.get(prefixo + "/contagem/produtos")
     def produtos_da_contagem(chave_loja: str = Depends(loja_da_sessao), db: Session = Depends(get_db)):
-        return produtos_para_contagem(db, chave_loja)
+        return estoque_loja.produtos_da_contagem(db, chave_loja)
 
     @router.post(prefixo + "/contagem")
     def aplicar_contagem(corpo: dict = Body(...), chave_loja: str = Depends(loja_da_sessao),
                          db: Session = Depends(get_db)):
-        """Contagem de estoque feita no celular (a câmera lê o código de barras): cada produto contado vira um movimento
-        de estoque do tipo contagem, em que a quantidade é o que existe de verdade na prateleira. Confere tudo antes
-        de pôr o primeiro na fila: contagem com erro, ou que não cabe na fila do caixa, não entra pela metade."""
-        itens = corpo.get("itens")
-        if not isinstance(itens, list) or not 0 < len(itens) <= LIMITE_CONTAGEM:
-            raise HTTPException(status_code=422, detail=f"Envie de 1 a {LIMITE_CONTAGEM} produtos contados por vez.")
-        descricao = (str(corpo.get("descricao") or "").strip() or "Contagem pelo celular")[:80]
-        vistos, comandos = set(), []
-        for item in itens:
-            produto = item.get("produto_id") if isinstance(item, dict) else None
-            quantidade = item.get("quantidade") if isinstance(item, dict) else None
-            if (isinstance(produto, bool) or not isinstance(produto, int) or produto in vistos
-                    or isinstance(quantidade, bool) or not isinstance(quantidade, (int, float))
-                    or not 0 <= quantidade <= 1_000_000):
-                raise HTTPException(status_code=422, detail="Contagem inválida: confira os produtos e as quantidades.")
-            vistos.add(produto)
-        if pendentes(db, chave_loja) + len(itens) > LIMITE_PENDENTES:
-            raise HTTPException(status_code=409, detail="Há alterações demais esperando o caixa. Aguarde a loja "
-                                                        "aplicar as que já estão na fila e envie a contagem de novo.")
-        for item in itens:
-            produto, quantidade = item["produto_id"], item["quantidade"]
-            nome = re.sub(r"\s+", " ", str(item.get("nome") or f"produto {produto}"))[:60]
-            comandos.append(criar(db, chave_loja, {
-                "tipo": "estoque.movimento",
-                "dados": {"produto_id": produto, "tipo": "contagem", "quantidade": quantidade, "descricao": descricao},
-                "resumo": f"Contagem: {nome} = {quantidade:g}"}, autor))
-        if ao_criar is not None:
-            ao_criar(db, chave_loja, comandos[-1])
-        return {"enviados": len(comandos)}
+        """Contagem feita no celular (a câmera lê o código de barras): a quantidade é o que existe de verdade na prateleira. Confere
+        tudo antes de pôr o primeiro na fila: contagem com erro, ou que não cabe na fila, não entra pela metade."""
+        return estoque_loja.contar(db, chave_loja, corpo, autor, ao_criar)
+
+    estoque_loja.rotas(router, prefixo, loja_da_sessao, autor, ao_criar, irmas)
 
     @router.delete(prefixo + "/comandos/{comando_id}")
     def desistir(comando_id: int, chave_loja: str = Depends(loja_da_sessao), db: Session = Depends(get_db)):
@@ -817,6 +829,7 @@ def _rotas_de_leitura_e_escrita(router: APIRouter, prefixo: str, loja_da_sessao,
 
 def instalar(app: FastAPI, Loja, autenticar) -> APIRouter:
     """Rotas do dono e do caixa. As do fornecedor entram por `instalar_fornecedor`, chamada pela central."""
+    from backend import estoque_loja                  # traz as tabelas da compra antes do create_all
     from backend.painel import PainelSessao, lojas_do_dono, sessao_do_dono
     Base.metadata.create_all(bind=engine)
     garantir_colunas()
@@ -871,7 +884,10 @@ def instalar(app: FastAPI, Loja, autenticar) -> APIRouter:
             linha.digital = str(corpo.get("digital") or "")[:64]
             linha.atualizado_em = _agora()
         db.commit()
-        return {"guardada": True, "retaguarda_pendentes": pendentes(db, chave_loja)}
+        resposta = {"guardada": True, "retaguarda_pendentes": pendentes(db, chave_loja)}
+        if nome == "estoque":                            # o caixa precisa saber se divide a prateleira com outro
+            resposta["prateleira"] = estoque_loja.vizinhos(db, chave_loja)
+        return resposta
 
     @router.get("/v1/retaguarda/comandos")
     def buscar(chave_loja: str = Depends(loja_do_caixa), db: Session = Depends(get_db)):
@@ -907,8 +923,11 @@ def instalar(app: FastAPI, Loja, autenticar) -> APIRouter:
                 comando.situacao, comando.situacao_em = item["situacao"], agora
                 comando.detalhe = str(item.get("detalhe") or "")[:300]
                 comando.novo_id = item["novo_id"] if type(item.get("novo_id")) is int else None
-                if comando.tipo == caixa_ao_vivo.TIPO and isinstance(item.get("resultado"), str):
-                    comando.resultado = _guardar_json(item["resultado"][:caixa_ao_vivo.LIMITE_TEXTO])
+                if comando.situacao == "recusado":
+                    _liberar_cupom(db, comando)
+                limite = caixa_ao_vivo.COM_RESULTADO.get(comando.tipo)
+                if limite and isinstance(item.get("resultado"), str):
+                    comando.resultado = _guardar_json(item["resultado"][:limite])
                 try:                                     # a senha digitada não fica guardada depois de entregue
                     comando.dados = json.dumps(_sem_senha(json.loads(comando.dados)), ensure_ascii=False,
                                                separators=(",", ":"))

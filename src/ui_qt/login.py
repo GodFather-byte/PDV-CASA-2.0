@@ -6,7 +6,6 @@ from queue import Empty, Queue
 from threading import Event, Thread
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QFrame,
     QHBoxLayout, QInputDialog, QLabel, QLineEdit, QPushButton, QVBoxLayout,
@@ -69,7 +68,7 @@ class JanelaLogin(QDialog):
         self._cancelamento = Event()
         self._thread = None
         ed = edicao.atual()
-        self.setWindowTitle(f"{marca_exclusiva.nome()} • {ed.titulo_entrada}")
+        self.setWindowTitle(f"{marca_exclusiva.nome()} • Entrada")
         self.setMinimumSize(680, 440)
         self.resize(820, 490)
         layout = QHBoxLayout(self)
@@ -78,22 +77,7 @@ class JanelaLogin(QDialog):
         capa = self.capa = CapaBalcao(vertical=True)
         marca = QVBoxLayout(capa)
         marca.setContentsMargins(24, 24, 24, 24)
-        # A casa do cliente em destaque (logotipo e nome de Dados da Loja); a marca do programa fica pequena embaixo.
-        self.logo_loja = QLabel()
-        self.logo_loja.setObjectName("logo_loja_menu")
-        dados_logo = None
-        try:
-            from src.core.identidade_visual import preview_logotipo
-            dados_logo = preview_logotipo(ctx.config.loja().get("logotipo"), (200, 80))
-        except Exception:  # noqa: BLE001 - o logotipo não pode impedir a entrada
-            logging.getLogger("pdv.qt").exception("Logotipo da loja ilegível na tela de entrada.")
-        imagem = QPixmap()
-        if dados_logo and imagem.loadFromData(dados_logo, "PNG"):
-            self.logo_loja.setPixmap(imagem)
-            marca.addWidget(self.logo_loja, 0, Qt.AlignmentFlag.AlignLeft)
-            self.logo_loja.setVisible(not capa.tem_logo())            # a marca exclusiva já ocupa a capa com a logo dela
-        else:
-            self.logo_loja.setVisible(False)
+        # A casa do cliente em destaque: a logo dela é a capa e o nome vem embaixo; a marca do programa fica pequena.
         marca.addStretch()
         marca.addWidget(texto(f"Terminal  {ctx.banco.cfg_int('terminal', 1):02d}", "foto_detalhe"))
         dados_loja = ctx.config.loja()
@@ -103,8 +87,6 @@ class JanelaLogin(QDialog):
         marca.addWidget(loja)
         self.credito = texto(f"{marca_exclusiva.nome()} · WB Sistemas", "foto_detalhe")
         marca.addWidget(self.credito)
-        if ed.aviso_entrada:
-            marca.addWidget(texto(ed.aviso_entrada, "foto_aviso"))
         layout.addWidget(capa, 1)
         painel = QFrame()
         painel.setObjectName("entrada_formulario")
@@ -169,12 +151,10 @@ class JanelaLogin(QDialog):
         self._timer.timeout.connect(self._receber_licenca)
 
     def vestir(self) -> None:
-        """A marca exclusiva do cliente chegou (ou mudou) com esta tela aberta."""
-        self.setWindowTitle(f"{marca_exclusiva.nome()} • {edicao.atual().titulo_entrada}")
+        """A logo, a cor ou a marca exclusiva mudou com esta tela aberta."""
+        self.setWindowTitle(f"{marca_exclusiva.nome()} • Entrada")
         self.credito.setText(f"{marca_exclusiva.nome()} · WB Sistemas")
         self.capa.recarregar()
-        if self.capa.tem_logo():
-            self.logo_loja.setVisible(False)
 
     def _ocupar(self, valor):
         self._ocupada = valor

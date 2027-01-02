@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import json
 
-from src.controllers.retaguarda_controller import CHAVE_LIGADA, TIPO_PARCIAL, RetaguardaController
+from src.controllers.estoque_inteligente_controller import CHAVE_PRATELEIRA
+from src.controllers.retaguarda_controller import CHAVE_LIGADA, CUPONS_LIDOS, TIPO_CUPOM, TIPO_PARCIAL, RetaguardaController
 from src.core.erros import ErroNegocio
 
 CHAVE_AVISO = "retaguarda_na_nuvem"          # "S" quando a nuvem disse que há comando para buscar
@@ -30,6 +31,15 @@ def anotar_resposta(banco, resposta: dict) -> None:
             banco.cfg_set(CHAVE_AVISO, "S")
     except (TypeError, ValueError, AttributeError):
         pass
+
+
+def anotar_prateleira(banco, resposta: dict) -> None:
+    """O outro caixa da mesma loja física, se houver: a contagem do dia passa para o celular do dono, que soma os dois."""
+    nomes = resposta.get("prateleira")
+    if isinstance(nomes, list):
+        texto = ", ".join(" ".join(str(n).split())[:60] for n in nomes[:5])
+        if (banco.cfg(CHAVE_PRATELEIRA) or "") != texto:
+            banco.cfg_set(CHAVE_PRATELEIRA, texto)
 
 
 def _pedir(banco, metodo: str, caminho: str, http=None, corpo: dict | None = None) -> dict:
@@ -85,6 +95,8 @@ def enviar_espelho(banco, http=None, forcar: bool = False) -> int:
         resposta = _pedir(banco, "POST", "/v1/retaguarda/espelho", http,
                           {"secao": nome, "digital": digitais[nome], "dados": secoes[nome]})
         anotar_resposta(banco, resposta)
+        if nome == "estoque":
+            anotar_prateleira(banco, resposta)
         enviados[nome] = digitais[nome]
         subiram += 1
     if sumiram:
@@ -123,6 +135,11 @@ def _resultado(banco, linha) -> dict:
             r["resultado"] = RetaguardaController(banco).parcial()
         except ErroNegocio as erro:                  # o turno fechou entre o pedido e a resposta
             r.update(situacao="recusado", detalhe=str(erro)[:300])
+    if linha["tipo"] == TIPO_CUPOM and linha["situacao"] == "aplicado":
+        if linha["id"] in CUPONS_LIDOS:
+            r["resultado"] = CUPONS_LIDOS[linha["id"]]
+        else:
+            r.update(situacao="recusado", detalhe="O caixa fechou antes de responder. Leia o cupom de novo.")
     return r
 
 
@@ -136,6 +153,7 @@ def empurrar_resultados(banco, http=None) -> int:
     confirmados = [i for i in (resposta.get("confirmados") or []) if type(i) is int]
     for ident in confirmados:
         banco.executar("UPDATE retaguarda_comandos SET aviso_ok = 1 WHERE id = ?", (ident,))
+        CUPONS_LIDOS.pop(ident, None)
     return len(confirmados)
 
 

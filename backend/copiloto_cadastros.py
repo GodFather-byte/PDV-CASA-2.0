@@ -43,6 +43,11 @@ def _pode_entidade(loja, chave: str) -> bool:
     return limites is None or chave in limites["entidades"]
 
 
+def pode_ver_custo(loja) -> bool:
+    """O dono e o fornecedor, ou o operador que alcança o cadastro de produtos."""
+    return _pode_entidade(loja, "produtos")
+
+
 def _pode(loja, o_que: str) -> bool:
     limites = _limites(loja)
     return limites is None or bool(limites.get(o_que))

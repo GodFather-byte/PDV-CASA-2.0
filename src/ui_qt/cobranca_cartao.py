@@ -113,7 +113,9 @@ class JanelaCobrancaCartao(QDialog):
         self._relogio = QTimer(self)
         self._relogio.setInterval(int(CONSULTA_S * 1000))
         self._relogio.timeout.connect(self.consultar)
-        self.setWindowTitle("Cartão")
+        self.maquina = point.nome_da_maquina(forma_id)      # com duas, o operador precisa saber qual pegar
+        self.e_pix = point.tipo_da_forma(forma_id) == "qr"
+        self.setWindowTitle("Pix" if self.e_pix else "Cartão")
         self.setModal(True)
         self.setMinimumWidth(460)
         geral = QVBoxLayout(self)
@@ -133,7 +135,7 @@ class JanelaCobrancaCartao(QDialog):
         geral.addSpacing(4)
         self.botoes: dict[str, QPushButton] = {}
         for chave, rotulo, acao in (
-                ("mandar", "Mandar para a maquininha (Enter)", self.mandar),
+                ("mandar", f"Mandar para a {self.maquina} (Enter)", self.mandar),
                 ("aprovou", "Aprovou, pode lançar (A)", lambda: self.conferir(True)),
                 ("nao", "Não aprovou (N)", lambda: self.conferir(False)),
                 ("depois", "Levar até o cliente e seguir atendendo (F)", self.deixar_para_depois),
@@ -167,7 +169,7 @@ class JanelaCobrancaCartao(QDialog):
         for chave, botao in self.botoes.items():
             botao.setVisible(chave in visiveis)
             botao.setDefault(False)
-        self.botoes["mandar"].setText("Mandar para a maquininha (Enter)" if estado == "escolha" else "Tentar de novo (Enter)")
+        self.botoes["mandar"].setText(f"Mandar para a {self.maquina} (Enter)" if estado == "escolha" else "Tentar de novo (Enter)")
         self.botoes["lancar"].setText("Lançar no sistema assim mesmo (L)" if estado == "presa" else "Só lançar no sistema (L)")
         self.botoes["sair"].setText({"escolha": "Voltar (Esc)", "falhou": "Escolher outra forma (Esc)",
                                      "presa": "Sair e deixar na maquininha (Esc)"}.get(estado, "Cancelar a cobrança (Esc)"))
@@ -193,7 +195,7 @@ class JanelaCobrancaCartao(QDialog):
     def _retomar(self, cobranca: dict) -> None:
         self.cobranca = cobranca
         try:
-            self.point.provedor()                  # lê o Access Token na linha da tela: a rede não toca no banco
+            self.point.provedor(cobranca["conta"])     # lê o Access Token na linha da tela: a rede não toca no banco
         except ErroNegocio as erro:
             self._mostrar("presa", "Cancele na maquininha", f"Esta conta tem uma cobrança nela. {erro}")
             return
@@ -217,7 +219,7 @@ class JanelaCobrancaCartao(QDialog):
             except ErroNegocio as erro:
                 self._mostrar("falhou", "Não foi para a maquininha", str(erro))
                 return
-        self._mostrar("enviando", "Mandando para a maquininha…")
+        self._mostrar("enviando", f"Mandando para a {self.maquina}…")
         self.cobranca = cobranca = self.point.marcar_envio(self.cobranca["id"])
         self._rede.rodar(lambda: self.point.enviar(cobranca), self._mandou)
 
@@ -278,7 +280,8 @@ class JanelaCobrancaCartao(QDialog):
 
     def _esperar(self, situacao: str) -> None:
         demorou = situacao != "na_maquininha" and time.monotonic() - self._desde > DEMORA_S
-        frase = "O cliente já pode passar o cartão" if situacao == "na_maquininha" else "Esperando a maquininha…"
+        pronto = "O cliente já pode ler o QR Code" if self.e_pix else "O cliente já pode passar o cartão"
+        frase = pronto if situacao == "na_maquininha" else f"Esperando a {self.maquina}…"
         dica = ("Não apareceu nela? Toque em Atualizar na maquininha e veja se ela está com internet." if demorou else
                 "O pagamento entra sozinho quando ela aprovar.")
         if self.estado != "esperando":
@@ -292,8 +295,8 @@ class JanelaCobrancaCartao(QDialog):
     def consultar(self) -> None:
         if self.cobranca is None or not self.cobranca["order_id"] or self._rede.ocupada:
             return
-        order_id = self.cobranca["order_id"]
-        self._rede.rodar(lambda: self.point.consultar(order_id), self._consultou)
+        cobranca = self.cobranca
+        self._rede.rodar(lambda: self.point.consultar(cobranca), self._consultou)
 
     def _consultou(self, resposta, erro) -> None:
         if erro is not None or resposta is None or resposta.situacao is None:
@@ -394,8 +397,11 @@ class VigiaMaquininha(QObject):
             with rede.consulta_de_tela():
                 point = self._point_de()
                 cobrancas = point.no_caminho() if point.ligada() else []
-                if cobrancas:
-                    point.provedor()                           # lê o token na linha da tela: a rede não toca no banco
+                for conta in {c["conta"] for c in cobrancas}:
+                    try:
+                        point.provedor(conta)                  # lê o token na linha da tela: a rede não toca no banco
+                    except ErroNegocio:                        # tiraram o Access Token desta conta: as da outra seguem vigiadas
+                        cobrancas = [c for c in cobrancas if c["conta"] != conta]
         except Exception:  # noqa: BLE001 - a vigia nunca atrapalha a venda; olha de novo na próxima volta
             log.warning("Não consegui ver as cobranças da maquininha.", exc_info=True)
             self._relogio.start(int(VIGIA_LARGADA_S * 1000))
@@ -538,7 +544,7 @@ class JanelaCobrancas(QDialog):
 
     def _pedir(self, funcao, cobranca: dict, recado: str = "") -> None:
         try:
-            self.point.provedor()
+            self.point.provedor(cobranca["conta"])
         except ErroNegocio as erro:
             self._recado(str(erro))
             return
@@ -622,14 +628,15 @@ class JanelaCobrancas(QDialog):
 class EscolherMaquininha(QDialog):
     """Configurações > Maquininha de cartão: as maquininhas da conta do Mercado Pago, para dizer qual é a deste caixa."""
 
-    def __init__(self, point, atual: str = "", parent=None):
+    def __init__(self, point, atual: str = "", parent=None, maquina: str = "cartao"):
         super().__init__(parent)
         self.point, self.escolhida, self._preferida = point, None, atual
+        self.conta = point.conta_da(maquina)
         self._rede = Rede(self)
         self.setWindowTitle("Escolher a maquininha")
         self.setMinimumWidth(480)
         geral = QVBoxLayout(self)
-        geral.addWidget(texto("Qual maquininha fica neste caixa?", "titulo"))
+        geral.addWidget(texto("Qual é a máquina do Pix?" if maquina == "pix" else "Qual maquininha fica neste caixa?", "titulo"))
         geral.addWidget(texto("O final é o do número na etiqueta de trás dela.", "suave"))
         self.lista = QListWidget()
         self.lista.setMinimumHeight(150)
@@ -650,11 +657,11 @@ class EscolherMaquininha(QDialog):
         linha.addWidget(self.btn_fechar)
         geral.addLayout(linha)
         try:
-            self.point.provedor()                  # lê o Access Token na linha da tela: a rede não toca no banco
+            self.point.provedor(self.conta)        # lê o Access Token na linha da tela: a rede não toca no banco
         except ErroNegocio as erro:
             self.recado.setText(str(erro))
             return
-        self._rede.rodar(self.point.terminais, self._listou)
+        self._rede.rodar(lambda: self.point.terminais(self.conta), self._listou)
 
     def _listou(self, terminais, erro) -> None:
         if erro is not None:
@@ -682,7 +689,7 @@ class EscolherMaquininha(QDialog):
         terminal = item.data(Qt.ItemDataRole.UserRole)
         self.btn_ligar.setEnabled(False)
         self.recado.setText("Ligando…")
-        self._rede.rodar(lambda: self.point.ligar_terminal(terminal), lambda mudou, erro: self._ligou(terminal, mudou, erro))
+        self._rede.rodar(lambda: self.point.ligar_terminal(terminal, self.conta), lambda mudou, erro: self._ligou(terminal, mudou, erro))
 
     def _ligou(self, terminal, mudou, erro) -> None:
         self.btn_ligar.setEnabled(True)

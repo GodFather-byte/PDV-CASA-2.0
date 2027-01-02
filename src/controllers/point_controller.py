@@ -23,6 +23,8 @@ from src.pagamentos.mercadopago_point import NAO_ACHOU, ErroPoint, MercadoPagoPo
 
 # forma fiscal (tPag da NFC-e) -> o que a maquininha aceita nesta cobrança. Assim o débito não passa como crédito.
 TIPOS = {"03": "credit_card", "04": "debit_card", "10": "voucher_card", "11": "voucher_card", "17": "qr"}
+CARTAO, PIX = "cartao", "pix"                                # as duas máquinas que um caixa pode ter
+CHAVES = {"principal": "pix_mp_token", "cartao": "point_mp_token"}        # conta do Mercado Pago: onde está o Access Token dela
 NO_CAMINHO = ("enviando", "enviada", "na_maquininha")       # ainda pode aprovar
 FINAIS = ("aprovado", "recusado", "cancelado", "vencida", "devolvido", "erro")
 VALIDADE_MIN = 30                  # tempo de levar a maquininha até o quarto ou a mesa
@@ -33,34 +35,58 @@ class PointController:
     def __init__(self, banco, operador_id: int | None = None, provedor=None):
         self.banco = banco
         self.operador_id = operador_id
-        self._provedor = provedor
+        # Um provedor por conta do Mercado Pago. Passado de fora (testes): dicionário por conta, ou um só para todas.
+        self._provedores = dict(provedor) if isinstance(provedor, dict) else dict.fromkeys(CHAVES, provedor) if provedor else {}
 
     # ------------------------------------------------------------ estado
-    @property
-    def terminal(self) -> str:
-        return (self.banco.cfg("point_terminal_id") or "").strip()
+    def terminal(self, maquina: str = CARTAO) -> str:
+        return (self.banco.cfg("point_pix_terminal_id" if maquina == PIX else "point_terminal_id") or "").strip()
+
+    def conta_da(self, maquina: str) -> str:
+        """Em que conta do Mercado Pago a máquina recebe. A do Pix é sempre a da loja; a do cartão pode ser outra."""
+        return "cartao" if maquina == CARTAO and (self.banco.cfg("point_mp_token") or "").strip() else "principal"
+
+    def maquina_do(self, tipo: str) -> str:
+        """Pix vai para a máquina dele, se houver uma separada. O resto, e o Pix de quem só tem uma, para a do cartão."""
+        return PIX if tipo == "qr" and self.terminal(PIX) else CARTAO
+
+    def pronta(self, maquina: str) -> bool:
+        return (self.banco.cfg_bool("point_ativa", False) and bool(self.terminal(maquina))
+                and bool((self.banco.cfg(CHAVES[self.conta_da(maquina)]) or "").strip()))
 
     def ligada(self) -> bool:
-        return (self.banco.cfg_bool("point_ativa", False) and bool(self.terminal)
-                and bool((self.banco.cfg("pix_mp_token") or "").strip()))
+        return self.pronta(CARTAO) or self.pronta(PIX)
+
+    def duas_maquinas(self) -> bool:
+        return self.pronta(CARTAO) and self.pronta(PIX)
 
     def tipo_da_forma(self, tipo_pagamento_id: int) -> str:
         forma = self.banco.um("SELECT tipo, forma_fiscal FROM tipos_pagamento WHERE id = ?", (tipo_pagamento_id,))
         return TIPOS.get(nfce.forma_fiscal(forma["tipo"], forma["forma_fiscal"]), "") if forma is not None else ""
 
     def usar_no_recebimento(self, tipo_pagamento_id: int) -> bool:
-        if not self.ligada():
-            return False
         tipo = self.tipo_da_forma(tipo_pagamento_id)
-        return bool(tipo) and (tipo != "qr" or self.banco.cfg_bool("point_pix", False))
+        if not tipo or not self.pronta(self.maquina_do(tipo)):
+            return False
+        return tipo != "qr" or self.maquina_do(tipo) == PIX or self.banco.cfg_bool("point_pix", False)
 
-    def provedor(self) -> MercadoPagoPoint:
-        if self._provedor is None:
+    def pix_tem_maquina(self, tipo_pagamento_id: int) -> bool:
+        """O Pix tem máquina só dele: vale ela, e não o QR Code na tela."""
+        return self.tipo_da_forma(tipo_pagamento_id) == "qr" and self.pronta(PIX)
+
+    def nome_da_maquina(self, tipo_pagamento_id: int) -> str:
+        if not self.duas_maquinas():
+            return "maquininha"
+        return "máquina do Pix" if self.maquina_do(self.tipo_da_forma(tipo_pagamento_id)) == PIX else "máquina do cartão"
+
+    def provedor(self, conta: str = "principal") -> MercadoPagoPoint:
+        """Chame na linha da tela antes de ir para a rede: a primeira vez lê o Access Token da conta no banco."""
+        if conta not in self._provedores:
             try:
-                self._provedor = MercadoPagoPoint(self.banco.cfg("pix_mp_token") or "")
+                self._provedores[conta] = MercadoPagoPoint(self.banco.cfg(CHAVES[conta]) or "")
             except ValueError as erro:
                 raise ErroNegocio(str(erro)) from None
-        return self._provedor
+        return self._provedores[conta]
 
     def obter(self, cobranca_id: int) -> dict:
         linha = self.banco.um("SELECT * FROM point_cobrancas WHERE id = ?", (cobranca_id,))
@@ -83,8 +109,10 @@ class PointController:
         tipo = self.tipo_da_forma(tipo_pagamento_id)
         if not tipo:
             raise ErroNegocio("Esta forma de pagamento não passa na maquininha.")
-        if not self.ligada():
+        maquina = self.maquina_do(tipo)
+        if not self.pronta(maquina):
             raise ErroNegocio("A maquininha não está ligada ao caixa. Veja em Configurações > Maquininha de cartão.")
+        terminal, conta = self.terminal(maquina), self.conta_da(maquina)
         venda = self.banco.um("SELECT id, status, total_cent, uuid FROM vendas WHERE id = ?", (venda_id,))
         if venda is None or venda["status"] not in ABERTAS:
             raise ErroNegocio("A venda não está aberta.")
@@ -93,8 +121,8 @@ class PointController:
         falta = self.falta(venda_id, tipo_pagamento_id)
         if valor_cent > falta:
             raise ErroNegocio(f"Cartão não dá troco: o valor não pode passar do que falta ({fmt.fmt_brl(falta)}).")
-        self.provedor()                                      # sem Access Token: avisa antes de gravar
-        presa = next((c for c in self.no_caminho() if not c["desistiu"] and c["terminal_id"] == self.terminal and not self._venceu(c)),
+        self.provedor(conta)                                 # sem Access Token: avisa antes de gravar
+        presa = next((c for c in self.no_caminho() if not c["desistiu"] and c["terminal_id"] == terminal and not self._venceu(c)),
                      None)
         if presa is not None:
             raise ErroNegocio(f"A maquininha está com outra cobrança: {fmt.fmt_brl(presa['valor_cent'])}, {self.onde(presa)}. "
@@ -102,7 +130,7 @@ class PointController:
         loja = self.banco.valor("SELECT COALESCE(NULLIF(nome_fantasia, ''), razao_social, '') FROM loja WHERE id = 1")
         return self.obter(self.banco.inserir("point_cobrancas", {
             "venda_id": venda_id, "tipo_pagamento_id": tipo_pagamento_id, "valor_cent": valor_cent,
-            "referencia": str(uuid.uuid4()), "terminal_id": self.terminal, "situacao": "enviando", "tipo": tipo,
+            "referencia": str(uuid.uuid4()), "terminal_id": terminal, "conta": conta, "situacao": "enviando", "tipo": tipo,
             "descricao": f"{loja or 'Loja'} - {self.onde({'venda_id': venda_id})}"[:80],
             "imprimir": int(self.banco.cfg_bool("point_imprimir", False)),
             "operador_id": self.operador_id, "criada_em": fmt.agora()}))
@@ -121,23 +149,24 @@ class PointController:
 
     def enviar(self, cobranca: dict) -> Resposta:
         """Só rede. Repetir depois de uma queda manda o mesmo pedido com a mesma referência: não cobra duas vezes."""
-        return self.provedor().criar(cobranca["valor_cent"], cobranca["referencia"], cobranca["terminal_id"], cobranca["tipo"],
+        return self.provedor(cobranca["conta"]).criar(cobranca["valor_cent"], cobranca["referencia"], cobranca["terminal_id"], cobranca["tipo"],
                                      cobranca["descricao"], VALIDADE_MIN, bool(cobranca["imprimir"]))
 
-    def consultar(self, order_id: str) -> Resposta:
+    def consultar(self, cobranca: dict) -> Resposta:
         """Só rede."""
-        return self.provedor().consultar(order_id)
+        return self.provedor(cobranca["conta"]).consultar(cobranca["order_id"])
 
     def pedir_cancelamento(self, cobranca: dict) -> Resposta:
         """Só rede."""
-        return self.provedor().cancelar(cobranca["order_id"])
+        return self.provedor(cobranca["conta"]).cancelar(cobranca["order_id"])
 
     def acompanhar(self, cobranca: dict) -> Resposta:
         """Só rede: como está a cobrança que ficou para trás. A que perdeu a resposta do envio é procurada pela referência (nunca
         mandada de novo: a maquininha pode estar com outro cliente); a que o operador largou, cancelada."""
-        r = self.provedor().consultar(cobranca["order_id"]) if cobranca["order_id"] else self.provedor().procurar(cobranca["referencia"])
+        mp = self.provedor(cobranca["conta"])
+        r = mp.consultar(cobranca["order_id"]) if cobranca["order_id"] else mp.procurar(cobranca["referencia"])
         if cobranca["desistiu"] and r.situacao in ("enviada", "na_maquininha") and r.order_id:
-            return self.provedor().cancelar(r.order_id)
+            return mp.cancelar(r.order_id)
         return r
 
     def aplicar(self, cobranca_id: int, r: Resposta) -> str:
@@ -283,22 +312,22 @@ class PointController:
 
     def devolver(self, cobranca: dict) -> Resposta:
         """Só rede: devolve o valor inteiro no cartão do cliente. Chame `aplicar` com a resposta."""
-        return self.provedor().devolver(cobranca["order_id"])
+        return self.provedor(cobranca["conta"]).devolver(cobranca["order_id"])
 
     # ------------------------------------------------------------ configuração
-    def terminais(self) -> list[Terminal]:
+    def terminais(self, conta: str = "principal") -> list[Terminal]:
         """Só rede."""
         try:
-            return self.provedor().terminais()
+            return self.provedor(conta).terminais()
         except ErroPoint as erro:
             raise ErroNegocio(str(erro)) from None
 
-    def ligar_terminal(self, terminal: Terminal) -> bool:
+    def ligar_terminal(self, terminal: Terminal, conta: str = "principal") -> bool:
         """Só rede: põe a maquininha para receber as cobranças do caixa. True = mudou, e ela precisa ser desligada e ligada."""
         if terminal.ligado_ao_caixa:
             return False
         try:
-            self.provedor().mudar_modo(terminal.id, True)
+            self.provedor(conta).mudar_modo(terminal.id, True)
         except ErroPoint as erro:
             raise ErroNegocio(str(erro)) from None
         return True

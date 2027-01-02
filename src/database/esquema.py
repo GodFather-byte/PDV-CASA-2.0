@@ -359,6 +359,7 @@ TABELAS = [
         valor_cent INTEGER NOT NULL CHECK (valor_cent > 0),
         referencia TEXT NOT NULL UNIQUE,
         terminal_id TEXT NOT NULL,
+        conta TEXT NOT NULL DEFAULT 'principal' CHECK (conta IN ('principal','cartao')),
         descricao TEXT NOT NULL DEFAULT '',
         imprimir INTEGER NOT NULL DEFAULT 0,
         envios INTEGER NOT NULL DEFAULT 0,
@@ -979,6 +980,28 @@ TABELAS = [
         miniatura BLOB NOT NULL,
         origem TEXT NOT NULL DEFAULT '',
         sha256 TEXT NOT NULL,
+        atualizado_em TEXT NOT NULL
+    )""",
+    # A contagem do dia (controllers/estoque_inteligente_controller.py): os produtos que o sistema escolheu para conferir hoje.
+    # Fica gravada para a lista não mudar no meio da noite nem ao reabrir o programa.
+    """CREATE TABLE IF NOT EXISTS contagem_do_dia (
+        dia TEXT NOT NULL,
+        produto_id INTEGER NOT NULL REFERENCES produtos(id) ON DELETE CASCADE,
+        ordem INTEGER NOT NULL,
+        motivo TEXT NOT NULL,
+        situacao TEXT NOT NULL DEFAULT 'pendente' CHECK (situacao IN ('pendente','contado','pulado')),
+        quantidade REAL, diferenca REAL, valor_cent INTEGER,
+        operador_id INTEGER REFERENCES operadores(id) ON DELETE SET NULL,
+        feito_em TEXT,
+        PRIMARY KEY (dia, produto_id)
+    )""",
+    # A logo da loja para as telas (src/core/identidade_visual.py): PNG de até 900 px, com a transparência que tiver. No banco
+    # ela entra no backup; o do cupom continua sendo o BMP de `loja.logotipo`, e `arquivo` diz a qual deles esta corresponde.
+    """CREATE TABLE IF NOT EXISTS loja_imagens (
+        chave TEXT PRIMARY KEY,
+        imagem BLOB NOT NULL,
+        sha256 TEXT NOT NULL,
+        arquivo TEXT NOT NULL DEFAULT '',
         atualizado_em TEXT NOT NULL
     )""",
     # Comissão das garotas (v7): o código 50 do caixa marca a comissão no número da garota (o mesmo da comanda dela).

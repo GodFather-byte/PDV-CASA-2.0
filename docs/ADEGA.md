@@ -144,6 +144,11 @@ da categoria). A nuvem precisa estar atualizada para aceitar as miniaturas.
 
 ## Depois da instalação
 
+- **Estoque inteligente:** ligue **Controla estoque** nos 20 produtos que mais vendem (fazem mais da metade da venda), deixe o sistema
+  pedir a contagem de 5 por dia e lance as compras pelo QR do cupom no celular. Em duas semanas a lista **Vai faltar** já
+  merece confiança. Dose precisa baixar a garrafa: **Raio-x** liga todas de uma vez. Ver
+  [ESTOQUE_INTELIGENTE.md](ESTOQUE_INTELIGENTE.md).
+
 - **Reposição pelo giro** (Estoque > Reposição pelo giro): escolha o caixa, o período de vendas (7, 14 ou 30 dias),
   o prazo de entrega do fornecedor e quantos dias o estoque deve durar depois da entrega. A conta aparece em cada
   produto: `média/dia × (prazo + cobertura) − tem − a caminho → comprar`. Desconta pedidos não entregues dos últimos
@@ -184,13 +189,21 @@ da sincronização (até 1 minuto) e mostra o aviso **BANDEIRA 2** no alto.
 - O cardápio digital e o pedido online passam a cobrar o mesmo preço da noite.
 - A retaguarda precisa estar ligada no caixa da loja (Configurações > Nuvem).
 
-## Logotipo no caixa
+## A cara da loja no caixa (logo e cor)
 
-Com o logotipo cadastrado (Configurações > Identificação e contatos), o caixa mostra o logo num selo
-no canto superior esquerdo e também como papel de parede: uma marca d'água bem clara no centro da
-tela, que não recebe clique e não cobre os números. Para tirar, desligue **Logotipo da casa como
-papel de parede do caixa** em Configurações > Parâmetros e módulos > Aparência. Vale no WillPDV e
-no Will Adega.
+Vale em todas as edições. A logo cadastrada ocupa a tela de entrada, aparece no alto do menu e do caixa e fica bem clara no
+fundo da venda, sem receber clique nem cobrir os números. Os botões, o total e o campo em uso ficam na cor dela.
+
+- **Trocar a logo:** no caixa, em Configurações > Dados da loja > Logotipo; de longe, na retaguarda, em Configurações >
+  Aparência > Logo da loja (o dono pelo celular ou o fornecedor pela central). O caixa troca em instantes, sem fechar nada.
+  PNG com fundo transparente fica melhor; com fundo branco, a logo vai sobre uma placa branca.
+- **Escolher outra cor:** Configurações > Aparência > Cor do caixa. A tela mostra o resultado antes de salvar. **A cor da logo
+  da loja** é o padrão (verde enquanto não há logo) e **Como era antes** volta às cores antigas.
+- **Fundo escuro ou claro** e **Logotipo no fundo do caixa** ficam no mesmo lugar.
+
+A cor vem de uma receita só (`src/core/cores_da_casa.py`), testada em todo o círculo de cores para a letra continuar legível. O
+verde continua sendo "certo", o vermelho "cancelar" e o rosa a comissão, em qualquer cor de loja. Isto não é a marca exclusiva:
+nome do programa, ícone, atalho e aplicativo continuam os da edição.
 
 ## Produto novo no leitor
 

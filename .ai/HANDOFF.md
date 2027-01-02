@@ -1,57 +1,69 @@
-# Handoff: 1.15.0 publicada (piloto) e 1.16.0 pronta e parada
+# Handoff: 1.17.0, maquininhas da Casa Verde (branch `maquininha-duas-contas`)
 
-**1.15.0** está na nuvem e, nos caixas, só na CASA-VERDE (piloto). O dono decide quando liberar para as outras.
+Dono, 02/01 11:05 a 11:09: a Casa Verde é a **piloto das maquininhas**. São duas Point Smart 2, uma só para o Pix e outra só para débito e
+crédito, em contas diferentes do Mercado Pago. Guia em `docs/MAQUININHA.md`. Substitui o PR 304.
 
-**1.16.0, maquininha Mercado Pago Point** (PR 304, branch `maquininha-dois-caminhos`, guia `docs/MAQUININHA.md`): o caixa manda o valor, a
-Point aprova e o pagamento entra; só lançar no sistema continua na mesma tela. Substitui o PR 291, de outra conversa, e traz as travas e a
-prova virtual dele. **Parada por decisão do dono (31/12 16:32): falta criar as contas do Mercado Pago dos clientes. Não juntar nem publicar
-até ele pedir.** Ao retomar: trazer a main e tirar das novidades da 1.16.0 o que já tiver saído na 1.15.x. Falta a prova
-com cartão e maquininha de verdade na Casa Verde (Access Token colado pelo dono). A busca de cobrança por referência só é garantida pela
-documentação para vendas de internet: o workflow **Maquininha virtual** diz se ela acha a da Point; se não achar, quem responde é o operador.
-A tabela `point_cobrancas` entrou sem subir `VERSAO_ESQUEMA`: a 1.15.0 abre o banco usado pela 1.16.0 (provado), então dá para voltar.
+- Gerar **só a edição willpdv**: as E&A são willadega e seguem na 1.16.0. Nasce desligada.
+- O dono cola os dois Access Tokens no caixa. Falta a prova com cartão e Pix de verdade, e a devolução.
+- A busca de cobrança por referência só é garantida pela documentação para vendas de internet; se não achar, quem responde é o operador.
+- A 1.16.0 saiu como piloto em 01/01 23:17. O celular (PR 313) passa a ser a 1.18, e depois dele o servidor da loja (PR 314).
 
-## Versão 1.15.0
+# Estoque inteligente (branch `estoque-inteligente`) e versão 1.15.1
 
-Pedido do dono em 31/12 11:55, tudo num pacote só: caixas separados no balcão e juntos no painel, custo separado do lucro,
-cadastro de produto melhor, configurações organizadas, atualização automática com as novidades de cada versão, visual
-próprio da E&A Superações, aplicativo Android do painel e da central, nuvem reforçada e coisas novas nas duas páginas.
+## Estoque inteligente (versão 1.16.0, PR 309): pronto na branch, fora das lojas
 
-## O que entrou
+Dono, 31/12 22:21: "quero mais atualizações na questão de controle de estoque, o que há de mais moderno no mundo que você possa
+programar", sem a tela do cliente e sem a maquininha. Guia: `docs/ESTOQUE_INTELIGENTE.md`.
 
-- **Nuvem reforçada** (#298): até 7 conexões, nenhuma presa enquanto a IA ou o e-mail respondem, índices nas vendas, 503 com
-  recado em vez de travar e o vigia do GitHub (`vigia-nuvem.yml`) a cada 30 min.
-- **Custo x lucro** (`backend/separacao.py`; no caixa, relatório Separação do dinheiro): mercadoria, taxa, comissão, despesa e lucro.
-  Fecha em centavos. Venda sem custo vai para "a conferir" e nunca vira lucro.
-- **Caixas da mesma rede** (`backend/rede_produtos.py`): cada caixa é uma loja; o painel soma e iguala. Casa por código de barras e
-  depois por nome igual; **nunca** pelo código curto. `lojas.unidade` junta os caixas do mesmo endereço.
-- **Marca exclusiva** (`backend/marcas.py`, `src/core/marca.py`): `lojas.marca` já ligada nas três da E&A (`ea` e `ea2`). O painel já
-  está com a cara deles; o caixa recebe o pacote pela nuvem quando roda a 1.15.
-- **Aplicativos Android** (`apps/android/LEIA.md`): publicados em `willpdv.com.br/baixar/android/painel|central|ea`. Abrem no
-  emulador do GitHub; falta a prova num celular de verdade.
-- **Cadastro de produtos** (`controllers/cadastro_agil.py`): em série pelo leitor, lista do que falta e a base de códigos das lojas
-  (`backend/base_produtos.py`), que nunca devolve preço, custo nem de quem veio.
-- **Consultar preço** no F1 do caixa (`ui_qt/consulta_preco.py`).
-- **Configurações por assunto** (`core/assuntos_config.py`): opção nova precisa entrar num assunto, senão o teste falha.
-- **Atualização**: com alguém logado, troca depois de 10 min parado, sem venda aberta (`ui_qt/hora_de_atualizar.py`, opção
-  `atualizacao_parado_min`); versão pronta entra ao abrir o programa, mesmo com turno aberto. Os textos do que mudou ficam em
-  `src/core/novidades.py` e aparecem no caixa, no painel, na central e nas notas do pacote. **Versão nova: escreva lá.**
-- **Central**: caixas por versão, aviso no celular de atualização feita, atualização parada e licença vencendo.
-- `cryptography` 51 (os 12 alertas do GitHub). O do Pillow não tem correção publicada e a função afetada não é usada aqui.
+- **Não juntar na main antes de a 1.15.1 sair como piloto** (01/01, 09:20): a publicação usa o que estiver na main. A versão e as
+  novidades já estão escritas (acertar a data em `core/novidades.py`). Juntar publica a nuvem; só depois dela no ar gerar os caixas.
+  O PR 304 (maquininha) também se chama 1.16.0: quando ele andar, troca de número.
+- **Falta a prova com um cupom de verdade**: a leitura foi conferida numa página real do Assaí (exemplo de um projeto público, bateu no
+  centavo), mas ninguém confirmou ainda que a Fazenda de São Paulo responde para o servidor do Render. Se recusar a nuvem, o log mostra
+  `Cupom: ... recusado` e o caixa busca pela internet da loja (`cupom.ler`). A foto pela IA não depende disso.
+- **Dois caixas na mesma prateleira** (E&A Loja 2: `EA-SUPERACOES2` e `EA-SUPERACOESCX2`): a soma, a contagem e a compra são na nuvem; o
+  caixa recebe `prateleira_dividida` na resposta do espelho e esconde a contagem do dia.
+- Números reais de dezembro que guiaram as regras: 81 produtos negativos no caixa 2, 51 doses e combos com estoque próprio, 20 produtos
+  fazem de 57% a 72% da venda.
+- Ideias que ficaram para depois: garrafa aberta (rendimento em doses), validade, reposição da geladeira, contagem por voz.
 
-## Para liberar
+# Versão 1.15.1
 
-1. Conferir a CASA-VERDE na 1.15.0 e liberar para todas. A marca da E&A entra nos caixas deles nessa hora.
-2. A primeira ida da 1.14.72 para a 1.15.0 ainda usa a regra antiga (tela de entrada por 2 min, turno fechado ou o botão da central);
-   a troca com o caixa parado só vale da 1.15 para a frente.
+Dono, 31/12 18:21, depois de ver o caixa da E&A: "ficou top demais, depois pegar a ideia desse pra por nos outros mas só que sem
+exclusividade". É a **cara da loja** em todas as edições, junto com as correções que estavam na fila.
 
-## Já na main, vai na próxima versão dos caixas
 
-- O servidor do caixa principal para na hora no Windows (#303).
-- Comanda com tentativa de Pix ou pedido do totem volta a poder ser juntada a outra, e a limpeza de movimento volta a rodar em loja com
-  Pix, totem, quartos, drinks das garotas ou NFC-e (a venda com nota fica guardada). Tabela nova presa à venda ou ao turno:
-  `tests/test_venda_com_cobranca.py` cobra o tratamento.
-- Recolher pela central uma versão que subiu o banco não faz mais o caixa voltar para uma que não o abre. **A 1.15.0 ainda não tem esta
-  trava**: caixa que for da 1.14.63 ou antes direto para ela (banco 64 para 65) não pode ser mandado voltar.
+## Códigos e catálogo na retaguarda (01/01, só nuvem)
+
+Dono: "quero que você adicione esse sistema de criar código de barras na retaguarda das lojas... criar tipo um catálogo". Pronto e
+independente da versão do caixa (usa `cadastro.salvar`). Regras em `docs/RETAGUARDA.md`. Depois ele pediu o livro com todos os
+produtos: quem tem embalagem ganha EAN-8 no atalho, para não ocupar o lugar do código de fábrica. No caixa 2 da E&A, 121 produtos têm número
+interno no lugar do código (0000000000211): a tela os trata como sem código. Os códigos da E&A foram para a fila em
+01/01 (confira em Alterações enviadas se os caixas aplicaram). Falta a prova com o bipador e o papel.
+Ideias combinadas e não feitas: ler o código pela câmera direto na ficha do produto; IA procurando código pelo nome na internet
+(só como sugestão com link; a busca do Google não entra na cota grátis do Gemini).
+
+## O que entrou na 1.15.1
+
+- **Cara da loja** (`core/visual_da_casa.py`, `core/cores_da_casa.py`, `core/identidade_visual.py`): a logo de Dados da loja na entrada,
+  no menu, no alto e no fundo do caixa; botões, total e foco na cor dela. Configurações > Aparência > Cor do caixa, com amostra
+  antes de salvar. Sem logo, verde; "Como era antes" volta às cores antigas. Nome, ícone, atalho e aplicativo próprios continuam
+  só para quem tem marca exclusiva (`core/marca.py`), que vale mais que tudo isto.
+- **Logo pelo celular**: comando `loja.logotipo` da retaguarda (só para caixa 1.15.1; a nuvem recusa antes). A imagem sai do banco da
+  nuvem assim que o caixa aplica. Tabela local nova `loja_imagens`, sem subir a versão do banco.
+- Sumiu o "Piloto Qt • Interface em validação" da entrada do WillPDV.
+- Servidor do caixa principal para na hora no Windows (#303).
+- Comanda com tentativa de Pix ou pedido do totem volta a poder ser juntada, e a limpeza de movimento volta a rodar em loja com Pix,
+  totem, quartos, drinks ou NFC-e (#305). Tabela nova presa à venda ou ao turno: `tests/test_venda_com_cobranca.py` cobra o tratamento.
+- Recolher pela central uma versão que subiu o banco não faz mais o caixa voltar para uma que não o abre (#306). **A 1.15.0 não tem esta
+  trava**: caixa na 1.14.63 ou antes (banco 64) deve ir direto para a 1.15.1.
+
+## Publicação
+
+- **1.15.0**: piloto na CASA-VERDE (preparada, entra quando abrirem o programa) e na E&A (o caixa 2 já está nela desde 31/12 17:45, sem
+  erro). As outras lojas ainda estão na 1.14.x.
+- **1.15.1**: publicar como piloto depois da virada, não durante a noite de 31/12. As outras lojas pulam direto para ela, com o OK do dono.
+- Faltam as logos de Casa Verde, DeliciOz, Resenha 011 e Belo Grill: nenhuma está cadastrada. A do Império está, em tamanho pequeno.
 
 ## Regras que continuam valendo
 
@@ -62,6 +74,10 @@ próprio da E&A Superações, aplicativo Android do painel e da central, nuvem r
 - Leitura X e Redução Z sempre pedem supervisor ou ADM; parcial de longe só pelo login do dono ou da central.
 - Caixa 2 em rede não vende sem o principal: só deixa de congelar. O dono não quer mais ligar caixas novos em rede.
 - Quem gravar `PedidoOnline` por outro caminho precisa chamar `sem_pedidos.chegou`.
+
+**Maquininha Mercado Pago Point: pronta na branch `maquininha-dois-caminhos` (PR 304, rascunho) e parada.** Dono, 31/12 16:32: ainda não é
+para levar aos caixas, porque falta criar as contas do Mercado Pago dos clientes. Não juntar nem publicar até ele pedir; as próximas versões
+dos caixas saem sem ela. Regra dele: sempre dois caminhos, mandar para a Point ou só lançar no sistema.
 
 ## Continua pendente com o dono
 

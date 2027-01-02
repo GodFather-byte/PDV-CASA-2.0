@@ -7,6 +7,7 @@ import re
 
 from src.core import formatacao as fmt
 from src.core.erros import ErroNegocio, ErroValidacao
+from src.core.visual_da_casa import OPCOES as CORES_DA_CASA
 from src.database.sementes import CONFIG_PADRAO
 
 # (chave, rótulo, tipo[texto|int|decimal|sn|escolha], seção, opções)
@@ -55,6 +56,8 @@ CAMPOS_CONFIG = [
     ("permitir_venda_sem_estoque", "Permitir vender sem saldo (registra estoque negativo para conferência)", "sn", "Estoque"),
     ("tema_visual", "Aparência do programa", "escolha", "Aparência",
      [("escuro", "Modo escuro (fundo escuro, o padrão)"), ("claro", "Modo claro (fundo claro)")]),
+    ("cor_da_casa", "Cor dos botões e do total (a loja com marca exclusiva usa as cores da marca)", "escolha", "Aparência",
+     CORES_DA_CASA),
     ("caixa_tela_cheia", "Abrir o caixa em tela cheia (Ctrl+F alterna)", "sn", "Aparência"),
     ("pagamento_direto", "Recebimento direto: Enter vai ao valor já preenchido (na forma que começa marcada) e, com a "
      "conta paga, a venda fecha sozinha; a letra troca a forma (D débito, C crédito, P Pix)", "sn", "Caixa"),
@@ -92,6 +95,7 @@ CAMPOS_CONFIG = [
     ("agrupar_itens_balcao", "Agrupar produtos iguais e da mesma temperatura no balcão", "sn", "Caixa"),
     ("virada_dia_hora", "O dia do painel e dos relatórios de vendas vira às (hora, 0 a 23; 6 = a madrugada conta na noite anterior)", "int", "Caixa"),
     ("margem_minima_pct", "Margem mínima para alertar após atualizar custo (0 = desligado)", "decimal", "Estoque"),
+    ("contagem_dia_qtd", "Contagem do dia: quantos produtos o sistema pede para contar por dia (0 desliga; até 30)", "int", "Estoque"),
     ("exigir_senha_gaveta", "Exigir senha de supervisor para abrir a gaveta", "sn", "Caixa"),
     ("exigir_senha_sangria", "Exigir senha de supervisor para sangria", "sn", "Caixa"),
     ("exigir_senha_cancelamento", "Exigir senha de supervisor para cancelamentos", "sn", "Caixa"),
@@ -165,6 +169,9 @@ CAMPOS_CONFIG = [
     ("pix_expira_min", "Pix integrado: minutos até o QR Code vencer", "int", "Integrações"),
     ("point_ativa", "Maquininha Mercado Pago Point ligada ao caixa (o valor vai sozinho para ela)", "sn", "Integrações"),
     ("point_terminal_id", "Maquininha Point: qual é a deste caixa", "texto", "Integrações"),
+    ("point_mp_token", "Maquininha Point do cartão: Access Token, se ela for de outra conta do Mercado Pago (vazio = a mesma do Pix)", "segredo",
+     "Integrações"),
+    ("point_pix_terminal_id", "Maquininha Point só para o Pix: qual é (vazio = não tem uma separada)", "texto", "Integrações"),
     ("point_imprimir", "Maquininha Point: imprimir o comprovante nela", "sn", "Integrações"),
     ("point_pix", "Maquininha Point: receber também o Pix por ela (com o QR Code na tela do caixa, vale a tela)", "sn", "Integrações"),
     ("nfce_token_homologacao", "NFC-e: token do Focus NFe para homologação", "segredo", "Integrações"),
@@ -332,10 +339,26 @@ class ConfigController:
         limpos = {k: (str(v).strip() if v is not None else None) for k, v in dados.items() if k in validos}
         if limpos.get("uf") and len(limpos["uf"]) != 2:
             raise ErroValidacao("UF deve ter 2 letras.", {"uf": "inválido"})
-        if limpos.get("logotipo") and limpos["logotipo"] != self.loja().get("logotipo"):
-            from src.core.identidade_visual import importar_logotipo
-            limpos["logotipo"] = importar_logotipo(limpos["logotipo"], self.banco)
+        if "logotipo" in limpos and (limpos["logotipo"] or "") != (self.loja().get("logotipo") or ""):
+            from src.core import identidade_visual as identidade
+            if limpos["logotipo"]:
+                escolhida = limpos["logotipo"]
+                limpos["logotipo"] = identidade.importar_logotipo(escolhida, self.banco)       # a do cupom
+                identidade.guardar_logo(self.banco, escolhida, limpos["logotipo"])             # a das telas
+            else:
+                identidade.tirar_logo(self.banco)
         self.banco.atualizar("loja", 1, limpos)
+
+    def trocar_logotipo(self, imagem: bytes | None) -> None:
+        """A logo que veio da retaguarda (os bytes da imagem), ou None para tirar."""
+        from src.core import identidade_visual as identidade
+        caminho = None
+        if imagem is not None:
+            caminho = identidade.importar_logotipo(imagem, self.banco)
+            identidade.guardar_logo(self.banco, imagem, caminho)
+        else:
+            identidade.tirar_logo(self.banco)
+        self.banco.atualizar("loja", 1, {"logotipo": caminho})
 
     def loja_cadastrada(self) -> bool:
         """A casa já informou o nome (o que sai no cabeçalho de todos os comprovantes)."""
@@ -573,6 +596,8 @@ class ConfigController:
                     raise ErroValidacao("A primeira conta do hotel vai de 1 a 9000.", {chave: "inválido"})
                 if chave == "virada_dia_hora" and not 0 <= int(v) <= 23:
                     raise ErroValidacao("A hora da virada do dia vai de 0 a 23.", {chave: "inválido"})
+                if chave == "contagem_dia_qtd" and not 0 <= int(v) <= 30:
+                    raise ErroValidacao("A contagem do dia vai de 0 (desligada) a 30 produtos.", {chave: "inválido"})
                 if chave == "num_turnos" and not 1 <= int(v) <= 9:
                     raise ErroValidacao("O número de turnos deve ficar entre 1 e 9.", {chave: "inválido"})
                 if chave == "vias_fechamento" and not 1 <= int(v) <= 3:

@@ -1,4 +1,4 @@
-"""A casa do cliente em destaque: o nome e o logotipo de Dados da Loja no alto do menu, no título e na tela de entrada;
+"""A casa do cliente em destaque: o nome e a logo de Dados da Loja no alto do menu, no título e na tela de entrada;
 a marca do programa fica pequena no rodapé. Loja sem cadastro continua com a marca da edição."""
 import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -8,6 +8,7 @@ from pathlib import Path
 
 from PySide6.QtGui import QColor, QImage
 
+from src.core import visual_da_casa
 from tests.test_qt_app import BaseQt
 
 
@@ -33,6 +34,7 @@ class TesteMarcaDaLoja(BaseQt):
     def cadastrar(self, nome="", razao="", logo=""):
         self.banco.executar("UPDATE loja SET nome_fantasia = ?, razao_social = ?, logotipo = ? WHERE id = 1",
                             (nome, razao, logo or None))
+        visual_da_casa.vestir(self.banco)               # no programa, quem relê é App.conferir_marca
 
     def test_sem_cadastro_fica_a_marca_da_edicao(self):
         self.cadastrar()
@@ -47,7 +49,8 @@ class TesteMarcaDaLoja(BaseQt):
         self.assertEqual(janela.lbl_marca.text(), "CASA VERDE")
         self.assertEqual(janela.lbl_marca.objectName(), "marca_loja")
         self.assertFalse(janela.logo_loja.isHidden())
-        self.assertLessEqual(janela.logo_loja.pixmap().height(), 40)
+        self.assertLessEqual(janela.logo_loja.pixmap().height(), 60)
+        self.assertTrue(janela.capa.tem_logo())
         self.assertTrue(janela.windowTitle().startswith("CASA VERDE • "))
         self.assertEqual(janela.lbl_credito.text(), f"{janela.edicao.nome} · WB Sistemas")
 
@@ -74,5 +77,10 @@ class TesteMarcaDaLoja(BaseQt):
         entrada = self.janela(JanelaLogin(app.ctx))
         textos = [w.text() for w in entrada.findChildren(type(entrada.credito))]
         self.assertIn("CASA VERDE", textos)
-        self.assertFalse(entrada.logo_loja.isHidden())
+        self.assertTrue(entrada.capa.tem_logo())                            # a logo é a capa inteira
+        self.assertFalse(entrada.capa.grab().isNull())
         self.assertIn("WB Sistemas", entrada.credito.text())
+        self.cadastrar("CASA VERDE")                                        # tirou a logo com a tela aberta
+        entrada.vestir()
+        self.assertFalse(entrada.capa.tem_logo())
+        self.assertFalse(entrada.capa.grab().isNull())

@@ -36,19 +36,45 @@ class Versao:
 
 
 VERSOES: tuple[Versao, ...] = (
-    Versao("1.16.0", "2027-01-01", (
+    Versao("1.17.0", "2027-01-02", (
         Item("Maquininha ligada ao caixa", "Quem usa a Point do Mercado Pago manda o valor direto para ela, e o pagamento só entra quando "
              "aprova. Só lançar no sistema continua à mão, na mesma tela. Fica em Configurações, Maquininha de cartão."),
-        Item("Leve a maquininha até o cliente", "Mande a cobrança, leve a maquininha até a mesa ou o quarto e siga atendendo: o cartão entra "
-             "sozinho na conta certa quando aprovar."),
+        Item("Uma máquina para o Pix e outra para o cartão", "Cada uma na sua conta do Mercado Pago. O caixa manda para a certa conforme a "
+             "forma de pagamento, e a devolução volta pela mesma conta.", nivel=3),
+        Item("Leve a maquininha até o cliente", "Mande a cobrança, leve a maquininha até a mesa ou o quarto e siga atendendo: o pagamento "
+             "entra sozinho na conta certa quando aprovar."),
         Item("Fechamento do cartão mais rápido", "A conferência separa o que a maquininha já confirmou do que foi lançado à mão, para "
              "conferir só o que precisa."),
         Item("Devolver no cartão", "Em Operações, Maquininha, o supervisor devolve o valor ao cliente sem procurar no aplicativo.",
              nivel=3),
         Item("Conta já paga no mapa", "A comanda que já recebeu tudo mostra no cartão dela: Paga, só falta fechar."),
-        Item("Juntar comanda com Pix", "Comanda com uma tentativa de Pix que não foi paga volta a poder ser passada para outra."),
-        Item("Limpeza de movimento", "Volta a funcionar em loja com Pix, quartos, comissões ou nota fiscal. A venda com nota fica guardada.",
-             nivel=4),
+    )),
+    Versao("1.16.0", "2027-01-02", (
+        Item("Contagem do dia", "O sistema escolhe 5 produtos que parecem errados e pede para contar, sem mostrar o saldo. Dá para contar "
+             "com a loja vendendo. Fica em Operações, no caixa, e na tela inicial."),
+        Item("O que vai faltar e o que comprar", "A previsão usa a venda de cada dia da semana e diz quando cada produto acaba. A lista de "
+             "compra sai para os dias que você escolher, ou para o dinheiro que tem. Fica em Produtos e estoque, Estoque inteligente.",
+             nivel=3),
+        Item("Dose que baixa a garrafa", "O Raio-x mostra as doses que vendem sem descer a garrafa e liga todas de uma vez, com os ml lidos "
+             "do nome. Ele também acerta saldo negativo e mostra combo e produto sem custo.", nivel=4),
+        Item("O que o estoque custou", "Em Estoque inteligente, Dinheiro: quanto deixou de vender por falta, o que sumiu entre uma contagem "
+             "e outra e o que está parado.", nivel=4),
+        Item("Compra pelo QR do cupom", "Pelo celular, aponte a câmera para o cupom da compra: os itens entram no estoque com o custo, e o "
+             "que subiu de preço aparece na hora. Também lê a foto da nota. Precisa do caixa na versão 1.16.0.", "painel"),
+        Item("Estoque no celular", "O que contar hoje, o que vai faltar e o pedido pronto para o WhatsApp do fornecedor. Loja com dois "
+             "caixas vê a soma dos dois. Precisa do caixa na versão 1.16.0.", "painel"),
+        Item("Aviso do que vai acabar", "De manhã o celular avisa o que mais vende e acaba até amanhã. Liga e desliga em Avisos no "
+             "celular.", "painel"),
+    )),
+    Versao("1.15.1", "2026-12-31", (
+        Item("O caixa com a cara da loja", "A logo cadastrada ocupa a tela de entrada, o alto do caixa e o fundo da venda, e os botões e "
+             "o total ficam na cor dela. Quem ainda não tem logo fica no verde."),
+        Item("Escolher a cor", "Em Configurações, Aparência, dá para trocar a cor do caixa e ver como fica antes de salvar. Quem preferir "
+             "volta às cores de antes.", nivel=4),
+        Item("Logo pelo celular", "Na retaguarda, em Configurações, Aparência, escolha a imagem da logo e a cor. O caixa troca em "
+             "instantes, sem fechar nada.", nivel=4),
+        Item("Comandas com Pix", "A comanda que teve tentativa de Pix ou pedido do autoatendimento volta a poder ser juntada a outra.",
+             edicoes=(BOATE, RESTAURANTE)),
     )),
     Versao("1.15.0", "2026-12-31", (
         Item("Consultar preço no F1", "Passe o leitor ou digite o nome e veja o preço, o gelado, o de atacado e o saldo, sem lançar nada "

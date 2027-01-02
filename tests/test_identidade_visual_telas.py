@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 from PIL import Image
 
+from src.core import visual_da_casa
 from tests import test_qt_caixa
 
 
@@ -65,9 +66,14 @@ class TesteLogotipoQt(ComLogotipo, test_qt_caixa.BaseCaixaQt):
     def test_cabecalho_com_logo_e_fallback(self):
         self.preparar_logo()
         self.ctx.config.salvar_loja({"logotipo": self.origem})
+        visual_da_casa.vestir(self.banco)
         janela = self.janela()
         self.assertFalse(janela.logo_loja.pixmap().isNull())
-        Path(self.ctx.config.loja()["logotipo"]).unlink()
+        Path(self.ctx.config.loja()["logotipo"]).unlink()               # o arquivo do cupom sumiu: a da tela mora no banco
+        visual_da_casa.vestir(self.banco)
+        self.assertFalse(self.janela().logo_loja.pixmap().isNull())
+        self.ctx.config.salvar_loja({"logotipo": ""})
+        visual_da_casa.vestir(self.banco)
         janela = self.janela()
         self.assertTrue(janela.logo_loja.pixmap().isNull())
         self.assertEqual(janela.windowTitle(), f"Caixa - {self.ctx.config.nome_loja()}")
